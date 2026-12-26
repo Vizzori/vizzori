@@ -1,0 +1,105 @@
+import { spawn } from "node:child_process";
+import { devNull } from "node:os";
+
+const MAX_ERROR_BYTES = 4_096;
+
+/** Git did something it should not have. The code is for programs, the message for people. */
+export class GitFailure extends Error {
+  readonly code: "git did not start" | "git failed";
+
+  constructor(code: GitFailure["code"], message: string) {
+    super(`${code}: ${message}`);
+    this.code = code;
+  }
+}
+
+/** How git is started. The command reads both from its surroundings once, when it starts. */
+export interface GitProgram {
+  /** Where git itself is looked for: the PATH of this process. */
+  readonly searchPath: string;
+  /** One call that takes longer is stopped. */
+  readonly timeLimitMs: number;
+}
+
+export interface GitCall {
+  readonly program: GitProgram;
+  /** The folder git runs in. */
+  readonly folder: string;
+  readonly args: readonly string[];
+  /** Git is stopped once it has written this much. */
+  readonly maxBytes: number;
+}
+
+export type GitAnswer =
+  | {
+      readonly kind: "ended";
+      readonly exit: number;
+      readonly out: Buffer;
+      readonly err: string;
+    }
+  | { readonly kind: "cut"; readonly out: Buffer }
+  | { readonly kind: "too slow" };
+
+/**
+ * The only place that starts a process.
+ *
+ * Git gets an environment of its own, so nothing on this computer changes what it reads: no
+ * settings of the user or the system, no replaced objects, no repository named by a variable. It
+ * never asks for a password.
+ */
+export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
+  signal.throwIfAborted();
+  const timeout = AbortSignal.timeout(call.program.timeLimitMs);
+  const child = spawn("git", call.args, {
+    cwd: call.folder,
+    env: {
+      PATH: call.program.searchPath,
+      LC_ALL: "C",
+      GIT_ATTR_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_LITERAL_PATHSPECS: "1",
+      GIT_NO_REPLACE_OBJECTS: "1",
+      GIT_OPTIONAL_LOCKS: "0",
+      GIT_TERMINAL_PROMPT: "0",
+    },
+    killSignal: "SIGKILL",
+    signal: AbortSignal.any([signal, timeout]),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  return new Promise((resolve, reject) => {
+    const out: Buffer[] = [];
+    let size = 0;
+    let err = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      out.push(chunk);
+      size += chunk.length;
+      if (size <= call.maxBytes) return;
+      child.kill("SIGKILL");
+      resolve({
+        kind: "cut",
+        out: Buffer.concat(out).subarray(0, call.maxBytes),
+      });
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (err.length < MAX_ERROR_BYTES) err += chunk.toString("utf8");
+    });
+    child.on("error", (failure) => {
+      if (signal.aborted) reject(signal.reason);
+      else if (timeout.aborted) resolve({ kind: "too slow" });
+      else reject(new GitFailure("git did not start", failure.message));
+    });
+    child.on("close", (exit, killedBy) => {
+      if (exit === null)
+        reject(new GitFailure("git failed", `stopped by ${killedBy}`));
+      else
+        resolve({
+          kind: "ended",
+          exit,
+          out: Buffer.concat(out),
+          err: err.trim(),
+        });
+    });
+  });
+}

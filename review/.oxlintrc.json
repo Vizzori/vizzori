@@ -4,7 +4,7 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": ["dist"],
+  "ignorePatterns": ["dist", "node_modules"],
   "rules": {
     "max-lines": [
       "error",
@@ -67,6 +67,66 @@
                 "name": "node:child_process",
                 "message": "One module starts processes. See docs/CODE-STYLE.md, Rules of the review."
               },
+              {
+                "name": "http",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:http",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "https",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:https",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "http2",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:http2",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "net",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:net",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "tls",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:tls",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "dgram",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:dgram",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/git/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
               {
                 "name": "http",
                 "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."

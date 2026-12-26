@@ -55,7 +55,7 @@ let report = "";
  */
 beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), "vizzori-lint-")));
-  await mkdir(join(folder, "src"));
+  await mkdir(join(folder, "src", "git"), { recursive: true });
   await symlink(join(REVIEW, "node_modules"), join(folder, "node_modules"));
   await Promise.all([
     copyFile(join(REVIEW, ".oxlintrc.json"), join(folder, ".oxlintrc.json")),
@@ -63,6 +63,10 @@ beforeAll(async () => {
     writeFile(
       join(folder, "src", "cycle.ts"),
       `import { a } from "./no-cycle.ts";\nexport const b = (): number => a();\n`,
+    ),
+    writeFile(
+      join(folder, "src", "git", "network.ts"),
+      `import { get } from "node:http";\nexport const ask = get;\n`,
     ),
     ...Object.entries(BROKEN).map(([rule, code]) =>
       writeFile(join(folder, "src", fileOf(rule)), `${code}\nexport {};\n`),
@@ -85,6 +89,14 @@ function lint(cwd: string): Promise<string> {
     );
   });
 }
+
+test("the folder that may start a process may not talk to the network", () => {
+  const found = report
+    .split("\n")
+    .filter((line) => line.includes("src/git/network.ts:"));
+
+  expect(found.join("\n")).toContain("[Error/eslint(no-restricted-imports)]");
+});
 
 test.each(Object.keys(BROKEN))("the linter finds %s", (rule) => {
   const found = report

@@ -1,0 +1,83 @@
+import { type RepoPath, ROOT, shownPath, toRepoPath } from "../../git/path.ts";
+import { searchText } from "../../git/search.ts";
+import { findEntry, type Snapshot } from "../../git/snapshot.ts";
+import { absent, BAD_PATH } from "./answers.ts";
+import { defineTool, shorten, type Tool } from "./tool.ts";
+
+const MAX_MATCHES = 100;
+const MAX_LINE_LENGTH = 300;
+
+export function searchTool(snapshot: Snapshot): Tool {
+  return defineTool(
+    {
+      name: "search",
+      description: `Finds the lines that contain a text, in every text file of the repository or below a path. Capital and small letters differ. It shows the first ${MAX_MATCHES} matches. Binary files are passed over.`,
+      fields: {
+        pattern: {
+          type: "string",
+          description: "The text to find, on one line",
+          required: true,
+        },
+        regex: {
+          type: "boolean",
+          description:
+            "true if the pattern is a POSIX extended regular expression. Default: false, the text as it is",
+        },
+        path: {
+          type: "string",
+          description: "A file or a folder to search in. Default: all",
+        },
+      },
+    },
+    async (input, signal) => {
+      const { pattern, regex = false } = input;
+      if (pattern === "") return { ok: false, text: "The pattern is empty." };
+      if (/[\n\0]/.test(pattern)) {
+        return { ok: false, text: "The pattern must be one line of text." };
+      }
+      let under: RepoPath | undefined;
+      if (input.path !== undefined) {
+        const path = toRepoPath(input.path);
+        if (path === undefined) return BAD_PATH;
+        if (path !== ROOT) {
+          if ((await findEntry(snapshot, path, signal)) === undefined)
+            return absent(path);
+          under = path;
+        }
+      }
+      const found = await searchText(
+        snapshot,
+        { pattern, regex, under },
+        signal,
+      );
+      switch (found.kind) {
+        case "bad pattern":
+          return {
+            ok: false,
+            text: "The pattern is not a valid extended regular expression.",
+          };
+        case "too slow":
+          return {
+            ok: false,
+            text: "The search took too long. Give a path or a simpler pattern.",
+          };
+        case "matches": {
+          if (found.matches.length === 0 && !found.cut)
+            return { ok: true, text: "Nothing found." };
+          const lines = found.matches
+            .slice(0, MAX_MATCHES)
+            .map(
+              ({ path, line, text }) =>
+                `${shownPath(path)}:${line}: ${shorten(text.replace(/\r$/, ""), MAX_LINE_LENGTH)}`,
+            );
+          if (found.cut || found.matches.length > MAX_MATCHES) {
+            lines.push(
+              "There are more matches. Narrow the pattern or give a path.",
+            );
+          }
+          return { ok: true, text: lines.join("\n") };
+        }
+      }
+    },
+  );
+}
