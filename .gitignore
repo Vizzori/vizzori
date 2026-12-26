@@ -1,4 +1,5 @@
 node_modules/
+dist/
 .DS_Store
 
 # Local, machine-specific Claude Code files
@@ -8,6 +9,3 @@ node_modules/
 
 # The family docs checkout that loam.json points at (scripts/docs-checkout.sh)
 .loam-docs/
-
-# Rust build output
-/target/

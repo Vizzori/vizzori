@@ -2,7 +2,6 @@
 
 **Draft, 2026-12-27. The owner has not accepted it yet.** It covers new code only: `review/` first,
 then the other folders of [decision 0023](https://github.com/Vizzori/docs/blob/main/architecture/adrs/0023-new-code-goes-into-vizzori.md).
-The old Rust code in `crates/` is frozen and is not changed to fit.
 
 Most rules come from [loam's code style](https://github.com/Vizzori/loam/blob/main/docs/CODE-STYLE.md),
 which was written from defects loam actually had; sluice carries the same rules in Rust. The section
@@ -37,13 +36,13 @@ Values that are always passed together are one value with a name.
   answer, an answer of the code host, a record in a pull request, the environment. A cast at that
   point is where the compiler stops helping and nobody notices.
 - **What was checked says so in its type.** `CommitSha` and `RepoPath` are not `string`. Each has one
-  function that makes it, and that function does the check. A cast to such a type anywhere else is a
-  defect.
+  function that checks it, written as a type predicate (`value is CommitSha`), so nothing needs a cast.
+  The linter forbids casts everywhere; `as const` is allowed.
 - **Variants, not optional fields.** Fields that are only ever set together are one variant of a
   union. A review that did not happen has a reason and no findings, so it is another variant, not an
   empty list.
-- **A `switch` over a union names every variant,** so a new one is a compile error.
-- No `any`. No `!`, unless the line above proves it. No `enum`; a union of strings does the same.
+- **A `switch` over a union names every variant,** so the gate turns red when a new one appears.
+- No `any`, no `!`, no `enum`; a union of strings does the same as an `enum`.
 - `readonly` wherever nothing changes the value.
 
 ## Failures
@@ -119,16 +118,16 @@ the behaviour moves, correct the comment. A comment that repeats the code goes.
 
 ## What holds these rules
 
-A tool holds everything a tool can. Step 1.1 of the
-[plan](https://github.com/Vizzori/docs/blob/main/research/review-plan.md) sets it up, and CI requires it:
+A tool holds everything a tool can. `npm run gate` in `review/` runs them all, and CI runs the same
+command.
 
 | What | Holds |
 |---|---|
-| `tsc` with `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax` | Types |
-| `oxlint`, warnings are errors, with these rules switched on | `any`, `!`, import cycles, lost promises. The last needs its mode that reads types; step 1.1 checks that it works for us |
-| A test that counts | The three limits |
-| A test that reads imports | Who may import whom; one module for the model, one for processes; casts to checked types |
-| A formatter with default settings | Layout. Nobody discusses it in a review |
+| `tsc`, with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly` | Types; no `enum` |
+| `oxlint`, warnings are errors (`.oxlintrc.json`) | Lines in a file and parameters. `any`, `!`, casts, a `switch` that misses a variant, an empty `catch`, lost promises, import cycles, re-exports, `console`. Who may read the environment, start a process or talk to the network: nobody, until a folder is named there |
+| `test/rules/checks.test.ts` | Files in a folder, names that fit anything, and who may import whom, by the table in `test/rules/parts.ts` |
+| `test/rules/lint.test.ts` | The linter itself: it gets code that breaks each rule and must name the rule. So a rule cannot be switched off unnoticed |
+| `prettier` with default settings | Layout. Nobody discusses it in a review |
 
 The rest is for whoever writes and whoever reviews.
 

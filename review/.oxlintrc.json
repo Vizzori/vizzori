@@ -1,0 +1,130 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import", "promise", "node", "oxc", "vitest"],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": ["dist"],
+  "rules": {
+    "max-lines": [
+      "error",
+      {
+        "max": 400
+      }
+    ],
+    "max-params": ["error", 4],
+    "no-empty": "error",
+    "import/no-cycle": "error",
+    "oxc/no-barrel-file": [
+      "error",
+      {
+        "threshold": 0
+      }
+    ],
+    "typescript/ban-ts-comment": "error",
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/switch-exhaustiveness-check": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/**"],
+      "rules": {
+        "no-console": "error",
+        "node/no-process-env": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+          },
+          {
+            "name": "WebSocket",
+            "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+          },
+          {
+            "name": "EventSource",
+            "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+          }
+        ],
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "child_process",
+                "message": "One module starts processes. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:child_process",
+                "message": "One module starts processes. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "http",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:http",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "https",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:https",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "http2",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:http2",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "net",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:net",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "tls",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:tls",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "dgram",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              },
+              {
+                "name": "node:dgram",
+                "message": "One module talks to a model. See docs/CODE-STYLE.md, Rules of the review."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/**"],
+      "rules": {
+        "max-lines": "off"
+      }
+    }
+  ]
+}
