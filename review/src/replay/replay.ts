@@ -7,6 +7,7 @@ import {
 } from "../record/record.ts";
 import { takePlace } from "../record/store.ts";
 import type { ReviewerDefinition } from "../reviewer/definition.ts";
+import { asReleased } from "../reviewer/reviewer.ts";
 import { runReview } from "../think/runner.ts";
 import { fileFor, readPastRuns, runOf, type PastRun } from "./results.ts";
 import type { KnownBug, OldPullRequest } from "./set.ts";
@@ -93,7 +94,8 @@ export async function runReplay(
         tally.next += 1;
         const end = await runReview(
           connection,
-          { head, base, definition, timeLimitMs: undefined },
+          // What is measured is the release, whatever the old repository has for settings.
+          { head, base, reviewer: asReleased(definition) },
           place.place,
           cancel,
         );

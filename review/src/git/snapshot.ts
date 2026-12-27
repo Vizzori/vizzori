@@ -101,6 +101,18 @@ export async function findCommit(
   return exit === 0 && isCommitSha(commit) ? commit : undefined;
 }
 
+/** Whether everything in the older commit is in the history of the newer one, or they are the same. */
+export async function isPartOf(
+  older: Snapshot,
+  newer: CommitSha,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const args = ["merge-base", "--is-ancestor", older.commit, newer];
+  const { exit, err } = endedOf(await askGit(older, args, signal));
+  if (exit === 0 || exit === 1) return exit === 0;
+  throw new GitFailure("git failed", `exit ${exit}, ${err}`);
+}
+
 export async function findEntry(
   snapshot: Snapshot,
   path: RepoPath,

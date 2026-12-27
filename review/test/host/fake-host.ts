@@ -29,6 +29,7 @@ export interface State {
   open: boolean;
   head: string;
   baseBranch: string;
+  mainBranch: string;
   /** Git is sent to another address, where the same repository lies. */
   gitMoved: boolean;
 }
@@ -87,6 +88,7 @@ export async function startHost(
     open: true,
     head: push(),
     baseBranch: "main",
+    mainBranch: "main",
     gitMoved: false,
   };
   const host: { -readonly [Name in keyof FakeHost]: FakeHost[Name] } = {
@@ -163,6 +165,8 @@ function answerOf(dialect: Dialect, state: State, request: Request): Reply {
     return { status: 401, body: { message: "Bad credentials" } };
   if (route === `GET ${dialect.pullRequest}`)
     return { status: 200, body: dialect.showPullRequest(state) };
+  if (route === `GET ${dialect.project}`)
+    return { status: 200, body: { id: 3, default_branch: state.mainBranch } };
   if (route === `GET ${dialect.api}/user`)
     return { status: 200, body: { id: writes ? VIZZORI : 6, login: "it" } };
   if (route === `GET ${dialect.comments}`) return pageOf(dialect, state, url);

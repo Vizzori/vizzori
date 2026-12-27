@@ -166,7 +166,7 @@ describe("what is paid for is not run again", () => {
       "a field is missing",
       (text) => text.replace(/^ {2}"costKnown"/m, '  "cost"'),
     ],
-    ["it is of another format", (text) => text.replace(": 2,", ": 1,")],
+    ["it is of another format", (text) => text.replace(": 3,", ": 2,")],
   ];
   test.each(damages)(
     "a result that cannot be read stops the replay before it costs anything: %s",

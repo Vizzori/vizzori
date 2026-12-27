@@ -1,3 +1,4 @@
+import { readSettings } from "../../collect/settings/read.ts";
 import {
   findCommit,
   findRepository,
@@ -10,6 +11,7 @@ import {
   answerAbout,
   conduct,
   didNotHappen,
+  inTime,
   orWhyNot,
   readTools,
 } from "./conduct.ts";
@@ -22,8 +24,9 @@ export function reviewBranch(
 ): Promise<Answer> {
   const { folder, cancel } = surroundings;
   return orWhyNot(async () => {
-    const ready = await readTools(options, surroundings);
+    const ready = await readTools(surroundings);
     if (!ready.ok) return ready.answer;
+    const { definition, connection } = ready.tools;
     const program = gitOf(surroundings);
     const repository = await findRepository({ folder, program }, cancel);
     if (repository === undefined)
@@ -31,9 +34,13 @@ export function reviewBranch(
     const sides = await findSides(repository, branches, cancel);
     if (!sides.ok) return didNotHappen(sides.problem);
     const { head, base } = sides;
-    return answerAbout(
-      await conduct(ready.tools, { head, base }, options, surroundings),
-    );
+    const from = { ...repository, commit: base };
+    const settings = await readSettings(from, definition, cancel);
+    if (!settings.ok) return didNotHappen(settings.problem);
+    const limited = inTime(settings.reviewer, options);
+    if (!limited.ok) return limited.answer;
+    const order = { head, base, reviewer: limited.reviewer };
+    return answerAbout(await conduct(connection, order, options, surroundings));
   }, surroundings);
 }
 

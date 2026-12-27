@@ -96,7 +96,7 @@ export async function readPastRuns(
 
 /** The fields of a record we count with. Whatever else it holds is for a person. */
 interface Counted {
-  readonly format: 2;
+  readonly format: 3;
   readonly base: string;
   readonly head: string;
   readonly outcome: { readonly kind: Outcome["kind"] };
@@ -150,7 +150,7 @@ const WHOLE_OR_NONE: Check<number> = {
 };
 
 const COUNTED: Shape<Counted> = {
-  format: { called: "2", holds: (value): value is 2 => value === 2 },
+  format: { called: "3", holds: (value): value is 3 => value === 3 },
   base: TEXT,
   head: TEXT,
   outcome: {

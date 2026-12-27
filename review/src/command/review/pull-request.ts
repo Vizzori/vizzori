@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { collect, type NotCollected } from "../../collect/collect.ts";
+import type { CommitSha } from "../../git/commit.ts";
 import { readHostAccess } from "../../host/address.ts";
 import type { HostProblem } from "../../host/request.ts";
 import { findMessage, writeMessage } from "../../publish/message.ts";
@@ -10,6 +11,7 @@ import {
   answerAbout,
   conduct,
   didNotHappen,
+  inTime,
   orWhyNot,
   readTools,
   stateFolder,
@@ -23,8 +25,9 @@ export function reviewPullRequest(
 ): Promise<Answer> {
   const { environment, cancel, tell } = surroundings;
   return orWhyNot(async () => {
-    const ready = await readTools(options, surroundings);
+    const ready = await readTools(surroundings);
     if (!ready.ok) return ready.answer;
+    const { definition, connection } = ready.tools;
     const host = readHostAccess(environment, link);
     if (!host.ok) return didNotHappen(host.problem);
     const { place, readKey, writeKey } = host.access;
@@ -36,18 +39,46 @@ export function reviewPullRequest(
         folder: join(stateFolder(surroundings), "code"),
         program: gitOf(surroundings),
       },
+      definition,
       cancel,
     );
     if (!collected.ok) return didNotHappen(whyNotCollected(collected.why));
+    const { head, base, settings } = collected;
     // A review nobody could be told of would cost as much as any other.
     const messages = place.messages(writeKey);
     const found = await findMessage(messages, cancel);
     if (!found.ok)
       return didNotHappen(`the message cannot be written: ${whyNot(found)}`);
 
-    const { head, base } = collected;
-    const sides = { head, base };
-    const conducted = await conduct(ready.tools, sides, options, surroundings);
+    const say = async (
+      answer: Answer,
+      report: string,
+      settingsFrom: string | undefined,
+    ): Promise<Answer> => {
+      const message = {
+        reviewer: definition.id,
+        commit: head.commit,
+        settings: settingsFrom,
+        report: { untrusted: report },
+      };
+      const written = await writeMessage(messages, message, cancel);
+      return written.ok
+        ? withLink(answer, written.value)
+        : withoutMessage(answer, written);
+    };
+    if (!settings.ok) {
+      const { problem, commit } = settings;
+      return say(
+        didNotHappen(problem),
+        noReview(problem),
+        commit === undefined ? undefined : shown(commit),
+      );
+    }
+    const limited = inTime(settings.reviewer, options);
+    if (!limited.ok) return limited.answer;
+    const { reviewer } = limited;
+    const order = { head, base, reviewer };
+    const conducted = await conduct(connection, order, options, surroundings);
     const answer = answerAbout(conducted);
     // Whoever stopped it knows, and what the message says about the commit before is still true.
     if (conducted.kind === "not begun" || cancel.aborted) return answer;
@@ -55,21 +86,16 @@ export function reviewPullRequest(
       conducted.kind === "recorded"
         ? publicReportOf(conducted.record)
         : noReview("its record cannot be stored.");
-    const written = await writeMessage(
-      messages,
-      {
-        reviewer: ready.tools.definition.id,
-        commit: head.commit,
-        settings: "release",
-        report: { untrusted: report },
-      },
-      cancel,
+    const { file } = reviewer.sources;
+    return say(
+      answer,
+      report,
+      file === undefined ? "the release" : shown(file),
     );
-    return written.ok
-      ? withLink(answer, written.value)
-      : withoutMessage(answer, written);
   }, surroundings);
 }
+
+const shown = (commit: CommitSha): string => `commit \`${commit}\``;
 
 const withLink = (answer: Answer, link: string): Answer =>
   answer.code === 0

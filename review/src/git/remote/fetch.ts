@@ -23,7 +23,7 @@ export async function fetchInto(
   }: { readonly folder: string; readonly program: GitProgram },
   { url, key }: Remote,
   /** Each name there, with the name it gets here. */
-  names: Readonly<Record<string, string>>,
+  names: readonly (readonly [string, string])[],
   signal: AbortSignal,
 ): Promise<
   { readonly ok: true } | { readonly ok: false; readonly detail: string }
@@ -52,7 +52,7 @@ export async function fetchInto(
       "--no-recurse-submodules",
       "--no-write-fetch-head",
       url,
-      ...Object.entries(names).map(([there, here]) => `${there}:${here}`),
+      ...names.map(([there, here]) => `${there}:${here}`),
     ],
   ];
   const slow = { ...program, timeLimitMs: TIME_LIMIT_MS };

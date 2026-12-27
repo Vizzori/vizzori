@@ -52,6 +52,12 @@ const ALIASES: ReadonlyMap<string, string> = new Map([
   ["verifier", "claude-opus-5-5"],
 ]);
 
+/** All that `modelNamed` knows. */
+export const MODEL_NAMES: readonly string[] = [
+  ...ALIASES.keys(),
+  ...[...PRICES.keys()].map((model) => `anthropic/${model}`),
+];
+
 /** The model behind an alias or behind `anthropic/<model>`, if this release knows its price. */
 export function modelNamed(name: string): string | undefined {
   const model = ALIASES.get(name) ?? /^anthropic\/(.+)$/.exec(name)?.[1];

@@ -99,7 +99,7 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
     expect(recordNamedIn(ended).record).toMatchObject({
       outcome: { kind: "stopped", by: "time" },
       settings: { limits: { timeMs: 1_000 } },
-      sources: { timeLimit: "command line" },
+      sources: { limits: { timeMs: { from: "command line" } } },
     });
   });
 
@@ -268,7 +268,6 @@ test("what the command cannot understand is refused", async () => {
     ["review", ...BRANCHES, "--fast"],
     ["review", ...BRANCHES, "src"],
     ["review", ...BRANCHES, "--time-limit", "soon"],
-    ["review", ...BRANCHES, "--time-limit", "901"],
   ];
 
   const ends = await Promise.all(
@@ -280,7 +279,6 @@ test("what the command cannot understand is refused", async () => {
     expect(err).toContain("usage: vizzori review --base");
     expect(out).toBe("");
   }
-  expect(ends.at(-1)?.err).toContain("at most 900");
 });
 
 test("REVIEW-COMMAND: help says what the command needs, and is no error", async () => {

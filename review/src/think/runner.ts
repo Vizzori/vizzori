@@ -18,6 +18,7 @@ import {
   type StoreProblem,
 } from "../record/store.ts";
 import { settingsOf, type ReviewerDefinition } from "../reviewer/definition.ts";
+import type { Reviewer } from "../reviewer/reviewer.ts";
 import { whatBroke } from "./conversation.ts";
 import { checkProposals } from "./finder/check.ts";
 import { proposeFindings, toldToFinder } from "./finder/finder.ts";
@@ -30,9 +31,7 @@ import { verifyFindings } from "./verifier/verify-findings.ts";
 export interface ReviewOrder {
   readonly head: Snapshot;
   readonly base: CommitSha;
-  readonly definition: ReviewerDefinition;
-  /** Below the limit of the definition, or none. */
-  readonly timeLimitMs: number | undefined;
+  readonly reviewer: Reviewer;
 }
 
 /**
@@ -50,30 +49,23 @@ export async function runReview(
 ): Promise<{ readonly ok: true; readonly record: RunRecord } | StoreProblem> {
   const startedAt = new Date().toISOString();
   const started = performance.now();
-  const { head, base, timeLimitMs } = order;
-  const settings = settingsOf(order.definition);
-  const limits = {
-    ...settings.limits,
-    timeMs: timeLimitMs ?? settings.limits.timeMs,
-  };
-  const meter = startMeter(limits, cancel);
+  const { head, base } = order;
+  const { definition, sources } = order.reviewer;
+  const meter = startMeter(definition.limits, cancel);
   const result = await review(connection, order, meter);
   const attempts = meter.attempts();
   const { microDollars, costKnown } = meter.spent();
   const record: RunRecord = {
-    format: 2,
+    format: 3,
     startedAt,
     tookMs: Math.round(performance.now() - started),
     repository: head.gitFolder,
     base,
     head: head.commit,
     ...result,
-    settings: { ...settings, limits },
-    sources: {
-      settings: "release",
-      timeLimit: timeLimitMs === undefined ? "release" : "command line",
-    },
-    instructionsHash: instructionsHash(order.definition, head),
+    settings: settingsOf(definition),
+    sources,
+    instructionsHash: instructionsHash(definition, head),
     attempts,
     tokens: sumOf(attempts.map(({ tokens }) => tokens)),
     microDollars,
@@ -109,9 +101,10 @@ type Result = Pick<
 
 async function review(
   connection: ModelConnection,
-  { head, base, definition }: ReviewOrder,
+  { head, base, reviewer: { definition } }: ReviewOrder,
   meter: RunMeter,
 ): Promise<Result> {
+  if (definition.mode === "off") return without({ kind: "off" });
   let change: Change | undefined;
   try {
     const { paths, kinds, verifier, maxFindings } = definition;

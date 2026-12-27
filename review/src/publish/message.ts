@@ -14,8 +14,8 @@ const MAX_REPORT = 60_000;
 export interface Message {
   readonly reviewer: string;
   readonly commit: string;
-  /** Where the settings came from. */
-  readonly settings: string;
+  /** Such as `the release`. Nothing when none were read. */
+  readonly settings: string | undefined;
   readonly report: UntrustedText;
 }
 
@@ -74,7 +74,12 @@ export async function writeMessage(
 }
 
 function textOf({ reviewer, commit, settings, report }: Message): SafeText {
-  const heading = `**vizzori** · reviewer \`${reviewer}\` · commit \`${commit}\` · settings of the ${settings}`;
+  const heading = [
+    "**vizzori**",
+    `reviewer \`${reviewer}\``,
+    `commit \`${commit}\``,
+    ...(settings === undefined ? [] : [`settings of ${settings}`]),
+  ].join(" · ");
   const { untrusted } = report;
   const fits =
     untrusted.length <= MAX_REPORT

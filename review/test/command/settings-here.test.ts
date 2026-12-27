@@ -1,0 +1,203 @@
+import { expect, test } from "vitest";
+import {
+  branchOf,
+  deskWith,
+  DIVISION,
+  emptyFolder,
+  findings,
+  recordNamedIn,
+  start,
+  verdict,
+  type Files,
+} from "./command.ts";
+
+const SETTINGS = ".vizzori/review.yaml";
+
+const bugs = (fields: string): Files => ({
+  [SETTINGS]: `reviewers:\n  bugs:\n    ${fields}\n`,
+});
+
+const divides = (main: Files, change: Files = {}) =>
+  branchOf(
+    {
+      "src/price.ts": "export const share = (total, count) =>\n  total;\n",
+      ...main,
+    },
+    {
+      "src/price.ts":
+        "export const share = (total, count) =>\n  total / count;\n",
+      ...change,
+    },
+  );
+
+test("RULES-REGISTERED-ONLY: a branch is reviewed by the settings of its base", async () => {
+  const desk = await deskWith(
+    [findings(DIVISION), verdict("confirmed")],
+    divides(bugs("maxFindings: 2"), bugs("mode: off")),
+  );
+  const main = desk.repository.git("rev-parse", "main");
+
+  const ended = await desk.review();
+
+  expect(ended.code).toBe(0);
+  expect(ended.err).toContain(`Settings: ${SETTINGS} at ${main}.`);
+  expect(recordNamedIn(ended).record).toMatchObject({
+    outcome: { kind: "done" },
+    settings: { mode: "on", maxFindings: 2 },
+    sources: { file: main },
+  });
+});
+
+test("REVIEW-LIMITS: a lower limit of the settings stops the run", async () => {
+  const desk = await deskWith(
+    [findings(DIVISION)],
+    divides(bugs("limits: { usdPerRun: 0.01 }")),
+  );
+
+  const { code, err } = await desk.review();
+
+  expect(code).toBe(1);
+  expect(err).toContain("reached its limit of $0.01.");
+  expect(desk.run.requests()).toHaveLength(1);
+});
+
+test("without settings the limit of the release counts for the command line", async () => {
+  const desk = await deskWith([], divides({}));
+
+  const { code, out, err } = await desk.review("--time-limit", "901");
+
+  expect(code).toBe(2);
+  expect(err).toContain("at most 900 seconds");
+  expect(err).toContain("usage: vizzori review --base");
+  expect(out).toBe("");
+  expect(desk.run.requests()).toEqual([]);
+});
+
+test("the command line lowers the limit of the settings, and never raises it", async () => {
+  const desk = await deskWith(
+    [findings()],
+    divides(bugs("limits: { minutes: 20 }")),
+  );
+
+  const above = await desk.review("--time-limit", "1201");
+  expect(above.code).toBe(2);
+  expect(above.err).toContain("at most 1200 seconds");
+  expect(desk.run.requests()).toEqual([]);
+
+  // More than the release has it, and that is what the team asked for.
+  const below = await desk.review("--time-limit", "1000");
+  expect(below.code).toBe(0);
+  expect(recordNamedIn(below).record).toMatchObject({
+    settings: { limits: { timeMs: 1_000_000 } },
+    sources: { limits: { timeMs: { from: "command line" } } },
+  });
+});
+
+const refused: readonly (readonly [string, Files | "link", RegExp])[] = [
+  ["a mistake in them", bugs("mode: maybe"), /line 3: .*bugs\.mode must be/],
+  [
+    "a file with another ending",
+    { ".vizzori/review.yml": "version: 1\n" },
+    /\.vizzori\/review\.yml: .*must be called review\.yaml/,
+  ],
+  ["a link in their place", "link", /review\.yaml: .*is no file/],
+  [
+    "far too much of them",
+    { [SETTINGS]: `# ${"x".repeat(70_000)}\n` },
+    /review\.yaml: .*too large/,
+  ],
+];
+test.each(refused)(
+  "RULES-REVIEWERS: settings with %s stop the review before it costs something",
+  async (_name, files, why) => {
+    const repository = divides(files === "link" ? {} : files);
+    if (files === "link") {
+      repository.write({ ".vizzori/other.yaml": "version: 1\n" });
+      repository.link(SETTINGS, "other.yaml");
+      repository.commit();
+    }
+    const desk = await deskWith([], repository);
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toMatch(/^The review did not happen: /);
+    expect(err).toMatch(why);
+    expect(desk.run.requests()).toEqual([]);
+  },
+);
+
+/** Needs no model and no key. */
+const explain = (folder: string, ...more: string[]) =>
+  start(["review", "config", "--explain", ...more], { folder }).ended;
+
+test("RULES-REVIEWERS: config --explain shows every value, and where it came from", async () => {
+  const repository = divides(
+    bugs(
+      '{ model: anthropic/claude-opus-5-6, paths: ["src/**"], maxFindings: 4, limits: { usdPerRun: 50 } }',
+    ),
+  );
+  const main = repository.git("rev-parse", "main");
+
+  const { code, out } = await explain(repository.folder);
+
+  expect(code).toBe(0);
+  const file = `${SETTINGS} at ${main}`;
+  const rows = out.split("\n").map((line) => line.trim().split(/ {2,}/));
+  for (const row of [
+    ["mode", "on", "release"],
+    ["model", "claude-opus-5-6", file],
+    ["effort", "medium", "release"],
+    ["kinds", "correctness", "release"],
+    ["data-loss", "release"],
+    ["paths", "src/**", file],
+    ["!**/*.lock", "release"],
+    ["maxFindings", "4", file],
+    ["usdPerRun", "10", `ceiling of the release. ${file} asks for 50`],
+    ["minutes", "15", "release"],
+    ["turns", "40", "release"],
+    ["verifier", "claude-opus-5-5", "release"],
+  ])
+    expect(rows).toContainEqual(row);
+});
+
+test("config --explain shows any commit, and says when it has no settings", async () => {
+  const repository = divides({}, bugs("mode: off"));
+
+  const here = await explain(repository.folder);
+  expect(here.code).toBe(0);
+  expect(here.out).toContain(
+    `There is no ${SETTINGS} at ${repository.git("rev-parse", "main")}`,
+  );
+  const there = await explain(repository.folder, "--base", "my-branch");
+  expect(there.out).toMatch(/^mode +off +\.vizzori\/review\.yaml at /m);
+});
+
+test("config --explain says what is wrong with the settings", async () => {
+  const { folder } = divides(bugs("maxFinding: 3"));
+
+  const { code, out, err } = await explain(folder);
+
+  expect(code).toBe(1);
+  expect(out).toBe("");
+  expect(err).toContain(`${SETTINGS}, line 3: there is no field`);
+});
+
+test("config is only understood where there are settings to explain", async () => {
+  const { folder } = divides({});
+  const run = (where: string, ...args: string[]) =>
+    start(["review", "config", ...args], { folder: where }).ended;
+
+  expect(await run(folder)).toMatchObject({
+    code: 2,
+    err: expect.stringContaining("--explain"),
+  });
+  expect(await run(folder, "--explain", "--base", "gone")).toMatchObject({
+    code: 1,
+    err: expect.stringContaining("no branch or commit gone"),
+  });
+  expect(await run(emptyFolder(), "--explain")).toMatchObject({
+    code: 1,
+    err: expect.stringContaining("not in a git repository"),
+  });
+});

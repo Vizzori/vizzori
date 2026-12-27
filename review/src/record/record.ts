@@ -5,11 +5,12 @@ import type { Attempt, Stop } from "../model/meter.ts";
 import type { Tokens } from "../model/prices.ts";
 import type { FailureReason } from "../model/question.ts";
 import type { ReviewerSettings } from "../reviewer/definition.ts";
+import type { Sources } from "../reviewer/reviewer.ts";
 
 /** One run of the review. With it, what was said about a change can be checked later. */
 export interface RunRecord {
   /** Another number when a field changes its meaning, because old records stay. */
-  readonly format: 2;
+  readonly format: 3;
   readonly startedAt: string;
   readonly tookMs: number;
   /** The folder of git. */
@@ -18,12 +19,9 @@ export interface RunRecord {
   readonly head: CommitSha;
   /** The last commit both have. What came after it on the side of the base is not under review. */
   readonly comparedWith: CommitSha | undefined;
-  /** What the run used. A limit may be lower than the release has it. */
+  /** What the run used, whoever decided it. */
   readonly settings: ReviewerSettings;
-  readonly sources: {
-    readonly settings: "release";
-    readonly timeLimit: "release" | "command line";
-  };
+  readonly sources: Sources;
   /** SHA-256 of all that both agents are told before they see a change. */
   readonly instructionsHash: string;
   readonly outcome: Outcome;
@@ -90,6 +88,7 @@ export function happened(kind: Outcome["kind"]): boolean {
     case "done":
     case "nothing to review":
       return true;
+    case "off":
     case "stopped":
     case "failed":
       return false;
@@ -103,6 +102,8 @@ export type Outcome =
       readonly answeredBy: string;
     }
   | { readonly kind: "nothing to review" }
+  /** Nobody wanted one. */
+  | { readonly kind: "off" }
   /** The review did not happen. */
   | WhyNot;
 

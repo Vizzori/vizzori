@@ -13,6 +13,15 @@ import {
   type Shape,
 } from "../shape/shape.ts";
 import { parseFile, refused, type Refused } from "./definition-file.ts";
+import {
+  LIMITS,
+  microDollarsOf,
+  MODE,
+  msOf,
+  NOT_YET,
+  PATHS,
+  type WrittenLimits,
+} from "./fields.ts";
 
 /** Who is asked, and what for. */
 export interface AgentDefinition {
@@ -99,8 +108,8 @@ export function parseDefinition(text: string): Read<OwnDefinition> {
       maxFindings,
       limits: {
         turns: limits.turns,
-        timeMs: limits.minutes * 60_000,
-        microDollars: Math.round(limits.usdPerRun * 1_000_000),
+        timeMs: msOf(limits.minutes),
+        microDollars: microDollarsOf(limits.usdPerRun),
       },
       mode,
       task,
@@ -112,37 +121,29 @@ function unknownModel(name: string): Refused {
   return refused(`model: ${name} is not in the price table`);
 }
 
-type Empty = undefined | null | readonly never[];
-
 type AgentFields = Omit<AgentDefinition, "task">;
 
 interface Fields extends AgentFields {
   readonly kinds: readonly Kind[];
   readonly paths: readonly string[];
   readonly maxFindings: number;
-  readonly limits: {
-    readonly usdPerRun: number;
-    readonly minutes: number;
-    readonly turns: number;
-  };
+  readonly limits: WrittenLimits;
   readonly mode: "on" | "off";
-  readonly skills: Empty;
-  readonly ladder: Empty;
+  readonly skills: unknown;
+  readonly ladder: unknown;
 }
 
-const DOLLARS: Check<number> = {
-  called: "a number of dollars above zero",
-  holds: (value): value is number =>
-    typeof value === "number" && Number.isFinite(value) && value > 0,
-};
-
-/** A field that has its place and no meaning yet. A value would be ignored, so it is refused. */
-const NOT_YET: Check<Empty> = {
-  called: "empty: nothing works with it yet",
-  holds: (value): value is Empty =>
-    value === undefined ||
-    value === null ||
-    (Array.isArray(value) && value.length === 0),
+/**
+ * A repository may only narrow what a reviewer reads. For git that is simple as long as the release
+ * begins with everything: any other pattern without `!` would come on top of what the team names.
+ */
+const EVERYTHING_BUT: Check<readonly string[]> = {
+  called: "**, and after it only patterns that begin with !",
+  holds: (value): value is readonly string[] => {
+    if (!PATHS.holds(value)) return false;
+    const [first, ...others] = value;
+    return first === "**" && others.every((one) => one.startsWith("!"));
+  },
 };
 
 const AGENT_FIELDS: Shape<AgentFields> = {
@@ -154,14 +155,10 @@ const AGENT_FIELDS: Shape<AgentFields> = {
 const FIELDS: Shape<Fields> = {
   ...AGENT_FIELDS,
   kinds: someOf(oneOf(KINDS)),
-  paths: someOf(TEXT),
+  paths: EVERYTHING_BUT,
   maxFindings: WHOLE_NUMBER,
-  limits: objectOf({
-    usdPerRun: DOLLARS,
-    minutes: WHOLE_NUMBER,
-    turns: WHOLE_NUMBER,
-  }),
-  mode: oneOf(["on", "off"]),
+  limits: objectOf(LIMITS),
+  mode: MODE,
   skills: NOT_YET,
   ladder: NOT_YET,
 };

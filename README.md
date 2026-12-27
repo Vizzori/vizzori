@@ -6,8 +6,9 @@ Reviews pull requests with a model, and says only what it could verify.
 > written from scratch, in small steps. Today `vizzori review` lets one reviewer, `bugs`, read a change,
 > takes each finding to a second agent and prints the three most severe of those it confirms. `vizzori
 > review replay` does the same with a set of old pull requests. Given a link to a pull request on GitHub
-> or a merge request on GitLab, it keeps one message there up to date. Settings of a team, and the review
-> that starts by itself, are still to come. How good the findings are has not been measured.
+> or a merge request on GitLab, it keeps one message there up to date. A repository can change how it is
+> reviewed. The review that starts by itself is still to come. How good the findings are has not been
+> measured.
 
 What it will do, and what it will not:
 
@@ -78,6 +79,40 @@ part that reads a stranger's code never holds the one that writes. Both go to th
 
 The code is fetched into `~/.local/state/vizzori/code`, as data: nothing is checked out and nothing in it is
 run. The next review of the same pull request writes over its own message, and touches no other comment.
+
+## Change how it reviews
+
+A repository may have a file `.vizzori/review.yaml`. Each field is optional, and these are the values
+without it:
+
+```yaml
+version: 1
+reviewers:
+  bugs:
+    mode: on                  # or off
+    model: strong             # or anthropic/claude-opus-5-5, anthropic/claude-opus-5-6
+    paths: ["**"]             # such as ["src/**", "!src/old/**"]; * and ! need the quotes
+    maxFindings: 3            # at most 10
+    limits:
+      usdPerRun: 3            # at most 10
+      minutes: 15             # at most 60
+      turns: 40               # answers of the model, at most 200
+```
+
+- **The file is read from the main branch,** from its newest commit. What a pull request writes into it
+  counts after the merge. A pull request that goes to another branch, one that is not a part of the main
+  one, is not reviewed, and the message says so.
+- **When you compare two branches yourself,** the file of the base counts.
+- **A mistake in it stops the review.** The message names the line. Nothing in the file is ever passed over.
+- **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files and
+  generated ones stay out, whatever the file says.
+
+To see what counts, and where each value came from:
+
+```bash
+node <this repository>/review/src/cli.ts review config --explain              # the commit checked out
+node <this repository>/review/src/cli.ts review config --explain --base main  # or any other
+```
 
 ## Measure it
 

@@ -11,6 +11,7 @@ export interface Dialect {
   readonly git: string;
   readonly headRef: string;
   readonly api: string;
+  readonly project: string;
   readonly pullRequest: string;
   readonly comments: string;
   readonly change: { readonly method: string; readonly path: string };
@@ -22,7 +23,7 @@ export interface Dialect {
 
 /**
  * Written from the documentation, read on 2026-12-28: docs.github.com/en/rest (issues/comments,
- * pulls/pulls, users/users) and docs.gitlab.com/api (notes, merge_requests, users). An answer has a
+ * pulls/pulls, users/users) and docs.gitlab.com/api (notes, merge_requests, projects, users). An answer has a
  * few fields more than we read, as a real one has many.
  */
 export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
@@ -31,6 +32,7 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
     git: "shop/till.git",
     headRef: "refs/pull/12/head",
     api: "/api/v3",
+    project: "/api/v3/repos/shop/till",
     pullRequest: "/api/v3/repos/shop/till/pulls/12",
     comments: "/api/v3/repos/shop/till/issues/12/comments",
     change: {
@@ -38,12 +40,16 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       path: "/api/v3/repos/shop/till/issues/comments",
     },
     tokenOf: ({ authorization = "" }) => authorization.replace(/^Bearer /, ""),
-    showPullRequest: ({ open, head, baseBranch }) => ({
+    showPullRequest: ({ open, head, baseBranch, mainBranch }) => ({
       number: 12,
       state: open ? "open" : "closed",
       title: "Divide",
       head: { ref: "my-branch", sha: head },
-      base: { ref: baseBranch, sha: "0".repeat(40) },
+      base: {
+        ref: baseBranch,
+        sha: "0".repeat(40),
+        repo: { id: 3, default_branch: mainBranch },
+      },
     }),
     showComment: ({ id, author, body }) => ({
       id,
@@ -59,6 +65,7 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
     git: "group/shop/till.git",
     headRef: "refs/merge-requests/12/head",
     api: "/api/v4",
+    project: "/api/v4/projects/group%2Fshop%2Ftill",
     pullRequest: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12",
     comments: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
     change: {

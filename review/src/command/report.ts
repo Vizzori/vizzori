@@ -4,6 +4,7 @@ import {
   type Finding,
 } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
+import { SETTINGS_FILE } from "../collect/settings/file.ts";
 import type { Stop } from "../model/meter.ts";
 import {
   whyNotVerified,
@@ -17,14 +18,14 @@ import {
  * model stands indented, so that no line of it can pass for one of ours.
  */
 export function reportOf(record: RunRecord): {
-  readonly happened: boolean;
+  readonly failed: boolean;
   readonly text: string;
 } {
   const { outcome } = record;
   switch (outcome.kind) {
     case "done":
       return {
-        happened: true,
+        failed: false,
         text: paragraphs(
           headline(record),
           ...record.selection.shown.map(showFinding),
@@ -34,13 +35,15 @@ export function reportOf(record: RunRecord): {
       };
     case "nothing to review":
       return {
-        happened: true,
+        failed: false,
         text: paragraphs(nothingToReview(record), notes(record)),
       };
+    case "off":
+      return { failed: false, text: isOff(record) };
     case "stopped":
     case "failed":
       return {
-        happened: false,
+        failed: true,
         text: paragraphs(
           noReview(reasonOf(outcome, record)),
           [whatWasProposed(record), ...whatIsNotSilent(record)].join("\n"),
@@ -70,6 +73,8 @@ export function shortReportOf(record: RunRecord): string {
       return `${proposalsOf(record)}, ${cost}`;
     case "nothing to review":
       return `${nothingToReview(record)} ${cost}`;
+    case "off":
+      return isOff(record);
     case "stopped":
     case "failed":
       return `did not happen: ${indent(reasonOf(outcome, record)).trimStart()}\n   ${cost}`;
@@ -172,6 +177,11 @@ function showFinding(finding: Finding, at: number): string {
     indent(`Fails with: ${finding.failure.untrusted}`),
     indent(`What follows: ${finding.consequence.untrusted}`),
   ].join("\n");
+}
+
+function isOff({ settings: { id }, sources: { mode } }: RunRecord): string {
+  const where = mode.from === "release" ? "this release" : SETTINGS_FILE;
+  return `${id} is off in ${where}. Nothing was reviewed.`;
 }
 
 function nothingToReview({ settings, files }: RunRecord): string {

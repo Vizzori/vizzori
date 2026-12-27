@@ -77,6 +77,9 @@ const wrong: readonly (readonly [string, string, string])[] = [
   ["no kind at all", file({ kinds: "[]" }), "kinds"],
   ["a model without a price", file({ model: "anthropic/x" }), "model"],
   ["an alias nobody knows", file({ model: "best" }), "model"],
+  // The settings of a repository could then widen what it reads.
+  ["paths that begin with less", file({ paths: '["src/**"]' }), "paths"],
+  ["paths of two kinds", file({ paths: '["**", "src/**"]' }), "paths"],
   ["a number as text", file({ maxFindings: '"3"' }), "maxFindings"],
   ["a part of a finding", file({ maxFindings: "0.5" }), "maxFindings"],
   [

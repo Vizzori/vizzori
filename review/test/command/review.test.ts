@@ -60,7 +60,7 @@ test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later",
   const { file, text, record } = recordNamedIn(ended);
   const main = repository.git("rev-parse", "main");
   expect(record).toMatchObject({
-    format: 2,
+    format: 3,
     repository: expect.stringContaining(".git"),
     base: main,
     comparedWith: main,
@@ -71,7 +71,7 @@ test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later",
       limits: { turns: 40, timeMs: 900_000, microDollars: 3_000_000 },
       verifier: { id: "verify", model: "claude-opus-5-5", effort: "medium" },
     },
-    sources: { settings: "release", timeLimit: "release" },
+    sources: { mode: { from: "release" }, model: { from: "release" } },
     instructionsHash: expect.stringMatching(/^[0-9a-f]{64}$/),
     outcome: { kind: "done", answeredBy: "claude-opus-5-5" },
     files: { changed: ["src/price.ts"], leftOut: [], read: ["src/price.ts"] },

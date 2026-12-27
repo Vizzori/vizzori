@@ -13,12 +13,13 @@ const MERGE_REQUEST = atLeast({
   sha: COMMIT,
   target_branch: BRANCH,
 });
+const PROJECT = atLeast({ default_branch: BRANCH });
 const NOTES = listOf(
   atLeast({ id: WHOLE_NUMBER, author: WITH_ID, body: TEXT }),
 );
 
 /**
- * Source: https://docs.gitlab.com/api (merge_requests, notes, users), read on 2026-12-28. A project
+ * Source: https://docs.gitlab.com/api (merge_requests, notes, projects, users), read on 2026-12-28. A project
  * may lie in groups within groups, and its whole path, encoded, stands for its number.
  */
 export const onGitLab: FindPullRequest = (host, path) => {
@@ -28,7 +29,8 @@ export const onGitLab: FindPullRequest = (host, path) => {
     ) ?? [];
   if (project === undefined) return undefined;
   const number = Number(digits);
-  const mergeRequest = `/projects/${encodeURIComponent(project)}/merge_requests/${number}`;
+  const projectPath = `/projects/${encodeURIComponent(project)}`;
+  const mergeRequest = `${projectPath}/merge_requests/${number}`;
   const apiFor = (key: Key): Api => ({
     url: `${host}/api/v4`,
     headers: { "private-token": key.reveal() },
@@ -42,14 +44,21 @@ export const onGitLab: FindPullRequest = (host, path) => {
       headRef: `refs/merge-requests/${number}/head`,
     },
     async read(key, signal) {
-      const request = { method: "GET", path: mergeRequest } as const;
-      const answer = await ask(apiFor(key), request, MERGE_REQUEST, signal);
+      const api = apiFor(key);
+      const get = (path: string) => ({ method: "GET", path }) as const;
+      const [answer, about] = await Promise.all([
+        ask(api, get(mergeRequest), MERGE_REQUEST, signal),
+        // The merge request itself does not say which branch is the default one.
+        ask(api, get(projectPath), PROJECT, signal),
+      ]);
       if (!answer.ok) return answer;
+      if (!about.ok) return about;
       const { state, sha, target_branch } = answer.value.said;
       const value = {
         open: state === "opened",
         head: sha,
         baseBranch: target_branch,
+        mainBranch: about.value.said.default_branch,
       };
       return { ok: true, value };
     },

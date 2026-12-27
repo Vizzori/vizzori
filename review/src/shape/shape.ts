@@ -2,6 +2,14 @@
 export interface Check<T> {
   readonly called: string;
   holds(value: unknown): value is T;
+  /** What is wrong inside, for something with fields of its own. */
+  readonly inside?: (value: unknown) => Mistake | undefined;
+}
+
+/** A field, by the names that lead to it, and what it must be. Nothing when there is no such field. */
+export interface Mistake {
+  readonly path: readonly string[];
+  readonly called: string | undefined;
 }
 
 /** Every field of an object from outside. A field that is not here is a mistake. */
@@ -16,14 +24,35 @@ export function problemWith<T>(
   value: unknown,
   shape: Shape<T>,
 ): string | undefined {
+  const mistake = mistakeIn(value, shape);
+  return mistake === undefined ? undefined : describe(mistake);
+}
+
+export function describe({ path, called }: Mistake): string {
+  if (path.length === 0) return "it is not an object with fields";
+  const name = path.join(".");
+  return called === undefined
+    ? `there is no field ${name}`
+    : `${name} must be ${called}`;
+}
+
+export function mistakeIn<T>(
+  value: unknown,
+  shape: Shape<T>,
+): Mistake | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value))
-    return "it is not an object with fields";
+    return { path: [], called: undefined };
   const given = new Map<string, unknown>(Object.entries(value));
   for (const name of given.keys()) {
-    if (!Object.hasOwn(shape, name)) return `there is no field ${name}`;
+    if (!Object.hasOwn(shape, name)) return { path: [name], called: undefined };
   }
   for (const [name, check] of Object.entries<Check<unknown>>(shape)) {
-    if (!check.holds(given.get(name))) return `${name} must be ${check.called}`;
+    if (check.holds(given.get(name))) continue;
+    const within = check.inside?.(given.get(name));
+    // Without a name in it, the mistake is that this has no fields at all.
+    return within === undefined || within.path.length === 0
+      ? { path: [name], called: check.called }
+      : { ...within, path: [name, ...within.path] };
   }
   return undefined;
 }
@@ -68,6 +97,7 @@ export function objectOf<T>(shape: Shape<T>): Check<T> {
   return {
     called: `an object with ${Object.keys(shape).join(", ")}`,
     holds: (value) => fits(value, shape),
+    inside: (value) => mistakeIn(value, shape),
   };
 }
 
@@ -88,5 +118,14 @@ export function orNull<T>(check: Check<T>): Check<T | null> {
   return {
     called: `${check.called}, or null`,
     holds: (value): value is T | null => value === null || check.holds(value),
+  };
+}
+
+/** A field that may be missing. One without a value is not missing. */
+export function maybe<T>(check: Check<T>): Check<T | undefined> {
+  return {
+    ...check,
+    holds: (value): value is T | undefined =>
+      value === undefined || check.holds(value),
   };
 }

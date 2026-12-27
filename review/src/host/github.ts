@@ -11,7 +11,10 @@ import { ask, askForId, WITH_ID, type Api } from "./request.ts";
 const PULL_REQUEST = atLeast({
   state: TEXT,
   head: atLeast({ sha: COMMIT }),
-  base: atLeast({ ref: BRANCH }),
+  base: atLeast({
+    ref: BRANCH,
+    repo: atLeast({ default_branch: BRANCH }),
+  }),
 });
 const COMMENTS = listOf(
   atLeast({
@@ -51,6 +54,7 @@ export const onGitHub: FindPullRequest = (host, path) => {
         open: state === "open",
         head: head.sha,
         baseBranch: base.ref,
+        mainBranch: base.repo.default_branch,
       };
       return { ok: true, value };
     },

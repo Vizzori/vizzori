@@ -3,6 +3,7 @@ import { readOptions, USAGE } from "./options.ts";
 import { replaySet } from "./replay/replay-set.ts";
 import { reviewBranch } from "./review/branch.ts";
 import { reviewPullRequest } from "./review/pull-request.ts";
+import { explainSettings } from "./review/settings.ts";
 
 export function answerTo(
   args: readonly string[],
@@ -18,6 +19,8 @@ export function answerTo(
       return reviewBranch(read.branches, read.options, surroundings);
     case "review of a pull request":
       return reviewPullRequest(read.link, read.options, surroundings);
+    case "explain":
+      return explainSettings(read.base, surroundings);
     case "replay":
       return replaySet(read.options, surroundings);
   }

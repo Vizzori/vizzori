@@ -6,7 +6,7 @@
 export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
   access: [],
   cli: ["command"],
-  collect: ["access", "git", "host"],
+  collect: ["access", "git", "host", "model", "reviewer", "shape"],
   command: [
     "collect",
     "finding",
@@ -26,7 +26,7 @@ export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
   publish: ["finding", "host"],
   record: ["finding", "git", "model", "reviewer"],
   replay: ["finding", "git", "model", "record", "reviewer", "shape", "think"],
-  reviewer: ["finding", "model", "shape"],
+  reviewer: ["finding", "git", "model", "shape"],
   shape: [],
   think: ["finding", "git", "model", "record", "reviewer", "shape"],
 };

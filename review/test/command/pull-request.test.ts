@@ -171,8 +171,12 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
       asked
         .filter((one) => one.token === token)
         .map(({ method, path }) => `${method} ${path.replace(/\?.*$/, "")}`);
-    expect(by(READ_TOKEN)).toHaveLength(1);
-    expect(by(READ_TOKEN)[0]).toMatch(/^GET .*\/(pulls|merge_requests)\/12$/);
+    // GitLab says in an answer of its own which branch is the main one.
+    expect(by(READ_TOKEN)).toHaveLength(name === "GitHub" ? 1 : 2);
+    for (const one of by(READ_TOKEN))
+      expect(one).toMatch(
+        /^GET .*(\/(pulls|merge_requests)\/12|\/projects\/[^/]+)$/,
+      );
     expect(new Set(desk.host.fetched())).toEqual(new Set([READ_TOKEN]));
     // REVIEW-ADVISORY: it approves nothing and merges nothing.
     for (const one of by(WRITE_TOKEN))

@@ -11,7 +11,10 @@ import type { HostAnswer } from "./request.ts";
 export interface PullRequest {
   readonly open: boolean;
   readonly head: CommitSha;
+  /** Where the pull request goes. */
   readonly baseBranch: string;
+  /** The branch the host calls the default one. */
+  readonly mainBranch: string;
 }
 
 export interface Comment {
