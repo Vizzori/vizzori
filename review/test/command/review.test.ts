@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { TOKEN } from "../model/fake.ts";
+import { TOKEN } from "../model/names.ts";
 import {
   branchOf,
   deskWith,

@@ -4,40 +4,43 @@ import type {
   ReplayStop,
 } from "../../replay/replay.ts";
 import type { PastRun } from "../../replay/results.ts";
+import type { Compared } from "../../replay/compare/compare.ts";
 import { count, dollars, indent, priceOf } from "../report.ts";
+import { bugLinesOf, resultOf, waitingIn, whyNotCompared } from "./compared.ts";
 
 /** What a replay found out so far. All of it is counted from the records. */
 export function summaryOf(
-  { pullRequests, added }: Replayed,
-  runs: number,
+  { pullRequests: counted, added }: Replayed,
+  compared: Compared,
+  { runs, marksFile }: { readonly runs: number; readonly marksFile: string },
 ): string {
-  const counted = pullRequests.map((one) => ({
-    ...one,
-    // A folder may hold more runs than were asked for now.
-    runs: one.runs.slice(0, runs),
-  }));
   const all = counted.flatMap((one) => one.runs);
   const before = all.length - all.filter((run) => added.includes(run)).length;
   return [
-    `${all.length} of ${runs * pullRequests.length} runs happened${before === 0 ? "" : `, ${before} of them before`}.`,
+    `${all.length} of ${runs * counted.length} runs happened${before === 0 ? "" : `, ${before} of them before`}.`,
     "",
-    ...counted.map((one) => lineOf(one, runs)),
+    ...counted.flatMap((one, at) => [
+      lineOf(one, runs),
+      ...bugLinesOf(compared.pullRequests[at], runs),
+    ]),
     "",
+    ...resultOf(compared.pullRequests, runs),
+    ...waitingIn(compared.pullRequests, marksFile),
     ...(all.length === 0 ? [] : [priceOfRun(all)]),
-    `This call cost ${priceOf(sum(added))}.`,
-    "Nobody has compared the findings with the known bugs yet.",
+    priceOfCall(added, compared),
   ].join("\n");
 }
 
 function lineOf(
-  { id, knownBugs, runs }: ReplayedPullRequest,
+  { id, bugs: known, runs }: ReplayedPullRequest,
   wanted: number,
 ): string {
   const found =
     runs.length === 0
       ? ""
-      : `, findings ${runs.map(({ findings }) => findings).join(", ")}`;
-  const bugs = knownBugs === 0 ? "no known bug" : count(knownBugs, "known bug");
+      : `, findings ${runs.map(({ findings }) => findings.length).join(", ")}`;
+  const bugs =
+    known.length === 0 ? "no known bug" : count(known.length, "known bug");
   return `${id}: ${runs.length} of ${wanted} runs${found}; ${bugs}`;
 }
 
@@ -49,9 +52,17 @@ function priceOfRun(runs: readonly PastRun[]): string {
   return `A run cost ${priceOf({ microDollars: average, costKnown })} on average and ${priceOf({ microDollars: most, costKnown })} at most.`;
 }
 
-function sum(
-  runs: readonly PastRun[],
-): Pick<PastRun, "microDollars" | "costKnown"> {
+type Cost = Pick<PastRun, "microDollars" | "costKnown">;
+
+function priceOfCall(added: readonly PastRun[], compared: Compared): string {
+  const all = priceOf(sum([...added, compared]));
+  const { microDollars, costKnown } = compared;
+  return microDollars === 0 && costKnown
+    ? `This call cost ${all}.`
+    : `This call cost ${all}, ${priceOf(compared)} of it for comparing.`;
+}
+
+function sum(runs: readonly Cost[]): Cost {
   return {
     microDollars: runs.reduce((total, run) => total + run.microDollars, 0),
     costKnown: runs.every((run) => run.costKnown),
@@ -62,13 +73,21 @@ const AGAIN = "The same command goes on from here.";
 
 /** Nothing when every run that was asked for happened. */
 export function whyIncomplete(
-  { pullRequests, stop }: Replayed,
+  { pullRequests, stop: noRun }: Replayed,
+  compared: Compared,
   asked: { readonly runs: number; readonly budget: number },
 ): string | undefined {
+  const stop = noRun ?? compared.stop;
   if (stop !== undefined) return `${reasonOf(stop, asked.budget)} ${AGAIN}`;
-  return pullRequests.every(({ runs }) => runs.length >= asked.runs)
+  const reasons = [
+    ...(pullRequests.every(({ runs }) => runs.length >= asked.runs)
+      ? []
+      : ["some runs did not happen."]),
+    ...whyNotCompared(compared.failures),
+  ];
+  return reasons.length === 0
     ? undefined
-    : `some runs did not happen. ${AGAIN}`;
+    : `${reasons.join("\nAlso, ")} ${AGAIN}`;
 }
 
 function reasonOf(stop: ReplayStop, budget: number): string {
@@ -76,12 +95,14 @@ function reasonOf(stop: ReplayStop, budget: number): string {
     case "cancelled":
       return "it was stopped.";
     case "budget":
-      return `one more run could go over the budget of $${dollars(budget, 2)}.`;
+      return `the next step could go over the budget of $${dollars(budget, 2)}.`;
     case "money spent":
       return "the money for the model is spent.";
     case "pass closed":
       return "the other side did not accept the token.";
     case "no record":
       return `its record cannot be stored.\n${indent(stop.problem)}\n`;
+    case "no comparison":
+      return `a file of the comparing cannot be used.\n${indent(stop.problem)}\n`;
   }
 }

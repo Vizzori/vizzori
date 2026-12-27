@@ -12,10 +12,12 @@ not committed is not reviewed. Nothing in the repository changes.
                           file in ~/.local/state/vizzori/runs
 
 review replay: the old pull requests that <folder>/set.yaml lists, to measure
-the reviewer. The records go to <folder>/results. A run that is there already
-is not paid for again.
+the reviewer. The model then says which findings are bugs the set knows. What
+is not certain goes to <folder>/marks.yaml for a person, and the next call reads
+what the person wrote there. The records go to <folder>/results. What is there
+already is not paid for again.
 
-  --budget <dollars>      no run begins that could cost more than is left
+  --budget <dollars>      nothing begins that could cost more than is left
   --runs <number>         how often each one is reviewed, 1 to 10. Without it: 3
 
   --help                  print this

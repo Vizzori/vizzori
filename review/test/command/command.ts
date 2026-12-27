@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { onTestFinished } from "vitest";
-import { TOKEN, type Step } from "../model/fake.ts";
-import { startStub, type Stub } from "../model/stub.ts";
+import type { Step } from "../model/fake.ts";
+import { TOKEN } from "../model/names.ts";
+import { startStub, type Say, type Stub } from "../model/stub.ts";
 import { makeRepository, type TestRepository } from "../think/repository.ts";
 
 const CLI = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
@@ -130,7 +131,7 @@ export const DIVISION = {
   confidence: "medium",
 };
 
-export const findings = (...list: readonly object[]): Step => ({
+export const findings = (...list: readonly object[]): Say => ({
   kind: "answer",
   parts: [{ text: JSON.stringify({ findings: list }) }],
   tokens: { input: 10_000, output: 500 },

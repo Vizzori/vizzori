@@ -1,16 +1,14 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { DIVISION, findings } from "./command.ts";
-import { oldPullRequest, replayDesk, SECRET } from "./replay-desk.ts";
-
-/** A finding on the one line an old pull request adds. */
-const about = (id: string): object => ({
-  ...DIVISION,
-  path: `${id}.ts`,
-  from_line: 1,
-  to_line: 1,
-});
+import { findings } from "./command.ts";
+import {
+  about,
+  oldPullRequest,
+  replayDesk,
+  same,
+  SECRET,
+} from "./replay-desk.ts";
 
 const bodies = (requests: readonly { readonly body: unknown }[]): string[] =>
   requests.map(({ body }) => JSON.stringify(body));
@@ -24,6 +22,7 @@ describe("REVIEW-REPLAY: the reviewer runs on a set of old pull requests", () =>
         findings(),
         findings(),
         findings(about("pears"), about("pears")),
+        same("yes"),
       ],
       [apples.entry, { ...pears.entry, bugs: [] }],
     );
@@ -36,15 +35,14 @@ describe("REVIEW-REPLAY: the reviewer runs on a set of old pull requests", () =>
     expect(out).toContain("pears: 2 of 2 runs, findings 0, 2; no known bug\n");
     // 10,000 tokens in at $4 for a million, and 500 out at $20.
     expect(out).toContain(
-      "A run cost $0.0500 on average and $0.0500 at most.\nThis call cost $0.2000.\n",
-    );
-    expect(out).toContain(
-      "Nobody has compared the findings with the known bugs",
+      "A run cost $0.0500 on average and $0.0500 at most.\nThis call cost $0.2060, $0.0060 of it for comparing.\n",
     );
     expect(err).toContain("apples, run 1 of 2: 1 finding, $0.0500, ");
     const asked = bodies(desk.run.requests());
     expect(
-      asked.map((body) => (body.includes("apples()") ? "apples" : "pears")),
+      asked
+        .slice(0, 4)
+        .map((body) => (body.includes("apples()") ? "apples" : "pears")),
     ).toEqual(["apples", "pears", "apples", "pears"]);
     expect(desk.results()).toEqual([
       "apples-1.json",
@@ -65,7 +63,7 @@ describe("REVIEW-REPLAY: the reviewer runs on a set of old pull requests", () =>
     expect(out).toContain("3 of 3 runs happened.");
   });
 
-  test("the model hears nothing of the known bugs, and nothing of a set", async () => {
+  test("the reviewer hears nothing of the known bugs, and nothing of a set", async () => {
     const desk = await replayDesk(
       [findings()],
       [oldPullRequest("apples").entry],
@@ -95,7 +93,7 @@ describe("REVIEW-REPLAY: the reviewer runs on a set of old pull requests", () =>
 describe("what is paid for is not run again", () => {
   test("a second call adds the runs that are missing", async () => {
     const desk = await replayDesk(
-      [findings(), findings(about("apples"))],
+      [findings(), findings(about("apples")), same("yes")],
       [oldPullRequest("apples").entry],
     );
 
@@ -105,11 +103,24 @@ describe("what is paid for is not run again", () => {
 
     expect(second.out).toContain("2 of 2 runs happened, 1 of them before.");
     expect(second.out).toContain("findings 0, 1;");
-    expect(second.out).toContain("This call cost $0.0500.");
+    expect(second.out).toContain("This call cost $0.0560, ");
     expect(third.code).toBe(0);
     expect(third.out).toContain("2 of 2 runs happened, 2 of them before.");
     expect(third.out).toContain("This call cost $0.0000.");
-    expect(desk.run.requests()).toHaveLength(2);
+    expect(desk.run.requests()).toHaveLength(3);
+  });
+
+  test("a call for fewer runs counts no more of them", async () => {
+    const desk = await replayDesk(
+      [findings(), findings(about("apples")), same("yes")],
+      [oldPullRequest("apples").entry],
+    );
+    await desk.replay("--runs", "2").ended;
+
+    const { out } = await desk.replay("--runs", "1").ended;
+
+    expect(out).toContain("1 of 1 runs happened, 1 of them before.");
+    expect(out).toContain("bug 1, apples.ts:1: missed, in 0 of 1 run\n");
   });
 
   test("REVIEW-FAIL-LOUD: a run that did not happen is not counted, and the next call repeats it", async () => {

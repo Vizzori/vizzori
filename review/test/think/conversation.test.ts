@@ -10,11 +10,11 @@ import { defineTool, type Tool } from "../../src/think/tools/tool.ts";
 import {
   fakeModel,
   meterOf,
-  MODEL,
   say,
   type FakeRun,
   type AnswerStep,
 } from "../model/fake.ts";
+import { MODEL } from "../model/names.ts";
 import { GIT, makeRepository } from "./repository.ts";
 
 const call = (

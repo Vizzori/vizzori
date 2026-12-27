@@ -1,4 +1,6 @@
 import { join, resolve } from "node:path";
+import { compareRuns } from "../../replay/compare/compare.ts";
+import { marksFileIn, readMarks } from "../../replay/compare/marks.ts";
 import { runReplay } from "../../replay/replay.ts";
 import { folderFor } from "../../replay/results.ts";
 import { readSet } from "../../replay/set.ts";
@@ -58,6 +60,10 @@ async function replay(
   const [first] = pullRequests;
   if (first === undefined) return didNotBegin("the set is empty");
 
+  const marksFile = marksFileIn(home);
+  const marked = await readMarks(marksFile, pullRequests);
+  if (!marked.ok) return didNotBegin(marked.problems.join("\n"));
+
   const folder = join(
     home,
     "results",
@@ -73,8 +79,21 @@ async function replay(
     (id, round, record) =>
       tell(`${id}, run ${round} of ${runs}: ${shortReportOf(record)}\n`),
   );
-  const out = `${summaryOf(replayed, runs)}\nRecords: ${folder}\n`;
-  const why = whyIncomplete(replayed, { runs, budget });
+  const compared = await compareRuns(
+    model.connection,
+    {
+      pullRequests: replayed.pullRequests,
+      marks: marked.marks,
+      marksFile,
+      folder,
+      budget: replayed.left,
+      stop: replayed.stop,
+    },
+    cancel,
+    (id, run) => tell(`${id}, run ${run}: comparing a finding\n`),
+  );
+  const out = `${summaryOf(replayed, compared, { runs, marksFile })}\nRecords: ${folder}\n`;
+  const why = whyIncomplete(replayed, compared, { runs, budget });
   return why === undefined
     ? { code: 0, out }
     : { code: 1, out, err: `The replay is not complete: ${why}\n` };

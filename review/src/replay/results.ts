@@ -1,16 +1,28 @@
-import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { KINDS, LEVELS, SIDES, type Finding } from "../finding/finding.ts";
+import type { UntrustedText } from "../finding/untrusted.ts";
 import { happened, type Outcome } from "../record/record.ts";
 import type { ReviewerDefinition } from "../reviewer/definition.ts";
-import { fits, oneOf, TEXT, type Shape } from "../shape/shape.ts";
+import {
+  fits,
+  listOf,
+  objectOf,
+  oneOf,
+  TEXT,
+  WHOLE_NUMBER,
+  type Shape,
+} from "../shape/shape.ts";
+import { isAbsent, parseJson, shortName } from "./files.ts";
 
 /** What a replay needs to know of one run. */
 export interface PastRun {
+  /** As its file has it. */
+  readonly number: number;
   readonly base: string;
   readonly head: string;
   readonly happened: boolean;
-  readonly findings: number;
+  readonly findings: readonly Finding[];
   readonly microDollars: number;
   readonly costKnown: boolean;
 }
@@ -29,10 +41,7 @@ export function folderFor(
   { task: _task, ...settings }: ReviewerDefinition,
   instructionsHash: string,
 ): string {
-  const name = createHash("sha256")
-    .update(JSON.stringify([settings, instructionsHash]))
-    .digest("hex")
-    .slice(0, 12);
+  const name = shortName([settings, instructionsHash]);
   return `${settings.id}-${settings.model}-${settings.effort}-${name}`;
 }
 
@@ -46,8 +55,7 @@ export async function readPastRuns(
   id: string,
 ): Promise<PastRuns> {
   const names = await readdir(folder).catch((error: unknown) => {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return [];
+    if (isAbsent(error)) return [];
     throw error;
   });
   const runs: PastRun[] = [];
@@ -60,7 +68,7 @@ export async function readPastRuns(
     next = Math.max(next, Number(number) + 1);
     if (unfinished !== undefined) continue;
     const file = join(folder, name);
-    const run = readRun(await readFile(file, "utf8"));
+    const run = readRun(await readFile(file, "utf8"), Number(number));
     if (run === undefined)
       throw new Error(`${file} cannot be read. Move it away, or repair it.`);
     runs.push(run);
@@ -74,22 +82,25 @@ interface Counted {
   readonly base: string;
   readonly head: string;
   readonly outcome: { readonly kind: Outcome["kind"] };
-  readonly findings: readonly unknown[];
+  readonly findings: readonly Finding[];
   readonly microDollars: number;
   readonly costKnown: boolean;
 }
 
-export function runOf(record: Counted): PastRun {
+export function runOf(record: Counted, number: number): PastRun {
   const { base, head, outcome, findings, microDollars, costKnown } = record;
   return {
+    number,
     base,
     head,
     happened: happened(outcome.kind),
-    findings: findings.length,
+    findings,
     microDollars,
     costKnown,
   };
 }
+
+const UNTRUSTED = objectOf<UntrustedText>({ untrusted: TEXT });
 
 const KIND = oneOf(["done", "nothing to review", "stopped", "failed"]);
 
@@ -102,10 +113,22 @@ const COUNTED: Shape<Counted> = {
     holds: (value): value is Counted["outcome"] =>
       KIND.holds(fieldsOf(value).get("kind")),
   },
-  findings: {
-    called: "a list",
-    holds: (value): value is readonly unknown[] => Array.isArray(value),
-  },
+  findings: listOf(
+    objectOf<Finding>({
+      place: objectOf({
+        path: TEXT,
+        side: oneOf(SIDES),
+        from: WHOLE_NUMBER,
+        to: WHOLE_NUMBER,
+      }),
+      kind: oneOf(KINDS),
+      severity: oneOf(LEVELS),
+      confidence: oneOf(LEVELS),
+      problem: UNTRUSTED,
+      failure: UNTRUSTED,
+      consequence: UNTRUSTED,
+    }),
+  ),
   microDollars: {
     called: "a whole number",
     holds: (value): value is number =>
@@ -117,25 +140,16 @@ const COUNTED: Shape<Counted> = {
   },
 };
 
-function readRun(text: string): PastRun | undefined {
-  const all = fieldsOf(parse(text));
+function readRun(text: string, number: number): PastRun | undefined {
+  const all = fieldsOf(parseJson(text));
   const counted = Object.fromEntries(
     Object.keys(COUNTED).map((name) => [name, all.get(name)]),
   );
-  return fits(counted, COUNTED) ? runOf(counted) : undefined;
+  return fits(counted, COUNTED) ? runOf(counted, number) : undefined;
 }
 
 function fieldsOf(value: unknown): ReadonlyMap<string, unknown> {
   return new Map(
     typeof value === "object" && value !== null ? Object.entries(value) : [],
   );
-}
-
-function parse(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Not JSON at all. Nothing is what the caller refuses.
-    return undefined;
-  }
 }

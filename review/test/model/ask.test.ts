@@ -2,15 +2,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { askModel, type ModelConnection } from "../../src/model/ask.ts";
 import type { RunMeter } from "../../src/model/meter.ts";
 import type { Question } from "../../src/model/question.ts";
-import {
-  fakeModel,
-  meterOf,
-  MODEL,
-  say,
-  TOKEN,
-  type Step,
-  wire,
-} from "./fake.ts";
+import { fakeModel, meterOf, say, type Step } from "./fake.ts";
+import { MODEL, TOKEN } from "./names.ts";
+import { wire } from "./stub.ts";
 
 const QUESTION: Question = {
   model: MODEL,

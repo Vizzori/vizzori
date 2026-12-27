@@ -5,7 +5,7 @@ import { takePlace } from "../record/store.ts";
 import type { ReviewerDefinition } from "../reviewer/definition.ts";
 import { runReview } from "../think/runner.ts";
 import { fileFor, readPastRuns, runOf, type PastRun } from "./results.ts";
-import type { OldPullRequest } from "./set.ts";
+import type { KnownBug, OldPullRequest } from "./set.ts";
 
 export interface ReplayOrder {
   readonly definition: ReviewerDefinition;
@@ -23,19 +23,24 @@ export interface Replayed {
   /** What this call added, whether it happened or not. */
   readonly added: readonly PastRun[];
   readonly stop: ReplayStop | undefined;
+  /** What is left of the budget. */
+  readonly left: number;
 }
 
 export interface ReplayedPullRequest {
   readonly id: string;
-  readonly knownBugs: number;
-  /** Runs that happened, on these commits. */
+  readonly bugs: readonly KnownBug[];
+  /** Runs that happened, on these commits, and no more than were asked for. */
   readonly runs: readonly PastRun[];
 }
 
-/** Why no further run began. */
+/** Why no further run began, or no further question. */
 export type ReplayStop =
   | { readonly kind: "cancelled" | "budget" | "money spent" | "pass closed" }
-  | { readonly kind: "no record"; readonly problem: string };
+  | {
+      readonly kind: "no record" | "no comparison";
+      readonly problem: string;
+    };
 
 /** Hears of each run when it ends. */
 export type OnRun = (id: string, round: number, record: RunRecord) => void;
@@ -78,8 +83,8 @@ export async function runReplay(
         if (tally.runs.length >= round) continue;
         if (cancel.aborted) return { kind: "cancelled" };
         if (left < most) return { kind: "budget" };
-        const { id, head, base } = tally;
-        const place = await takePlace(join(folder, fileFor(id, tally.next)));
+        const { id, head, base, next: number } = tally;
+        const place = await takePlace(join(folder, fileFor(id, number)));
         if (!place.ok) return { kind: "no record", problem: place.problem };
         tally.next += 1;
         const end = await runReview(
@@ -89,13 +94,10 @@ export async function runReplay(
           cancel,
         );
         if (!end.ok) return { kind: "no record", problem: end.problem };
-        const run = runOf(end.record);
+        const run = runOf(end.record, number);
         added.push(run);
         if (run.happened) tally.runs.push(run);
-        // What nobody knows the price of may have cost all it was allowed to.
-        left -= run.costKnown
-          ? run.microDollars
-          : Math.max(run.microDollars, most);
+        left -= countedCost(run, most);
         onRun(id, round, end.record);
         const stop = stopAfter(end.record.outcome);
         if (stop !== undefined) return stop;
@@ -108,16 +110,26 @@ export async function runReplay(
   return {
     pullRequests: tallies.map(({ id, bugs, runs: done }) => ({
       id,
-      knownBugs: bugs.length,
-      runs: done,
+      bugs,
+      // The folder may hold more, from a call that asked for more.
+      runs: done.slice(0, runs),
     })),
     added,
     stop,
+    left,
   };
 }
 
+/** What nobody knows the price of may have cost all it was allowed to. */
+export function countedCost(
+  { microDollars, costKnown }: Pick<PastRun, "microDollars" | "costKnown">,
+  most: number,
+): number {
+  return costKnown ? microDollars : Math.max(microDollars, most);
+}
+
 /** Some failures belong to one pull request, and some would come again with the next one. */
-function stopAfter(outcome: Outcome): ReplayStop | undefined {
+export function stopAfter(outcome: Outcome): ReplayStop | undefined {
   if (outcome.kind === "stopped" && outcome.by === "cancelled")
     return { kind: "cancelled" };
   if (outcome.kind !== "failed") return undefined;

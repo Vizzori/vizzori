@@ -79,9 +79,15 @@ node <this repository>/review/src/cli.ts review replay --set <folder> --budget 3
 ```
 
 The model never hears of the bugs. The records go to `results/` in the same folder, apart for each
-version of the reviewer, and a run that is there already is not paid for again. Nobody compares the
-findings with the bugs yet. A set made from private code stays private: keep its folder out of every
-public repository.
+version of the reviewer, and what is there already is not paid for again.
+
+After the runs each finding is compared with the known bugs. It is one of them when it touches the same
+lines and the model, asked in a request of its own, reads the same defect in both. A bug counts as found
+when two runs of three found it. Every other finding goes to `marks.yaml` in the same folder, once, even
+if many runs repeat it. Write `worth fixing`, `not worth fixing` or `bug 1` after its `verdict:` and call
+the same command again: it asks nothing new and counts what you wrote.
+
+A set made from private code stays private: keep its folder out of every public repository.
 
 ## License
 

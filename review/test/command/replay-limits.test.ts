@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { wire, type Step } from "../model/fake.ts";
+import { wire, type StubStep } from "../model/stub.ts";
 import { findings } from "./command.ts";
 import { oldPullRequest, replayDesk } from "./replay-desk.ts";
 
@@ -51,7 +51,7 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
     expect(desk.run.requests()).toHaveLength(4);
   });
 
-  const closed: readonly (readonly [string, Step, string])[] = [
+  const closed: readonly (readonly [string, StubStep, string])[] = [
     ["the money is spent", { kind: "error", status: 402 }, "money"],
     ["the pass is closed", { kind: "error", status: 403 }, "token"],
   ];
@@ -86,7 +86,7 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
   });
 
   test("a place for results that is gone ends the replay", async () => {
-    const slow: Step = {
+    const slow: StubStep = {
       kind: "answer",
       parts: [{ text: '{"findings":[]}' }],
       delayMs: 700,

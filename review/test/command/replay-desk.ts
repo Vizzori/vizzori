@@ -1,11 +1,27 @@
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { TOKEN, type Step } from "../model/fake.ts";
-import { startStub, type Stub } from "../model/stub.ts";
+import { TOKEN } from "../model/names.ts";
+import {
+  startStub,
+  type Say,
+  type Stub,
+  type StubStep,
+} from "../model/stub.ts";
 import type { TestRepository } from "../think/repository.ts";
-import { branchOf, emptyFolder, start, type Started } from "./command.ts";
+import {
+  branchOf,
+  DIVISION,
+  emptyFolder,
+  start,
+  type Started,
+} from "./command.ts";
 
-/** An old pull request that adds a file with one line, and a bug that is known on it. */
 export interface Old {
   readonly id: string;
   readonly repository: TestRepository;
@@ -14,8 +30,9 @@ export interface Old {
 
 export const SECRET = "The answer the reviewer must not see.";
 
-export function oldPullRequest(id: string): Old {
-  const repository = branchOf({}, { [`${id}.ts`]: `${id}();\n` });
+/** It adds a file with so many lines, and its bug is on the first one. */
+export function oldPullRequest(id: string, lines = 1): Old {
+  const repository = branchOf({}, { [`${id}.ts`]: `${id}();\n`.repeat(lines) });
   return {
     id,
     repository,
@@ -31,6 +48,32 @@ export function oldPullRequest(id: string): Old {
   };
 }
 
+/** A finding in an old pull request, on its first line if nothing else is said. */
+export const about = (id: string, more: object = {}): object => ({
+  ...DIVISION,
+  path: `${id}.ts`,
+  from_line: 1,
+  to_line: 1,
+  ...more,
+});
+
+/** What the model says about each note of the list: is it the same defect as the finding? */
+export const same = (...words: readonly string[]): Say => ({
+  kind: "answer",
+  parts: [
+    {
+      text: JSON.stringify({
+        answers: words.map((word, at) => ({
+          number: at + 1,
+          why: "As the test says.",
+          same: word,
+        })),
+      }),
+    },
+  ],
+  tokens: { input: 1_000, output: 100 },
+});
+
 export interface ReplayDesk {
   readonly run: Stub;
   readonly folder: string;
@@ -39,20 +82,33 @@ export interface ReplayDesk {
   write(entries: readonly unknown[]): void;
   /** Names of the files with results, without the folder of the reviewer. */
   results(): readonly string[];
+  /** What waits for a person, or was decided by one. Nothing when the file is not there. */
+  marks(): string;
+  /** Does what a person does with the file. */
+  mark(change: (text: string) => string): void;
+  /** Writes a verdict into the first mark, as a person does. */
+  decide(verdict: string): void;
 }
 
 export async function replayDesk(
-  steps: readonly Step[],
+  steps: readonly StubStep[],
   entries: readonly unknown[],
 ): Promise<ReplayDesk> {
   const run = await startStub(steps);
   const folder = join(emptyFolder(), "set");
   mkdirSync(folder);
+  const marks = join(folder, "marks.yaml");
   const write = (list: readonly unknown[]): void =>
     writeFileSync(
       join(folder, "set.yaml"),
       JSON.stringify({ pullRequests: list }, null, 2),
     );
+  const mark = (change: (text: string) => string): void => {
+    const text = readFileSync(marks, "utf8");
+    const changed = change(text);
+    if (changed === text) throw new Error(`nothing changed in ${text}`);
+    writeFileSync(marks, changed);
+  };
   write(entries);
   return {
     run,
@@ -66,10 +122,17 @@ export async function replayDesk(
           VIZZORI_MODEL_TOKEN: TOKEN,
         },
       }),
+    marks: () => (existsSync(marks) ? readFileSync(marks, "utf8") : ""),
+    mark,
+    decide: (verdict) =>
+      mark((text) =>
+        text.replace(/^ {2}verdict:.*$/m, `  verdict: ${verdict}`),
+      ),
     results: () => {
       const all = join(folder, "results");
       return readdirSync(all)
         .flatMap((reviewer) => readdirSync(join(all, reviewer)))
+        .filter((name) => name !== "compared")
         .toSorted();
     },
   };

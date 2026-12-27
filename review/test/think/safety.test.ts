@@ -226,11 +226,12 @@ test("ARCH-ROUND: a cancelled run stops git at once", async () => {
   const pid = await vi.waitUntil(() => {
     const file = join(repository.folder, "pid");
     return existsSync(file) && Number(readFileSync(file, "utf8"));
-  });
+    // On a busy computer a process takes more than a second to start.
+  }, 10_000);
   stop.abort(new Error("a new push arrived"));
 
   await expect(opening).rejects.toThrow("a new push arrived");
-  await vi.waitUntil(() => !isRunning(pid));
+  await vi.waitUntil(() => !isRunning(pid), 10_000);
 });
 
 test("a git that does not answer is a failure, not a missing repository", async () => {

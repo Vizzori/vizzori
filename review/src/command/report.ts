@@ -144,7 +144,13 @@ function reasonOf(
   record: RunRecord,
 ): string {
   if (outcome.kind === "stopped") return stopped(outcome.by, record);
-  const { reason, detail } = outcome;
+  return whyFailed(outcome);
+}
+
+export function whyFailed({
+  reason,
+  detail,
+}: Pick<Outcome & { readonly kind: "failed" }, "reason" | "detail">): string {
   return detail === "" ? REASONS[reason] : `${REASONS[reason]}\n${detail}`;
 }
 
