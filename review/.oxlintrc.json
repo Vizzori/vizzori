@@ -127,6 +127,12 @@
       }
     },
     {
+      "files": ["src/cli.ts"],
+      "rules": {
+        "node/no-process-env": "off"
+      }
+    },
+    {
       "files": ["src/git/**"],
       "rules": {
         "no-restricted-imports": [

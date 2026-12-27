@@ -13,6 +13,18 @@ export const NO_TOKENS: Tokens = {
   output: 0,
 };
 
+export function sumOf(all: readonly Tokens[]): Tokens {
+  return all.reduce(
+    (sum, one) => ({
+      input: sum.input + one.input,
+      cacheWrite: sum.cacheWrite + one.cacheWrite,
+      cacheRead: sum.cacheRead + one.cacheRead,
+      output: sum.output + one.output,
+    }),
+    NO_TOKENS,
+  );
+}
+
 /** In thousandths of a millionth of a dollar for one token, so that every price is a whole number. */
 export type Price = Tokens;
 

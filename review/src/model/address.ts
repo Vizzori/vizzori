@@ -13,6 +13,11 @@ export class Key {
     return this.#value;
   }
 
+  /** For text from the other side, which may repeat what it was sent. */
+  hideIn(text: string): string {
+    return text.replaceAll(this.#value, "[key]");
+  }
+
   toString(): string {
     return "[key]";
   }

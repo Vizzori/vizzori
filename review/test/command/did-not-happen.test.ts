@@ -1,0 +1,291 @@
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, test, vi } from "vitest";
+import type { Step } from "../model/fake.ts";
+import {
+  BRANCHES,
+  deskWith,
+  divides,
+  DIVISION,
+  emptyFolder,
+  findings,
+  recordNamedIn,
+  start,
+  type Ended,
+} from "./command.ts";
+
+/** Why there was no review. It is said where errors go, and nothing looks like a result. */
+function whyNot({ code, out, err }: Ended): string {
+  if (code !== 1 || out !== "" || /no findings/i.test(err))
+    throw new Error(`this looks like a review: ${code}\n${out}\n${err}`);
+  const [, why] = /^The review did not happen: (.*)$/ms.exec(err) ?? [];
+  if (why === undefined) throw new Error(`it does not say so: ${err}`);
+  return why;
+}
+
+const error = (status: 402 | 403, message: string): Step => ({
+  kind: "error",
+  status,
+  message,
+});
+
+const reads = (tokens: { input: number; output: number }): Step => ({
+  kind: "answer",
+  parts: [
+    { text: JSON.stringify({ findings: [DIVISION] }) },
+    { tool: "read_file", input: { path: "src/price.ts" } },
+  ],
+  tokens,
+});
+
+describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
+  const cases: readonly (readonly [string, Step, RegExp, object])[] = [
+    [
+      "the money ran out",
+      error(402, "The team has used its budget."),
+      /money for the model is spent[^]*The team has used its budget\./,
+      { kind: "failed", reason: "budget spent" },
+    ],
+    [
+      "the pass was closed",
+      error(403, "This pass is closed."),
+      /did not accept the token/,
+      { kind: "failed", reason: "pass closed" },
+    ],
+    [
+      "the model refused",
+      { kind: "refusal", category: "cyber" },
+      /the model refused/,
+      { kind: "failed", reason: "model refused" },
+    ],
+    [
+      "REVIEW-LIMITS: one answer costs more than a review may",
+      reads({ input: 1_000_000, output: 0 }),
+      /limit of \$3\.00[^]*claude-opus-5-5, \$4\.0000, /,
+      { kind: "stopped", by: "money" },
+    ],
+  ];
+  test.each(cases)("%s", async (_name, step, why, outcome) => {
+    const desk = await deskWith([step, findings()]);
+
+    const ended = await desk.review();
+
+    expect(whyNot(ended)).toMatch(why);
+    expect(desk.run.requests()).toHaveLength(1);
+    expect(recordNamedIn(ended).record).toMatchObject({
+      outcome,
+      attempts: [{}],
+      findings: [],
+    });
+  });
+
+  test("REVIEW-LIMITS: the model asks for one more file, without end", async () => {
+    const step = reads({ input: 10, output: 10 });
+    const desk = await deskWith(Array.from({ length: 50 }, () => step));
+
+    const ended = await desk.review();
+
+    expect(whyNot(ended)).toMatch("limit of 40 answers");
+    expect(desk.run.requests()).toHaveLength(40);
+  });
+
+  test("REVIEW-LIMITS: the time runs out", async () => {
+    const desk = await deskWith([{ kind: "nothing", then: "silence" }]);
+
+    const ended = await desk.review("--time-limit", "1");
+
+    expect(whyNot(ended)).toMatch("limit of 1 s");
+    expect(recordNamedIn(ended).record).toMatchObject({
+      outcome: { kind: "stopped", by: "time" },
+      settings: { limits: { timeMs: 1_000 } },
+      sources: { timeLimit: "command line" },
+    });
+  });
+
+  test("nobody listens at the address of the model", async () => {
+    const { repository, environment } = await deskWith([]);
+
+    const { ended } = start(["review", ...BRANCHES, "--time-limit", "2"], {
+      folder: repository.folder,
+      environment: { ...environment, VIZZORI_MODEL_URL: "http://127.0.0.1:9" },
+    });
+
+    expect(whyNot(await ended)).toMatch("the model did not answer");
+  });
+});
+
+test("Ctrl+C ends the review at once, and the record says so", async () => {
+  const desk = await deskWith([{ kind: "nothing", then: "silence" }]);
+  const { process: running, ended } = desk.start();
+  await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+
+  const asked = performance.now();
+  running.kill("SIGINT");
+  const end = await ended;
+
+  expect(whyNot(end)).toMatch("it was stopped");
+  expect(performance.now() - asked).toBeLessThan(2_000);
+  expect(desk.run.requests()).toHaveLength(1);
+  expect(recordNamedIn(end).record).toMatchObject({
+    outcome: { kind: "stopped", by: "cancelled" },
+  });
+});
+
+describe("what is missing is named before anything is sent", () => {
+  test("a branch that does not exist", async () => {
+    const { run, repository, environment } = await deskWith([]);
+
+    const { ended } = start(
+      ["review", "--base", "main", "--head", "my-brunch\u001b[2J"],
+      { folder: repository.folder, environment },
+    );
+
+    expect(whyNot(await ended)).toMatch(
+      /no branch or commit my-brunch\[U\+001B\]/,
+    );
+    expect(run.requests()).toEqual([]);
+  });
+
+  test("a name that git would take for an order", async () => {
+    const { repository, environment } = await deskWith([]);
+
+    const { ended } = start(["review", "--base=--all", "--head=main"], {
+      folder: repository.folder,
+      environment,
+    });
+
+    expect(whyNot(await ended)).toMatch("no branch or commit --all");
+  });
+
+  test("a folder without a repository", async () => {
+    const { environment } = await deskWith([]);
+
+    const { ended } = start(["review", ...BRANCHES], {
+      folder: emptyFolder(),
+      environment,
+    });
+
+    expect(whyNot(await ended)).toMatch("not in a git repository");
+  });
+
+  test.each(["VIZZORI_MODEL_URL", "VIZZORI_MODEL_TOKEN"])(
+    "the setting %s",
+    async (name) => {
+      const { run, repository, environment } = await deskWith([]);
+
+      const { ended } = start(["review", ...BRANCHES], {
+        folder: repository.folder,
+        environment: { ...environment, [name]: "" },
+      });
+
+      expect(whyNot(await ended)).toMatch(name);
+      expect(run.requests()).toEqual([]);
+    },
+  );
+
+  test("two branches with nothing in common", async () => {
+    const repository = divides();
+    repository.git("switch", "--quiet", "--orphan", "alone");
+    repository.commit();
+    const desk = await deskWith([], repository);
+
+    const ended = await desk.review("--head", "alone");
+
+    expect(whyNot(ended)).toMatch("no commit in common");
+  });
+});
+
+describe("REVIEW-FAIL-LOUD: a review without a record does not count", () => {
+  test("no place for it: nothing is sent", async () => {
+    const desk = await deskWith([findings(DIVISION)]);
+    const file = join(emptyFolder(), "a-file");
+    writeFileSync(file, "");
+
+    const ended = await desk.review("--record", join(file, "run.json"));
+
+    expect(whyNot(ended)).toMatch("its record cannot be stored");
+    expect(desk.run.requests()).toEqual([]);
+  });
+
+  test("the place is gone when the review ends: what was found is not shown", async () => {
+    const slow: Step = {
+      kind: "answer",
+      parts: [{ text: JSON.stringify({ findings: [DIVISION] }) }],
+      delayMs: 1_000,
+    };
+    const desk = await deskWith([slow]);
+    const { ended } = desk.start();
+    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+
+    rmSync(desk.records, { recursive: true });
+
+    const end = await ended;
+    expect(whyNot(end)).toMatch("its record cannot be stored");
+    expect(end.err).not.toContain("Record: ");
+  });
+
+  test("without a place of its own it goes to the home folder, not into the repository", async () => {
+    const { repository, environment } = await deskWith([findings()]);
+    const home = emptyFolder();
+
+    const { ended } = start(["review", ...BRANCHES], {
+      folder: repository.folder,
+      environment: { ...environment, XDG_STATE_HOME: "", HOME: home },
+    });
+
+    const { file } = recordNamedIn(await ended);
+    expect(dirname(file)).toBe(join(home, ".local/state/vizzori/runs"));
+    expect(repository.git("status", "--porcelain")).toBe("");
+  });
+
+  test("a file that is there already is not written over", async () => {
+    const desk = await deskWith([findings()]);
+    const folder = emptyFolder();
+    const file = join(folder, "run.json");
+
+    const first = await desk.review("--record", file);
+    const second = await desk.review("--record", file);
+
+    expect(first.code).toBe(0);
+    expect(recordNamedIn(first).file).toBe(file);
+    expect(whyNot(second)).toMatch("it is there already");
+    expect(readdirSync(folder)).toEqual(["run.json"]);
+    expect(desk.run.requests()).toHaveLength(1);
+  });
+});
+
+test("what the command cannot understand is refused", async () => {
+  const folder = emptyFolder();
+  const wrong: readonly (readonly string[])[] = [
+    [],
+    ["revue"],
+    ["review"],
+    ["review", "--base", "main"],
+    ["review", ...BRANCHES, "--fast"],
+    ["review", ...BRANCHES, "src"],
+    ["review", ...BRANCHES, "--time-limit", "soon"],
+    ["review", ...BRANCHES, "--time-limit", "901"],
+  ];
+
+  const ends = await Promise.all(
+    wrong.map((args) => start(args, { folder }).ended),
+  );
+
+  for (const { code, out, err } of ends) {
+    expect(code).toBe(2);
+    expect(err).toContain("usage: vizzori review --base");
+    expect(out).toBe("");
+  }
+  expect(ends.at(-1)?.err).toContain("at most 900");
+});
+
+test("REVIEW-COMMAND: help says what the command needs, and is no error", async () => {
+  const folder = emptyFolder();
+  const { code, out, err } = await start(["--help"], { folder }).ended;
+
+  expect(code).toBe(0);
+  expect(out).toContain("usage: vizzori review --base");
+  expect(out).toContain("VIZZORI_MODEL_URL");
+  expect(err).toBe("");
+  expect(existsSync(join(folder, "vizzori"))).toBe(false);
+});

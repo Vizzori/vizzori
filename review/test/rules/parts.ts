@@ -4,13 +4,15 @@
  * in this table, where a reviewer sees it.
  */
 export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
-  cli: [],
+  cli: ["command"],
+  command: ["finding", "git", "model", "record", "reviewer", "think"],
   finding: [],
   git: [],
   model: [],
+  record: ["finding", "git", "model", "reviewer"],
   reviewer: ["finding", "model", "shape"],
   shape: [],
-  think: ["finding", "git", "model", "reviewer", "shape"],
+  think: ["finding", "git", "model", "record", "reviewer", "shape"],
 };
 
 /**

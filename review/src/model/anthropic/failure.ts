@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { Key } from "../address.ts";
 import { failed, type ModelFailure } from "../question.ts";
 
 /** It may work in a moment. */
@@ -21,25 +22,24 @@ const STATUS_OF: ReadonlyMap<string | null, number> = new Map([
 ]);
 
 /** Decides whether the same request may be sent once more. What was refused may not. */
-export function failureOf(error: unknown): ModelFailure | TryAgain {
+export function failureOf(error: unknown, key: Key): ModelFailure | TryAgain {
+  const detail = shown(error, key);
   if (
     !(error instanceof Anthropic.APIError) ||
     error instanceof Anthropic.APIConnectionError
   ) {
     // The connection broke or fell silent, or what came was not an answer of a model.
-    return { kind: "try again", askedPauseMs: 0, detail: shown(error) };
+    return { kind: "try again", askedPauseMs: 0, detail };
   }
   const status = error.status ?? STATUS_OF.get(error.type) ?? 500;
   if (status === 402 || isSpentByAnotherName(error))
-    return failed("budget spent", shown(error));
-  if (status === 401 || status === 403)
-    return failed("pass closed", shown(error));
-  if (status !== 429 && status < 500)
-    return failed("request refused", shown(error));
+    return failed("budget spent", detail);
+  if (status === 401 || status === 403) return failed("pass closed", detail);
+  if (status !== 429 && status < 500) return failed("request refused", detail);
   return {
     kind: "try again",
     askedPauseMs: pauseAskedBy(error.headers),
-    detail: shown(error),
+    detail,
   };
 }
 
@@ -76,7 +76,7 @@ function pauseAskedBy(headers: Headers | undefined): number {
 
 const MAX_DETAIL = 300;
 
-function shown(error: unknown): string {
+function shown(error: unknown, key: Key): string {
   const text = error instanceof Error ? error.message : String(error);
-  return text.slice(0, MAX_DETAIL);
+  return key.hideIn(text).slice(0, MAX_DETAIL);
 }

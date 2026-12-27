@@ -10,11 +10,11 @@ is soon traded away.
 
 ## Limits
 
-| Limit | Number |
-|---|---|
-| Lines in a source file, tests not counted | 400 |
-| Source files in one folder, subfolders not counted | 5 |
-| Parameters of a function | 4 |
+| Limit                                              | Number |
+| -------------------------------------------------- | ------ |
+| Lines in a source file, tests not counted          | 400    |
+| Source files in one folder, subfolders not counted | 5      |
+| Parameters of a function                           | 4      |
 
 A limit says **when** to split, never **where**. Split where the subject already divides: another
 kind of data, another phase (read, compute, write). Name each half after its subject. A name such as
@@ -121,13 +121,13 @@ the behaviour moves, correct the comment. A comment that repeats the code goes.
 A tool holds everything a tool can. `npm run gate` in `review/` runs them all, and CI runs the same
 command.
 
-| What | Holds |
-|---|---|
-| `tsc`, with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly` | Types; no `enum` |
-| `oxlint`, warnings are errors (`.oxlintrc.json`) | Lines in a file and parameters. `any`, `!`, casts, a `switch` that misses a variant, an empty `catch`, lost promises, import cycles, re-exports, `console`. Who may start a process: `src/git/` only. Who may talk to the network: `src/model/` only. Who may read the environment: nobody, until a folder is named there |
-| `test/rules/checks.test.ts` | Files in a folder, names that fit anything, and who may import whom, by the table in `test/rules/parts.ts` |
-| `test/rules/lint.test.ts` | The linter itself: it gets code that breaks each rule and must name the rule. So a rule cannot be switched off unnoticed |
-| `prettier` with default settings | Layout. Nobody discusses it in a review |
+| What                                                                                                 | Holds                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tsc`, with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly` | Types; no `enum`                                                                                                                                                                                                                                                                                      |
+| `oxlint`, warnings are errors (`.oxlintrc.json`)                                                     | Lines in a file and parameters. `any`, `!`, casts, a `switch` that misses a variant, an empty `catch`, lost promises, import cycles, re-exports, `console`. Who may start a process: `src/git/` only. Who may talk to the network: `src/model/` only. Who may read the environment: `src/cli.ts` only |
+| `test/rules/checks.test.ts`                                                                          | Files in a folder, names that fit anything, and who may import whom, by the table in `test/rules/parts.ts`                                                                                                                                                                                            |
+| `test/rules/lint.test.ts`                                                                            | The linter itself: it gets code that breaks each rule and must name the rule. So a rule cannot be switched off unnoticed                                                                                                                                                                              |
+| `prettier` with default settings                                                                     | Layout. Nobody discusses it in a review                                                                                                                                                                                                                                                               |
 
 The rest is for whoever writes and whoever reviews.
 

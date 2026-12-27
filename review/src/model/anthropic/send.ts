@@ -52,7 +52,7 @@ export async function send(
     };
   } catch (error) {
     return {
-      end: signal.aborted ? { kind: "stopped" } : failureOf(error),
+      end: signal.aborted ? { kind: "stopped" } : failureOf(error, address.key),
       tokens: readTokens(stream.currentMessage?.usage) ?? NO_TOKENS,
       requestId: stream.request_id ?? undefined,
     };

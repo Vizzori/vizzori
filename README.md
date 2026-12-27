@@ -2,11 +2,11 @@
 
 Reviews pull requests with a model, and says only what it could verify.
 
-> **Nothing here reviews anything yet.** The review is being written from scratch, in small steps.
-> The command exists and answers that the review did not happen. The tools a reviewer will use to read
-> code are ready: read a file, search, and list files, all from one exact commit. So is its
-> conversation with the model, with limits on turns, time and money. The first reviewer, `bugs`, proposes
-> findings about a change, and plain code drops those it may not make. Nothing runs them together yet.
+> **It reviews a branch on your computer, and nobody verifies yet what it says.** The review is being
+> written from scratch, in small steps. Today `vizzori review` lets one reviewer, `bugs`, read a change
+> and prints every finding it proposes. The second agent that checks them, the message in a pull
+> request and the review that starts by itself are still to come. How good the findings are has not
+> been measured.
 
 What it will do, and what it will not:
 
@@ -46,6 +46,18 @@ npm ci
 npm run gate
 node src/cli.ts --help
 ```
+
+To review a branch, go to its repository. This sends the change, and the files the reviewer opens, to
+the model at the address you give, and costs money: one review stops at $3.
+
+```bash
+export VIZZORI_MODEL_URL=https://api.anthropic.com
+export VIZZORI_MODEL_TOKEN=...   # your key
+node <this repository>/review/src/cli.ts review --base main --head my-branch
+```
+
+Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, and what
+it cost. A record quotes the code under review, and nothing deletes it by itself.
 
 ## License
 
