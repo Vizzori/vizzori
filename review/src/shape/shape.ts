@@ -129,3 +129,23 @@ export function maybe<T>(check: Check<T>): Check<T | undefined> {
       value === undefined || check.holds(value),
   };
 }
+
+/** At least one of them. Each is asked for itself, so what they have in common must differ. */
+export function anyOf<const T extends readonly unknown[]>(
+  ...checks: { readonly [At in keyof T]: Check<T[At]> }
+): Check<T[number]> {
+  return {
+    called: checks.map(({ called }) => called).join(", or "),
+    holds: (value): value is T[number] =>
+      checks.some((check) => check.holds(value)),
+  };
+}
+
+export function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Undefined fits no check, so whoever asks refuses it.
+    return undefined;
+  }
+}

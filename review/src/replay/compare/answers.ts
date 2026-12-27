@@ -5,12 +5,13 @@ import {
   listOf,
   objectOf,
   oneOf,
+  parseJson,
   TEXT,
   WHOLE_NUMBER,
   type Check,
   type Shape,
 } from "../../shape/shape.ts";
-import { isAbsent, parseJson, shortName } from "../files.ts";
+import { isAbsent, shortName } from "../files.ts";
 import type { KnownBug } from "../set.ts";
 import { JUDGE_HASH, SAMENESS, type Said } from "./judge.ts";
 

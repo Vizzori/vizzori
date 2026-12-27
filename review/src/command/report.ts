@@ -6,66 +6,65 @@ import {
 import { showInvisible } from "../finding/untrusted.ts";
 import { SETTINGS_FILE } from "../collect/settings/file.ts";
 import type { Stop } from "../model/meter.ts";
-import {
-  whyNotVerified,
-  type Outcome,
-  type RunRecord,
-  type WhyNot,
-} from "../record/record.ts";
+import type { Told } from "../record/read.ts";
+import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
 
 /**
  * What a person reads about a run. Every number and every label comes from the record. Text of a
  * model stands indented, so that no line of it can pass for one of ours.
  */
-export function reportOf(record: RunRecord): {
+export function reportOf(record: Told): {
   readonly failed: boolean;
   readonly text: string;
 } {
-  const { outcome } = record;
-  switch (outcome.kind) {
-    case "done":
-      return {
-        failed: false,
-        text: paragraphs(
-          headline(record),
-          ...record.selection.shown.map(showFinding),
-          notes(record),
-          costs(record, modelsIn(record, outcome.answeredBy)),
-        ),
-      };
-    case "nothing to review":
-      return {
-        failed: false,
-        text: paragraphs(nothingToReview(record), notes(record)),
-      };
-    case "off":
-      return { failed: false, text: isOff(record) };
-    case "stopped":
-    case "failed":
-      return {
-        failed: true,
-        text: paragraphs(
-          noReview(reasonOf(outcome, record)),
-          [whatWasProposed(record), ...whatIsNotSilent(record)].join("\n"),
-          costs(record, record.settings.model),
-        ),
-      };
-  }
+  const { kind } = record.outcome;
+  return {
+    failed: kind === "stopped" || kind === "failed",
+    text: paragraphsOf(record).join("\n\n"),
+  };
 }
 
 /**
  * What everybody who sees the pull request may read. What the other side said, or git, can name an
  * account or a folder of this computer, so it is only in the record.
  */
-export function publicReportOf(record: RunRecord): string {
+export function publicReportOf(record: Told): readonly string[] {
   const { outcome } = record;
   return outcome.kind === "failed"
-    ? reportOf({ ...record, outcome: { ...outcome, detail: "" } }).text
-    : reportOf(record).text;
+    ? paragraphsOf({ ...record, outcome: { ...outcome, detail: "" } })
+    : paragraphsOf(record);
 }
 
+/** Each finding has one of its own. */
+function paragraphsOf(record: Told): readonly string[] {
+  const { outcome } = record;
+  switch (outcome.kind) {
+    case "done":
+      return written(
+        headline(record),
+        ...record.selection.shown.map(showFinding),
+        notes(record),
+        costs(record, modelsIn(record, outcome.answeredBy)),
+      );
+    case "nothing to review":
+      return written(nothingToReview(record), notes(record));
+    case "off":
+      return [isOff(record)];
+    case "stopped":
+    case "failed":
+      return written(
+        noReview(reasonOf(outcome, record)),
+        [whatWasProposed(record), ...whatIsNotSilent(record)].join("\n"),
+        costs(record, record.settings.model),
+      );
+  }
+}
+
+const written = (...paragraphs: readonly string[]): readonly string[] =>
+  paragraphs.filter((one) => one !== "");
+
 /** One run among many, on one line, unless the reason of a failure needs more. */
-export function shortReportOf(record: RunRecord): string {
+export function shortReportOf(record: Told): string {
   const { outcome } = record;
   const cost = `${priceOf(record)}, ${duration(record.tookMs)}`;
   switch (outcome.kind) {
@@ -86,10 +85,7 @@ export function noReview(reason: string): string {
   return `The review did not happen: ${indent(reason).trimStart()}`;
 }
 
-const paragraphs = (...parts: readonly string[]): string =>
-  parts.filter((part) => part !== "").join("\n\n");
-
-function headline(record: RunRecord): string {
+function headline(record: Told): string {
   const { findings, selection, files } = record;
   const shown = selection.shown.length;
   const all = files.changed.length + files.leftOut.length;
@@ -116,7 +112,7 @@ function headline(record: RunRecord): string {
 function whatWasLeftOut({
   selection: { leftOut },
   settings: { maxFindings },
-}: RunRecord): readonly string[] {
+}: Told): readonly string[] {
   if (leftOut === 0) return [];
   return [
     `${leftOut} more ${were(leftOut)} left out, because a review shows at most ${maxFindings}. ${inTheRecord(leftOut)}`,
@@ -127,7 +123,7 @@ function whatWasLeftOut({
  * What nobody confirmed is no defect, so this says neither where it is nor what it claims. The kind
  * is one of ours, and no word of a model.
  */
-function whatIsNotSilent({ findings }: RunRecord): readonly string[] {
+function whatIsNotSilent({ findings }: Told): readonly string[] {
   return NEVER_SILENT.flatMap((kind) => {
     const verdicts = findings
       .filter(({ finding }) => finding.kind === kind)
@@ -148,7 +144,7 @@ const were = (number: number): string => (number === 1 ? "was" : "were");
 const inTheRecord = (number: number): string =>
   `${number === 1 ? "It is" : "They are"} in the record.`;
 
-function proposalsOf({ findings, selection }: RunRecord): string {
+function proposalsOf({ findings, selection }: Told): string {
   const others = findings.filter(
     ({ verification }) => verification.kind !== "confirmed",
   ).length;
@@ -160,7 +156,7 @@ function proposalsOf({ findings, selection }: RunRecord): string {
 }
 
 /** For a review that did not happen. What was proposed in it is only in the record. */
-function whatWasProposed({ findings }: RunRecord): string {
+function whatWasProposed({ findings }: Told): string {
   if (findings.length === 0) return "";
   return `${count(findings.length, "finding")} ${were(findings.length)} proposed, and ${whyNotVerified(findings).length} not verified.`;
 }
@@ -179,19 +175,19 @@ function showFinding(finding: Finding, at: number): string {
   ].join("\n");
 }
 
-function isOff({ settings: { id }, sources: { mode } }: RunRecord): string {
+function isOff({ settings: { id }, sources: { mode } }: Told): string {
   const where = mode.from === "release" ? "this release" : SETTINGS_FILE;
   return `${id} is off in ${where}. Nothing was reviewed.`;
 }
 
-function nothingToReview({ settings, files }: RunRecord): string {
+function nothingToReview({ settings, files }: Told): string {
   return files.leftOut.length === 0
     ? "Nothing to review: no file differs."
     : `Nothing to review: ${settings.id} reads none of the files.`;
 }
 
 /** What the reader has to know about the result besides the findings. */
-function notes({ settings, files, findings, dropped }: RunRecord): string {
+function notes({ settings, files, findings, dropped }: Told): string {
   const read = new Set(files.read);
   const notRead = files.changed.filter((path) => !read.has(path));
   const others = findings
@@ -243,32 +239,32 @@ function named(what: string, paths: readonly string[]): string {
 }
 
 /** The second agent may have a model of its own. */
-function modelsIn({ findings }: RunRecord, first: string): string {
+function modelsIn({ findings }: Told, first: string): string {
   const others = findings.flatMap(({ verification }) =>
     verification.kind === "not verified" ? [] : [verification.answeredBy],
   );
   return [...new Set([first, ...others])].join(" and ");
 }
 
-function costs(record: RunRecord, model: string): string {
+function costs(record: Told, model: string): string {
   return `${oneLine(model)}, ${priceOf(record)}, ${duration(record.tookMs)}`;
 }
 
 export function priceOf({
   microDollars,
   costKnown,
-}: Pick<RunRecord, "microDollars" | "costKnown">): string {
+}: Pick<Told, "microDollars" | "costKnown">): string {
   return `${costKnown ? "" : "at least "}$${dollars(microDollars, 4)}`;
 }
 
-function reasonOf(why: WhyNot, record: RunRecord): string {
+function reasonOf(why: WhyNot, record: Told): string {
   return why.kind === "stopped"
     ? `it ${stopped(why.by, record)}`
     : whyFailed(why);
 }
 
 /** On one line, beside other reasons. The record has the rest. */
-function reasonWithoutDetail(why: WhyNot, record: RunRecord): string {
+function reasonWithoutDetail(why: WhyNot, record: Told): string {
   return why.kind === "stopped"
     ? `the review ${stopped(why.by, record)}`
     : REASONS[why.reason];
@@ -283,7 +279,7 @@ export function whyFailed({
   return detail === "" ? REASONS[reason] : `${REASONS[reason]}\n${detail}`;
 }
 
-function stopped(by: Stop, { settings: { limits } }: RunRecord): string {
+function stopped(by: Stop, { settings: { limits } }: Told): string {
   switch (by) {
     case "cancelled":
       return "was stopped.";

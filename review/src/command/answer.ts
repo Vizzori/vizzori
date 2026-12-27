@@ -18,6 +18,10 @@ export interface Surroundings {
   readonly cancel: AbortSignal;
   /** Says something before the answer is there. */
   readonly tell: (text: string) => void;
+  /** The file this program was started with, to start it once more for a step. */
+  readonly program: string;
+  /** Leaves something for the process that started this one, if one of ours did. */
+  readonly handOn: (result: object) => void;
 }
 
 export const misunderstood = (problem: string, usage: string): Answer => ({

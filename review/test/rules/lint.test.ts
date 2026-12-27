@@ -43,13 +43,17 @@ const BROKEN: Readonly<Record<string, string>> = {
   }`,
 };
 
-/** The three folders with a right of their own have only that one, and nobody else has it. */
+/** The folders with a right of their own have only that one, and nobody else has it. */
 const TRESPASSES: Readonly<Record<string, string>> = {
   "host/process.ts": `import { spawn } from "node:child_process"; export const run = spawn;`,
   "host/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "git/network.ts": `import { get } from "node:http"; export const ask = get;`,
   "git/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "model/process.ts": `import { spawn } from "node:child_process"; export const run = spawn;`,
+  "stage/network.ts": `import { get } from "node:http"; export const ask = get;`,
+  "stage/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
+  "publish/process.ts": `import { spawn } from "node:child_process"; export const run = spawn;`,
+  "publish/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "think/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "think/inside.ts": `import { APIError } from "@anthropic-ai/sdk/core/error"; export const a = APIError;`,
 };
@@ -67,7 +71,7 @@ let report = "";
 beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), "vizzori-lint-")));
   await Promise.all(
-    ["git", "host", "model", "think"].map((part) =>
+    ["git", "host", "model", "publish", "stage", "think"].map((part) =>
       mkdir(join(folder, "src", part), { recursive: true }),
     ),
   );

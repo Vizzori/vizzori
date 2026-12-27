@@ -25,8 +25,9 @@ npm run gate   # format, lint, types, tests, build: the same command CI runs
 - **The test comes before the code,** goes through the public door, and names its requirement.
 - **A new part of `src/`** gets a line in `review/test/rules/parts.ts`: what it may import. Without
   the line the gate is red.
-- **Only one module may start processes, and only one may talk to a model.** `.oxlintrc.json` forbids
-  both everywhere. The module that needs it gets an exception there, for its own folder only.
+- **Only `src/git/` and `src/stage/` may start processes, and only one module may talk to a model.**
+  `.oxlintrc.json` forbids both everywhere. The module that needs it gets an exception there, for its
+  own folder only.
 - **Never weaken a check to get green.** A rule that is wrong is changed in a pull request of its
   own, with the reason.
 - **A new dependency is a decision.** Say what it is for, and check its license.

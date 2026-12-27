@@ -1,7 +1,10 @@
 import { parseArgs } from "node:util";
+import { isCommitSha } from "../git/commit.ts";
+import type { MessageSource } from "./pull-request/message-source.ts";
 
 export const USAGE = `usage: vizzori review --base <branch or commit> --head <branch or commit>
        vizzori review --pull-request <link>
+       vizzori review publish --pull-request <link> --record <file>
        vizzori review config --explain
        vizzori review replay --set <folder> --budget <dollars>
 
@@ -12,7 +15,9 @@ committed is not reviewed. Nothing in the repository changes.
 
 With a link to a pull request of GitHub or a merge request of GitLab, its code
 is fetched and reviewed, and the result goes into one message there. The next
-review of it writes over the same message.
+review of it writes over the same message. One process reads the code and asks
+the model, and another one writes the message. Neither gets the keys of the
+other.
 
 A repository can change how it is reviewed in .vizzori/review.yaml. The file is
 read from the main branch, or from the base when two branches are compared, and
@@ -21,6 +26,17 @@ never from the change itself.
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new
                           file in ~/.local/state/vizzori/runs
+  --no-message            review a pull request and write nothing there. It
+                          needs no key that writes
+
+review publish: the message once more, from the record of a review on this
+computer. No model is asked. Before anything is written, each finding is checked
+against the code again, and what looks like a key is cut out.
+
+  --record <file>         what the message is about
+  --reason <text>         in place of a record: why there was no review. It needs
+                          --commit <commit>, and may have --settings <commit>
+  --check                 write nothing, only see whether the host would allow it
 
 review replay: the old pull requests that <folder>/set.yaml lists, to measure
 the reviewer. The model then says which findings are bugs the set knows. What
@@ -79,7 +95,16 @@ export type Options =
       readonly kind: "review of a pull request";
       readonly link: string;
       readonly options: ReviewOptions;
+      /** Whether the result goes into the pull request. */
+      readonly message: boolean;
     }
+  | {
+      readonly kind: "publish";
+      readonly link: string;
+      readonly source: MessageSource;
+    }
+  /** Whether a message could be written. */
+  | { readonly kind: "check"; readonly link: string }
   | { readonly kind: "replay"; readonly options: ReplayOptions }
   /** Shows the settings of one commit. */
   | { readonly kind: "explain"; readonly base: string }
@@ -93,6 +118,7 @@ export function readOptions(args: readonly string[]): Options {
     return wrong("the one command there is today is review");
   try {
     if (second === "replay") return readReplay(args.slice(2));
+    if (second === "publish") return readPublish(args.slice(2));
     if (second === "config") return readConfig(args.slice(2));
     return readReview(args.slice(1));
   } catch (error) {
@@ -109,6 +135,7 @@ function readReview(args: readonly string[]): Options {
       base: { type: "string" },
       head: { type: "string" },
       "pull-request": { type: "string" },
+      "no-message": { type: "boolean", default: false },
       record: { type: "string" },
       "time-limit": { type: "string" },
     },
@@ -119,6 +146,8 @@ function readReview(args: readonly string[]): Options {
     return wrong("--pull-request goes without --base and --head");
   if (link === undefined && (base === "" || head === ""))
     return wrong("--base and --head are both needed");
+  if (link === undefined && values["no-message"])
+    return wrong("--no-message goes with --pull-request");
   if (record === "") return wrong("--record needs the name of a file");
   const seconds = values["time-limit"];
   if (seconds !== undefined && !/^[1-9]\d{0,5}$/.test(seconds))
@@ -128,7 +157,47 @@ function readReview(args: readonly string[]): Options {
   const options = { record, timeLimitMs };
   return link === undefined
     ? { kind: "review", branches: { base, head }, options }
-    : { kind: "review of a pull request", link, options };
+    : {
+        kind: "review of a pull request",
+        link,
+        options,
+        message: !values["no-message"],
+      };
+}
+
+function readPublish(args: readonly string[]): Options {
+  const { values } = parseArgs({
+    args: [...args],
+    options: {
+      "pull-request": { type: "string", default: "" },
+      check: { type: "boolean", default: false },
+      record: { type: "string" },
+      reason: { type: "string" },
+      commit: { type: "string", default: "" },
+      settings: { type: "string" },
+    },
+  });
+  const { "pull-request": link, check, record, reason } = values;
+  const { commit, settings } = values;
+  if (link === "") return wrong("--pull-request needs a link");
+  const given = [check || undefined, record, reason].filter(
+    (one) => one !== undefined,
+  );
+  if (given.length !== 1)
+    return wrong("one of --record, --reason and --check is needed");
+  if (check) return { kind: "check", link };
+  if (record === "") return wrong("--record needs the name of a file");
+  if (record !== undefined)
+    return { kind: "publish", link, source: { kind: "record", file: record } };
+  if (reason === undefined || reason === "")
+    return wrong("--reason needs a text");
+  if (
+    !isCommitSha(commit) ||
+    (settings !== undefined && !isCommitSha(settings))
+  )
+    return wrong("--reason needs the full names of its commits");
+  const source = { kind: "reason", commit, settings, reason } as const;
+  return { kind: "publish", link, source };
 }
 
 function readReplay(args: readonly string[]): Options {

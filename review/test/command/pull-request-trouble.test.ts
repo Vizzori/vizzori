@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
 import {
+  READ_TOKEN,
   WRITE_TOKEN,
   type Asked,
   type FakeHost,
@@ -15,6 +16,8 @@ import { DIVISION, findings, start, verdict } from "./command.ts";
 const found = [findings(DIVISION), verdict("confirmed")];
 
 const writes = ({ method }: Asked): boolean => method !== "GET";
+/** The way to the message is tried before, with the other key. */
+const reads = ({ token }: Asked): boolean => token === READ_TOKEN;
 const always =
   (reply: Reply, when: (asked: Asked) => boolean): FakeHost["trouble"] =>
   (asked) =>
@@ -34,12 +37,12 @@ describe.each(HOSTS)("%s: what can go wrong", (name) => {
   ])[] = [
     [
       "the key does not open it",
-      ({ host }) => (host.trouble = always({ status: 401 }, () => true)),
+      ({ host }) => (host.trouble = always({ status: 401 }, reads)),
       /the pull request cannot be read: .* did not accept the token/,
     ],
     [
       "there is no such pull request, or the key may not see it",
-      ({ host }) => (host.trouble = always({ status: 404 }, () => true)),
+      ({ host }) => (host.trouble = always({ status: 404 }, reads)),
       /cannot be read: .* nothing there, or the token may not see it/,
     ],
     [
@@ -47,14 +50,14 @@ describe.each(HOSTS)("%s: what can go wrong", (name) => {
       ({ host }) =>
         (host.trouble = always(
           { status: 301, headers: { location: "http://127.0.0.1:9/" } },
-          () => true,
+          reads,
         )),
       /cannot be read: .* moved/,
     ],
     [
       "the answer is not one we know",
       ({ host }) =>
-        (host.trouble = always({ status: 200, body: "<html>" }, () => true)),
+        (host.trouble = always({ status: 200, body: "<html>" }, reads)),
       /cannot be read: .* an answer that cannot be read/,
     ],
     [

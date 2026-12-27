@@ -1,64 +1,22 @@
-import type {
-  Dropped,
-  Finding,
-  Kind,
-  Place,
-  Proposal,
-} from "../../finding/finding.ts";
-import { showInvisible } from "../../finding/untrusted.ts";
-import type { Change, DiffLine } from "../../git/change/change.ts";
-import { shownPath } from "../../git/path.ts";
+import { checkProposal, type Allowed } from "../../finding/check.ts";
+import type { Dropped, Finding, Proposal } from "../../finding/finding.ts";
 
 export interface Checked {
   readonly kept: readonly Finding[];
   readonly dropped: readonly Dropped[];
 }
 
-/**
- * Drops what a reviewer may not say. It asks no model and repairs nothing: a finding that points at
- * the wrong lines is not moved to better ones.
- *
- * Whether a failure that is named is also real, only the verifier can tell.
- */
+/** Drops what a reviewer may not say, and keeps the reason. */
 export function checkProposals(
   proposals: readonly Proposal[],
-  allowed: { readonly kinds: readonly Kind[]; readonly change: Change },
+  allowed: Allowed,
 ): Checked {
   const kept: Finding[] = [];
   const dropped: Dropped[] = [];
   for (const proposal of proposals) {
-    const kind = allowed.kinds.find((one) => one === proposal.kind);
-    const { failure } = proposal;
-    if (kind === undefined) dropped.push({ proposal, why: "another kind" });
-    else if (!isInDiff(proposal.place, allowed.change))
-      dropped.push({ proposal, why: "outside the diff" });
-    else if (failure === undefined || failure.untrusted.trim() === "")
-      dropped.push({ proposal, why: "no failure named" });
-    else kept.push({ ...proposal, kind, failure });
+    const checked = checkProposal(proposal, allowed);
+    if (checked.ok) kept.push(checked.finding);
+    else dropped.push({ proposal, why: checked.why });
   }
   return { kept, dropped };
-}
-
-/** Every line of the place is in one piece of the diff. Within a piece no line is missing. */
-function isInDiff({ path, side, from, to }: Place, { files }: Change): boolean {
-  const file = files.find((one) => showInvisible(shownPath(one.path)) === path);
-  return (
-    from <= to &&
-    file !== undefined &&
-    file.hunks.some((hunk) => {
-      const numbers = hunk.map((line) => numberOn(side, line));
-      return numbers.includes(from) && numbers.includes(to);
-    })
-  );
-}
-
-function numberOn(side: Place["side"], line: DiffLine): number | undefined {
-  switch (line.kind) {
-    case "context":
-      return line[side];
-    case "added":
-      return side === "new" ? line.new : undefined;
-    case "removed":
-      return side === "old" ? line.old : undefined;
-  }
 }

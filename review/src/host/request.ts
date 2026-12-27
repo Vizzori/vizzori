@@ -1,6 +1,11 @@
 import { setTimeout as wait } from "node:timers/promises";
 import type { Key } from "../access/access.ts";
-import { atLeast, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
+import {
+  atLeast,
+  parseJson,
+  WHOLE_NUMBER,
+  type Check,
+} from "../shape/shape.ts";
 
 const TIME_LIMIT_MS = 30_000;
 const PAUSES_MS = [1_000, 3_000];
@@ -72,7 +77,7 @@ export async function ask<T>(
     const text = await response.text();
     if (!response.ok)
       return failed(reasonOf(response.status), `${response.status} ${text}`);
-    const said = parse(text);
+    const said = parseJson(text);
     if (!expected.holds(said))
       return failed("answer unreadable", `not ${expected.called}`);
     const more = /;\s*rel="?next"?/.test(response.headers.get("link") ?? "");
@@ -112,15 +117,6 @@ function reasonOf(status: number): HostProblem["reason"] {
       return "not found";
     default:
       return "refused";
-  }
-}
-
-function parse(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Undefined fits no check, so the answer counts as unreadable.
-    return undefined;
   }
 }
 

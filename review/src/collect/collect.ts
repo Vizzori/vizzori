@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-import { join } from "node:path";
 import type { Key } from "../access/access.ts";
+import { keptCode } from "../code/kept.ts";
 import type { CommitSha } from "../git/commit.ts";
 import type { GitProgram } from "../git/process.ts";
 import { fetchInto } from "../git/remote/fetch.ts";
@@ -32,15 +31,12 @@ export type NotCollected =
   | { readonly kind: "no code"; readonly detail: string };
 
 /**
- * Reads a pull request, stores its code as data in a folder below `folder`, and finds out how the
- * main branch wants it to be reviewed.
+ * Reads a pull request, stores its code as data below the folder `state`, and finds out how the main
+ * branch wants it to be reviewed.
  */
 export async function collect(
   { place, key }: { readonly place: PullRequestPlace; readonly key: Key },
-  {
-    folder,
-    program,
-  }: { readonly folder: string; readonly program: GitProgram },
+  { state, program }: { readonly state: string; readonly program: GitProgram },
   definition: ReviewerDefinition,
   signal: AbortSignal,
 ): Promise<Collected> {
@@ -50,14 +46,14 @@ export async function collect(
   if (!open) return missing({ kind: "not open" });
 
   const { url, headRef } = place.code;
-  const where = { folder: join(folder, folderFor(place)), program };
-  const kept = `refs/vizzori/${place.number}`;
+  const kept = keptCode(state, place);
+  const where = { folder: kept.folder, program };
   const names = [
-    [headRef, `${kept}/head`],
+    [headRef, kept.head],
     // The branch and not the commit the host names as the base: that one may be old, and then
     // what others did since would pass for a part of this pull request.
-    [`refs/heads/${baseBranch}`, `${kept}/base`],
-    [`refs/heads/${mainBranch}`, `${kept}/main`],
+    [`refs/heads/${baseBranch}`, kept.base],
+    [`refs/heads/${mainBranch}`, kept.main],
   ] as const;
   const fetched = await fetchInto(where, { url, key }, names, signal);
   if (!fetched.ok) return missing({ kind: "no code", detail: fetched.detail });
@@ -65,8 +61,8 @@ export async function collect(
   if (!opened.ok) return missing({ kind: "head gone" });
   const { snapshot } = opened;
   const [base, main] = await Promise.all([
-    findCommit(snapshot, `${kept}/base`, signal),
-    findCommit(snapshot, `${kept}/main`, signal),
+    findCommit(snapshot, kept.base, signal),
+    findCommit(snapshot, kept.main, signal),
   ]);
   if (base === undefined || main === undefined)
     return missing({ kind: "no code", detail: "a branch without a commit" });
@@ -86,9 +82,3 @@ const NOT_ON_MAIN: SettingsRead = {
 };
 
 const missing = (why: NotCollected): Collected => ({ ok: false, why });
-
-/** The hash keeps apart what a name of a folder cannot, such as the same project on two hosts. */
-function folderFor({ project, code }: PullRequestPlace): string {
-  const hash = createHash("sha256").update(code.url).digest("hex");
-  return `${project.replaceAll("/", "-").slice(-60)}-${hash.slice(0, 12)}`;
-}

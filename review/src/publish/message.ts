@@ -1,5 +1,6 @@
 import { SafeText } from "../finding/safe.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
+import type { CommitSha } from "../git/commit.ts";
 import type { Messages } from "../host/code-host.ts";
 import { patiently, type HostAnswer } from "../host/request.ts";
 
@@ -13,10 +14,11 @@ const MAX_REPORT = 60_000;
 
 export interface Message {
   readonly reviewer: string;
-  readonly commit: string;
-  /** Such as `the release`. Nothing when none were read. */
-  readonly settings: string | undefined;
-  readonly report: UntrustedText;
+  readonly commit: CommitSha;
+  /** Where they came from. Nothing when none were read. */
+  readonly settings: CommitSha | "the release" | undefined;
+  /** Paragraphs. Each may hold words of a model, so each is cleaned for itself. */
+  readonly report: readonly UntrustedText[];
 }
 
 /**
@@ -73,17 +75,20 @@ export async function writeMessage(
     : written;
 }
 
+/** Outside the quotation stands only what we know ourselves: no word of a model or a stranger. */
 function textOf({ reviewer, commit, settings, report }: Message): SafeText {
   const heading = [
     "**vizzori**",
     `reviewer \`${reviewer}\``,
     `commit \`${commit}\``,
-    ...(settings === undefined ? [] : [`settings of ${settings}`]),
+    ...(settings === undefined ? [] : [`settings of ${whose(settings)}`]),
   ].join(" · ");
-  const { untrusted } = report;
-  const fits =
-    untrusted.length <= MAX_REPORT
-      ? untrusted
-      : `${untrusted.slice(0, MAX_REPORT).toWellFormed()}\n[The rest is in the record.]`;
-  return SafeText.quoting({ untrusted: fits }, `${MARK}\n${heading}`);
+  return SafeText.quoting(report, {
+    above: `${MARK}\n${heading}`,
+    most: MAX_REPORT,
+  });
+}
+
+function whose(settings: CommitSha | "the release"): string {
+  return settings === "the release" ? settings : `commit \`${settings}\``;
 }

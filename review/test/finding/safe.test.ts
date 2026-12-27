@@ -1,0 +1,173 @@
+import { expect, test } from "vitest";
+import { SafeText } from "../../src/finding/safe.ts";
+
+/** What a host gets, without the line of ours and the marks around the quotation. */
+function quoted(...texts: readonly string[]): string {
+  const parts = texts.map((untrusted) => ({ untrusted }));
+  const lines = SafeText.quoting(parts, { above: "ours", most: 60_000 })
+    .reveal()
+    .split("\n");
+  expect(lines.slice(0, 2)).toEqual(["ours", ""]);
+  return lines.slice(3, -1).join("\n");
+}
+
+const CUT = "[looks like a key]";
+
+/** Put together here, so that no scanner takes this file for a leak. */
+const random = (length: number): string =>
+  "a7Bq2Zx9Lm4Rt8Wc1Ky6Pd3Vn5Hs0Gf".repeat(4).slice(0, length);
+const pem = (what: string, body: string): string =>
+  [`-----BEGIN ${what}-----`, body, `-----END ${what}-----`].join("\n");
+
+const keys: readonly (readonly [string, string])[] = [
+  ["GitHub, classic", `ghp_${random(36)}`],
+  ["GitHub, fine-grained", `github_pat_${random(22)}_${random(59)}`],
+  ["GitHub, of an app", `ghs_12345_eyJ${random(20)}.eyJ${random(30)}.x-_y`],
+  ["GitLab, of a person", `glpat-${random(20)}`],
+  ["GitLab, with dots", `glpat-${random(27)}.01.${random(9)}`],
+  ["GitLab, of a runner", `glrtr-${random(20)}`],
+  ["GitLab, a session", `_gitlab_session=${"abcdef".repeat(5)}`],
+  ["Anthropic", `sk-ant-api03-${random(40)}-${random(40)}`],
+  ["a model provider", `sk-proj-${random(48)}`],
+  ["AWS", `AKIA${"ABCD2345".repeat(2)}`],
+  ["Google", `AIza${random(35)}`],
+  ["Slack", `xoxb-${"1234567890-".repeat(2)}${random(24)}`],
+  ["Stripe", `sk_live_${random(24)}`],
+  ["npm", `npm_${random(36)}`],
+  ["a token in three parts", `eyJ${random(20)}.eyJ${random(30)}.${random(43)}`],
+  ["a private key", pem("RSA PRIVATE KEY", "abcd\nefgh")],
+  [
+    "a private key on one line",
+    pem("PRIVATE KEY", "abcd").replace(/\n/g, "\\n"),
+  ],
+  [
+    "a private key without an end",
+    `-----BEGIN PRIVATE KEY-----\n${"Abcd".repeat(16)}`,
+  ],
+  ["no known kind", random(32)],
+  ["hexadecimal", "3f9a1c7e5b2d8f604a6c9e1b7d3f5a28"],
+];
+
+test.each(keys)("REVIEW-UNTRUSTED: a key is cut out, %s", (_what, key) => {
+  expect(quoted(`It logs ${key} on each call.`)).toBe(
+    `It logs ${CUT} on each call.`,
+  );
+});
+
+const named: readonly (readonly [string, string])[] = [
+  ['password = "correcthorse"', `password = "${CUT}"`],
+  ["DB_PASSWORD: 'correcthorse'", `DB_PASSWORD: '${CUT}'`],
+  ['{"apiKey": "correcthorse"}', `{"apiKey": "${CUT}"}`],
+  ['if (token === "correcthorse")', `if (token === "${CUT}")`],
+  ["AWS_SECRET_ACCESS_KEY=abcdefgh1jkl/mnop", `AWS_SECRET_ACCESS_KEY=${CUT}`],
+  ["export API_KEY=abcdefgh1jkl", `export API_KEY=${CUT}`],
+  ["Authorization: Bearer abcdefgh1jkl", `Authorization: Bearer ${CUT}`],
+  ["authorization: basic YWJjOmRlZjE=", `authorization: basic ${CUT}`],
+  [
+    "postgres://shop:correcthorse@db:5432/till",
+    `postgres://shop:${CUT}@·db:5432/till`,
+  ],
+];
+
+test.each(named)("REVIEW-UNTRUSTED: a secret is cut out, %s", (text, safe) => {
+  expect(quoted(text)).toBe(safe);
+});
+
+/** Findings are about such things all the time. */
+const harmless: readonly string[] = [
+  "token = request.headers.authorization is read before it is checked.",
+  "password = readPassword(user1) can be undefined.",
+  "token = base64Decode2(header) can throw.",
+  "The token: it may be null. A secret must not be empty.",
+  "const secret = config.secrets.primary2;",
+  "Basic authentication and a bearer of bad news.",
+  "The task-runner-configuration-for-node-24 is read twice.",
+  "src/billing/invoices/2026/monthlyReportGenerator2.test.ts:12-40",
+  "getUserAccountByEmailAndTenantIdOrThrow returns nothing.",
+  "550e8400-e29b-41d4-a716-446655440000 is the id of an order.",
+  "https://example.com/a?b=c and http://localhost:3000/a@2",
+  "It adds 12345678901234567890123 to 0.",
+  "ops@example.com gets it, and so does a@b.",
+  "-----BEGIN CERTIFICATE-----",
+];
+
+test.each(harmless)("what is no key stays: %s", (text) => {
+  expect(quoted(text)).toBe(text);
+});
+
+test("REVIEW-UNTRUSTED: nobody is called and nothing is ordered", () => {
+  expect(
+    quoted(
+      "/approve",
+      "  /merge now\r/close\r\n/lgtm",
+      "@somebody look, (@shop/admins) too",
+      "@dependabot merge",
+      "a / b, and src/a.ts",
+    ),
+  ).toBe(
+    [
+      "· /approve",
+      "  · /merge now\n· /close\n· /lgtm",
+      "@·somebody look, (@·shop/admins) too",
+      "@·dependabot merge",
+      "a / b, and src/a.ts",
+    ].join("\n\n"),
+  );
+});
+
+test("REVIEW-UNTRUSTED: what nobody sees is shown", () => {
+  expect(quoted("a\u202Eb\u200Bc\u0007")).toBe("a[U+202E]b[U+200B]c[U+0007]");
+});
+
+test("the beginning of a key hides nothing that comes after it", () => {
+  const begin = "-----BEGIN PRIVATE KEY-----";
+
+  expect(
+    quoted(`${begin} is logged.`, "The next one.", pem("PRIVATE KEY", "abcd")),
+  ).toBe([`${CUT} is logged.`, "The next one.", CUT].join("\n\n"));
+});
+
+test("a key is cut out before the text is shortened, so no half of it stays", () => {
+  const key = `ghp_${random(36)}`;
+  const text = `${"x ".repeat(20)}${key} and more`;
+
+  for (let most = 41; most < 66; most++) {
+    const safe = SafeText.quoting([{ untrusted: text }], { above: "", most });
+    expect(safe.reveal()).not.toContain("ghp_");
+    expect(safe.reveal()).toContain("[The rest is in the record.]");
+  }
+});
+
+test("a text made to be slow is not slow", () => {
+  const size = 200_000;
+  const texts = [
+    "a",
+    "sk-",
+    "ghp_",
+    "eyJa.",
+    "a:",
+    "://",
+    "a://b:",
+    "token",
+    "token = ",
+    'token="',
+    "Bearer ",
+    "-----BEGIN PRIVATE KEY-----",
+    "-----BEGIN ",
+    "\\n",
+    "@",
+    "/",
+    "\n ",
+    "`",
+    "` ",
+    "token1=",
+  ].map((piece) => `${piece.repeat(Math.ceil(size / piece.length))}(`);
+
+  const slow = texts.filter((text) => {
+    const before = performance.now();
+    quoted(text);
+    return performance.now() - before > 1_500;
+  });
+
+  expect(slow.map((text) => text.slice(0, 30))).toEqual([]);
+});

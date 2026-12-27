@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
 import {
   READ_TOKEN,
@@ -10,6 +10,7 @@ import {
   WRITE_TOKEN,
 } from "../host/fake-host.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
+import { TOKEN } from "../model/names.ts";
 import {
   branchOf,
   DIVISION,
@@ -23,6 +24,28 @@ const found = [findings(DIVISION), verdict("confirmed")];
 
 /** The first line of what vizzori writes. Nobody sees it on the page. */
 const MARK = "<!-- vizzori: review -->";
+
+/** Put together here, so that no scanner takes this file for a leak. */
+const KEY = `ghp_${"a7Bq2Zx9".repeat(5)}`;
+
+/** The environments of all processes a process has started, and of those they have. */
+function environmentsBelow(pid: number | undefined): string {
+  const list = execFileSync("ps", ["-A", "-o", "pid=,ppid="]).toString();
+  const pairs = list
+    .trim()
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/));
+  const below = pairs.flatMap(([child, parent]) =>
+    parent === String(pid) && child !== undefined ? [child] : [],
+  );
+  return below
+    .map(
+      (child) =>
+        execFileSync("ps", ["eww", "-o", "command=", "-p", child]).toString() +
+        environmentsBelow(Number(child)),
+    )
+    .join("\n");
+}
 
 describe.each(HOSTS)("a pull request on %s", (name) => {
   test("REVIEW-COMMAND: it is reviewed like a branch, and the message says what came out", async () => {
@@ -202,6 +225,34 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     }
   });
 
+  test("ARCH-KEYS-SPLIT: no part of the review holds the key of another", async () => {
+    const desk = await pullRequestDesk(name, [
+      findings(DIVISION),
+      { ...verdict("confirmed"), delayMs: 1_000 },
+    ]);
+    const seen = { looks: "", writes: "" };
+    desk.host.trouble = ({ method, token }) => {
+      const what = method === "GET" ? "looks" : "writes";
+      if (token === WRITE_TOKEN) seen[what] ||= environmentsBelow(pid);
+      return undefined;
+    };
+    const { process: running, ended } = desk.start();
+    const { pid } = running;
+    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(2), 15_000);
+    const thinks = environmentsBelow(pid);
+
+    expect((await ended).code).toBe(0);
+    expect(thinks).toContain(READ_TOKEN);
+    expect(thinks).toContain(TOKEN);
+    expect(thinks).not.toContain(WRITE_TOKEN);
+    for (const publishes of [seen.looks, seen.writes]) {
+      expect(publishes).toContain(WRITE_TOKEN);
+      expect(publishes).not.toContain(READ_TOKEN);
+      expect(publishes).not.toContain(TOKEN);
+      expect(publishes).not.toContain(desk.run.url);
+    }
+  });
+
   test("ARCH-KEYS-SPLIT: no other program on this computer sees a key", async () => {
     const desk = await pullRequestDesk(name, [findings()]);
     const log = join(desk.folder, "calls");
@@ -234,6 +285,7 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
       "@somebody look",
       MARK,
       "<img src=https://example.com/seen>",
+      `It logs ${KEY}.`,
     ].join("\n");
     const desk = await pullRequestDesk(name, [
       findings({ ...DIVISION, problem: planted }),
@@ -252,7 +304,9 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     ).toEqual([lines.indexOf(fence), lines.length - 1]);
     const before = lines.slice(0, lines.indexOf(fence)).join("\n");
     expect(before).not.toMatch(/approve|somebody|img/);
-    expect(lines.join("\n")).toContain("@somebody look");
+    expect(lines.join("\n")).toContain("@·somebody look");
+    expect(lines.join("\n")).not.toContain(KEY);
+    expect(lines.join("\n")).toContain("It logs [looks like a key].");
     // A command counts at the start of a line. Whether a quotation protects from it, no host says.
     expect(lines.filter((line) => /^\s*\//.test(line))).toEqual([]);
   });

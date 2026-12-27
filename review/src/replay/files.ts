@@ -12,12 +12,3 @@ export function shortName(parts: readonly unknown[]): string {
 export function isAbsent(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
-
-export function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Not JSON at all. Nothing is what the caller refuses.
-    return undefined;
-  }
-}

@@ -8,7 +8,11 @@ const TOKENS = {
 };
 
 function placeOf(host: string, link: string) {
-  const read = readHostAccess({ ...TOKENS, VIZZORI_HOST_URL: host }, link);
+  const read = readHostAccess(
+    { ...TOKENS, VIZZORI_HOST_URL: host },
+    link,
+    "read",
+  );
   return read.ok ? read.access.place : read.problem;
 }
 
@@ -86,17 +90,17 @@ test("a page of a merge request is as good as its first one", () => {
 });
 
 test.each([
-  "VIZZORI_HOST_URL",
-  "VIZZORI_HOST_READ_TOKEN",
-  "VIZZORI_HOST_WRITE_TOKEN",
-])(
-  "ARCH-KEYS-SPLIT: without %s there is no access, and the problem names it",
-  (name) => {
+  ["VIZZORI_HOST_URL", "read"],
+  ["VIZZORI_HOST_READ_TOKEN", "read"],
+  ["VIZZORI_HOST_WRITE_TOKEN", "write"],
+] as const)(
+  "ARCH-KEYS-SPLIT: without %s nobody may %s, and the problem names it",
+  (name, right) => {
     const all = { ...TOKENS, VIZZORI_HOST_URL: "https://github.com" };
     const link = "https://github.com/shop/till/pull/3";
-    expect(readHostAccess(all, link).ok).toBe(true);
+    expect(readHostAccess(all, link, right).ok).toBe(true);
 
-    const read = readHostAccess({ ...all, [name]: "" }, link);
+    const read = readHostAccess({ ...all, [name]: "" }, link, right);
 
     expect(!read.ok && read.problem).toContain(name);
   },

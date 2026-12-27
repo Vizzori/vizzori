@@ -133,7 +133,7 @@
       }
     },
     {
-      "files": ["src/git/**"],
+      "files": ["src/git/**", "src/stage/**"],
       "rules": {
         "no-restricted-imports": [
           "error",

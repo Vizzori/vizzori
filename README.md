@@ -63,8 +63,7 @@ second agent said about each finding and why, and what it cost. A record quotes 
 
 ## Review a pull request
 
-**Not for a real one yet.** What looks like a key is not taken out of the message so far, and both hosts
-were only stand-ins in our tests.
+**Not for a real one yet.** Both hosts were only stand-ins in our tests.
 
 ```bash
 export VIZZORI_HOST_URL=https://github.com      # or your own GitHub or GitLab
@@ -73,9 +72,28 @@ export VIZZORI_HOST_WRITE_TOKEN=...             # reads and writes comments
 node <this repository>/review/src/cli.ts review --pull-request <link>
 ```
 
-The link is to a pull request on GitHub or a merge request on GitLab. The two tokens are apart, so that the
-part that reads a stranger's code never holds the one that writes. Both go to the address in
+The link is to a pull request on GitHub or a merge request on GitLab. Both tokens go to the address in
 `VIZZORI_HOST_URL` and nowhere else: a link to another host is refused.
+
+**The keys are apart.** The command starts two processes. One reads the code and asks the model, and does not
+get the key that writes. The other one writes the message, and gets neither the key that reads nor the one for
+the model. It takes no result on trust: it checks each finding against the code again. This keeps apart what
+each of them is given. It is no wall: on one computer, a program of the same person can look into another one.
+
+**What the message does not hold.** The words of the model stand in it as a quotation, and are cleaned:
+
+- a command such as `/approve` and a mention such as `@somebody` get a `·`, so nothing is ordered and nobody
+  is called;
+- what looks like a key is cut out: known kinds of tokens, private keys, values beside a name such as
+  `password`, long random words. This is a net and no proof: a password of plain words with no name beside it
+  stays. Sometimes it cuts too much, such as the full name of a commit. The record has the whole text.
+
+Both steps can be called alone. The first one needs no key that writes, and the second one asks no model:
+
+```bash
+node <this repository>/review/src/cli.ts review --pull-request <link> --no-message
+node <this repository>/review/src/cli.ts review publish --pull-request <link> --record <file>
+```
 
 The code is fetched into `~/.local/state/vizzori/code`, as data: nothing is checked out and nothing in it is
 run. The next review of the same pull request writes over its own message, and touches no other comment.
