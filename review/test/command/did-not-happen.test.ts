@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import type { Step } from "../model/fake.ts";
+import type { StubStep } from "../model/stub.ts";
 import {
   BRANCHES,
   deskWith,
@@ -23,13 +23,13 @@ function whyNot({ code, out, err }: Ended): string {
   return why;
 }
 
-const error = (status: 402 | 403, message: string): Step => ({
+const error = (status: 402 | 403, message: string): StubStep => ({
   kind: "error",
   status,
   message,
 });
 
-const reads = (tokens: { input: number; output: number }): Step => ({
+const reads = (tokens: { input: number; output: number }): StubStep => ({
   kind: "answer",
   parts: [
     { text: JSON.stringify({ findings: [DIVISION] }) },
@@ -39,7 +39,7 @@ const reads = (tokens: { input: number; output: number }): Step => ({
 });
 
 describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
-  const cases: readonly (readonly [string, Step, RegExp, object])[] = [
+  const cases: readonly (readonly [string, StubStep, RegExp, object])[] = [
     [
       "the money ran out",
       error(402, "The team has used its budget."),
@@ -54,7 +54,7 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
     ],
     [
       "the model refused",
-      { kind: "refusal", category: "cyber" },
+      { kind: "refusal" },
       /the model refused/,
       { kind: "failed", reason: "model refused" },
     ],
@@ -211,7 +211,7 @@ describe("REVIEW-FAIL-LOUD: a review without a record does not count", () => {
   });
 
   test("the place is gone when the review ends: what was found is not shown", async () => {
-    const slow: Step = {
+    const slow: StubStep = {
       kind: "answer",
       parts: [{ text: JSON.stringify({ findings: [DIVISION] }) }],
       delayMs: 1_000,
