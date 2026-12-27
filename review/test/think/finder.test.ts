@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { readChange } from "../../src/git/change/change.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import { readDefinition } from "../../src/reviewer/definition.ts";
-import { checkProposals } from "../../src/think/check.ts";
+import { checkProposals } from "../../src/think/finder/check.ts";
 import {
   proposeFindings,
   type FinderInput,

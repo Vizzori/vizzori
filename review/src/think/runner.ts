@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { byRank } from "../finding/finding.ts";
 import type { CommitSha } from "../git/commit.ts";
 import { readChange, type Change } from "../git/change/change.ts";
 import type { Snapshot } from "../git/snapshot.ts";
@@ -17,10 +18,11 @@ import {
   type StoreProblem,
 } from "../record/store.ts";
 import { settingsOf, type ReviewerDefinition } from "../reviewer/definition.ts";
-import { checkProposals } from "./check.ts";
 import { whatBroke } from "./conversation.ts";
+import { checkProposals } from "./finder/check.ts";
 import { proposeFindings, toldToFinder } from "./finder/finder.ts";
 import { readOnlyTools } from "./read-only-tools.ts";
+import { selectFindings } from "./selection.ts";
 import { toldToVerifier } from "./verifier/verifier.ts";
 import { verifyFindings } from "./verifier/verify-findings.ts";
 
@@ -102,7 +104,7 @@ export function instructionsHash(
 
 type Result = Pick<
   RunRecord,
-  "comparedWith" | "outcome" | "files" | "findings" | "dropped"
+  "comparedWith" | "outcome" | "files" | "findings" | "selection" | "dropped"
 >;
 
 async function review(
@@ -112,7 +114,7 @@ async function review(
 ): Promise<Result> {
   let change: Change | undefined;
   try {
-    const { paths, kinds, verifier } = definition;
+    const { paths, kinds, verifier, maxFindings } = definition;
     const got = await readChange(head, { base, paths }, meter.signal);
     if (!got.ok)
       return without({ kind: "failed", reason: got.reason, detail: "" });
@@ -127,13 +129,19 @@ async function review(
     const findings = await verifyFindings(
       connection,
       { verifier, change, head },
-      kept,
+      // From here on in this order. The run may reach a limit before the second agent saw all of them.
+      kept.toSorted(byRank),
       meter,
     );
+    const outcome = outcomeOf(end.model, findings);
     return {
-      ...without(outcomeOf(end.model, findings), change, read),
+      ...without(outcome, change, read),
       findings,
       dropped,
+      // A review that did not happen shows nothing, whatever was confirmed in it.
+      ...(outcome.kind === "done"
+        ? { selection: selectFindings(findings, maxFindings) }
+        : {}),
     };
   } catch (error) {
     return without(whatBroke(error, meter), change);
@@ -173,6 +181,7 @@ function without(
       read,
     },
     findings: [],
+    selection: { shown: [], leftOut: 0 },
     dropped: [],
   };
 }

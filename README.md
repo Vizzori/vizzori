@@ -4,8 +4,8 @@ Reviews pull requests with a model, and says only what it could verify.
 
 > **It reviews a branch on your computer, and has never been tried on a real model.** The review is being
 > written from scratch, in small steps. Today `vizzori review` lets one reviewer, `bugs`, read a change,
-> takes each finding to a second agent and prints those it confirms. `vizzori review replay` does the same
-> with a set of old pull requests. The limit of three findings, the message in a pull request and the
+> takes each finding to a second agent and prints the three most severe of those it confirms. `vizzori
+> review replay` does the same with a set of old pull requests. The message in a pull request and the
 > review that starts by itself are still to come. How good the findings are has not been measured.
 
 What it will do, and what it will not:

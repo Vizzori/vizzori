@@ -35,6 +35,7 @@ export interface RunRecord {
   };
   /** Everything that went to the second agent, in the order it went there. */
   readonly findings: readonly VerifiedFinding[];
+  readonly selection: Selection;
   readonly dropped: readonly Dropped[];
   readonly attempts: readonly Attempt[];
   readonly tokens: Tokens;
@@ -58,12 +59,16 @@ export type Verification =
     }
   | { readonly kind: "not verified"; readonly because: WhyNot };
 
-/** The only findings anybody gets to see. */
+/** What a person got to see. */
+export interface Selection {
+  /** Confirmed, and with the words of its repeats in it. */
+  readonly shown: readonly Finding[];
+  /** How many more there were than a review may show. */
+  readonly leftOut: number;
+}
+
 export function confirmedIn(
-  findings: readonly {
-    readonly finding: Finding;
-    readonly verification: Pick<Verification, "kind">;
-  }[],
+  findings: readonly VerifiedFinding[],
 ): readonly Finding[] {
   return findings
     .filter(({ verification }) => verification.kind === "confirmed")

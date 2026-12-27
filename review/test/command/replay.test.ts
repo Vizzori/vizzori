@@ -21,7 +21,7 @@ describe("REVIEW-REPLAY: the reviewer runs on a set of old pull requests", () =>
         findings(about("apples")),
         findings(),
         findings(),
-        findings(about("pears"), about("pears")),
+        findings(about("pears"), about("pears", { kind: "security" })),
         same("yes"),
       ],
       [apples.entry, { ...pears.entry, bugs: [] }],

@@ -2,7 +2,6 @@ import type { Dropped, Finding } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import type { Stop } from "../model/meter.ts";
 import {
-  confirmedIn,
   whyNotVerified,
   type Outcome,
   type RunRecord,
@@ -24,7 +23,7 @@ export function reportOf(record: RunRecord): {
         happened: true,
         text: paragraphs(
           headline(record),
-          ...confirmedIn(record.findings).map(showFinding),
+          ...record.selection.shown.map(showFinding),
           notes(record),
           costs(record, modelsIn(record, outcome.answeredBy)),
         ),
@@ -49,11 +48,11 @@ export function reportOf(record: RunRecord): {
 
 /** One run among many, on one line, unless the reason of a failure needs more. */
 export function shortReportOf(record: RunRecord): string {
-  const { outcome, findings } = record;
+  const { outcome } = record;
   const cost = `${priceOf(record)}, ${duration(record.tookMs)}`;
   switch (outcome.kind) {
     case "done":
-      return `${proposalsOf(findings)}, ${cost}`;
+      return `${proposalsOf(record)}, ${cost}`;
     case "nothing to review":
       return `${nothingToReview(record)} ${cost}`;
     case "stopped":
@@ -71,17 +70,18 @@ const paragraphs = (...parts: readonly string[]): string =>
   parts.filter((part) => part !== "").join("\n\n");
 
 function headline(record: RunRecord): string {
-  const { findings, files } = record;
-  const confirmed = confirmedIn(findings).length;
+  const { findings, selection, files } = record;
+  const shown = selection.shown.length;
   const all = files.changed.length + files.leftOut.length;
   const read = `read ${files.read.length} of ${all} files.`;
   return [
-    ...(confirmed === 0
+    ...(shown === 0
       ? [`No findings, ${read}`]
       : [
-          `${count(confirmed, "finding")}, ${read}`,
-          `A second agent read the code and confirmed ${confirmed === 1 ? "it" : "each of them"}.`,
+          `${count(shown, "finding")}, ${read}`,
+          `A second agent read the code and confirmed ${shown === 1 ? "it" : "each of them"}.`,
         ]),
+    ...whatWasLeftOut(record),
     // Right below: a change nobody finished looking at must not pass for a clean one.
     ...tally(
       whyNotVerified(findings).map((why) => reasonWithoutDetail(why, record)),
@@ -92,10 +92,26 @@ function headline(record: RunRecord): string {
   ].join("\n");
 }
 
-function proposalsOf(findings: RunRecord["findings"]): string {
-  const confirmed = confirmedIn(findings).length;
-  const others = findings.length - confirmed;
-  return `${count(confirmed, "finding")}${others === 0 ? "" : `, ${others} not confirmed`}`;
+function whatWasLeftOut({
+  selection: { leftOut },
+  settings: { maxFindings },
+}: RunRecord): readonly string[] {
+  if (leftOut === 0) return [];
+  const [were, they] = leftOut === 1 ? ["was", "It is"] : ["were", "They are"];
+  return [
+    `${leftOut} more ${were} left out, because a review shows at most ${maxFindings}. ${they} in the record.`,
+  ];
+}
+
+function proposalsOf({ findings, selection }: RunRecord): string {
+  const others = findings.filter(
+    ({ verification }) => verification.kind !== "confirmed",
+  ).length;
+  return [
+    count(selection.shown.length, "finding"),
+    ...(selection.leftOut === 0 ? [] : [`${selection.leftOut} left out`]),
+    ...(others === 0 ? [] : [`${others} not confirmed`]),
+  ].join(", ");
 }
 
 /** For a review that did not happen. What was proposed in it is only in the record. */

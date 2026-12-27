@@ -32,14 +32,14 @@ export function summaryOf(
   ].join("\n");
 }
 
-/** Whether the second agent lets most of them through or hardly any, a tuning has to know. */
+/** Where findings are lost on the way to a person, a tuning has to know. */
 function verdictsIn(runs: readonly PastRun[]): readonly string[] {
   const all = runs.flatMap(({ verdicts }) => verdicts);
-  return all.length === 0
-    ? []
-    : [
-        `The second agent looked at ${count(all.length, "proposed finding")}: ${numbered(all.toSorted())}.`,
-      ];
+  if (all.length === 0) return [];
+  const leftOut = runs.reduce((sum, run) => sum + run.leftOut, 0);
+  return [
+    `The second agent looked at ${count(all.length, "proposed finding")}: ${numbered(all.toSorted())}.${leftOut === 0 ? "" : ` The limit left out ${leftOut} of them.`}`,
+  ];
 }
 
 function lineOf(

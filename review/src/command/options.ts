@@ -4,9 +4,9 @@ export const USAGE = `usage: vizzori review --base <branch or commit> --head <br
        vizzori review replay --set <folder> --budget <dollars>
 
 review: what the head changed since it left the base, in the repository of this
-folder. A second agent verifies each bug the first one proposes, and only what
-it confirms is printed. What is not committed is not reviewed. Nothing in the
-repository changes.
+folder. A second agent verifies each bug the first one proposes. The three most
+severe of those it confirms are printed, and the rest is counted. What is not
+committed is not reviewed. Nothing in the repository changes.
 
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new

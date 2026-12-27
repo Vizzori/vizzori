@@ -243,7 +243,10 @@ describe("REVIEW-LIMITS: comparing spends from the same budget", () => {
     const dear = { ...same("yes"), tokens: { input: 620_000, output: 1 } };
     const desk = await replayDesk(
       [
-        findings(about("apples"), about("apples", { problem: "Other words." })),
+        findings(
+          about("apples"),
+          about("apples", { kind: "security", problem: "Other words." }),
+        ),
         dear,
         same("yes"),
       ],

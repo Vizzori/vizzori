@@ -9,9 +9,9 @@ import {
 } from "../finding/finding.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import {
-  confirmedIn,
   happened,
   type Outcome,
+  type Selection,
   type Verification,
 } from "../record/record.ts";
 import { settingsOf, type ReviewerDefinition } from "../reviewer/definition.ts";
@@ -22,6 +22,7 @@ import {
   oneOf,
   TEXT,
   WHOLE_NUMBER,
+  type Check,
   type Shape,
 } from "../shape/shape.ts";
 import { isAbsent, parseJson, shortName } from "./files.ts";
@@ -33,8 +34,10 @@ export interface PastRun {
   readonly base: string;
   readonly head: string;
   readonly happened: boolean;
-  /** Those the second agent confirmed. */
+  /** Those a person would have seen. */
   readonly findings: readonly Finding[];
+  /** How many more there were than a review may show. */
+  readonly leftOut: number;
   /** What it made of each proposed finding. */
   readonly verdicts: readonly Verification["kind"][];
   readonly microDollars: number;
@@ -98,22 +101,23 @@ interface Counted {
   readonly head: string;
   readonly outcome: { readonly kind: Outcome["kind"] };
   readonly findings: readonly {
-    readonly finding: Finding;
     readonly verification: Pick<Verification, "kind">;
   }[];
+  readonly selection: Selection;
   readonly microDollars: number;
   readonly costKnown: boolean;
 }
 
 export function runOf(record: Counted, number: number): PastRun {
-  const { base, head, outcome, findings, microDollars, costKnown } = record;
+  const { base, head, outcome, selection, microDollars, costKnown } = record;
   return {
     number,
     base,
     head,
     happened: happened(outcome.kind),
-    findings: confirmedIn(findings),
-    verdicts: findings.map(({ verification }) => verification.kind),
+    findings: selection.shown,
+    leftOut: selection.leftOut,
+    verdicts: record.findings.map(({ verification }) => verification.kind),
     microDollars,
     costKnown,
   };
@@ -139,6 +143,12 @@ const FINDING = objectOf<Finding>({
   consequence: UNTRUSTED,
 });
 
+const WHOLE_OR_NONE: Check<number> = {
+  called: "a whole number",
+  holds: (value): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+};
+
 const COUNTED: Shape<Counted> = {
   format: { called: "2", holds: (value): value is 2 => value === 2 },
   base: TEXT,
@@ -148,21 +158,15 @@ const COUNTED: Shape<Counted> = {
     holds: (value): value is Counted["outcome"] =>
       OUTCOME.holds(fieldsOf(value).get("kind")),
   },
-  findings: listOf(
-    objectOf({
-      finding: FINDING,
-      verification: {
-        called: "a verification",
-        holds: (value): value is Pick<Verification, "kind"> =>
-          VERIFICATION.holds(fieldsOf(value).get("kind")),
-      },
-    }),
-  ),
-  microDollars: {
-    called: "a whole number",
-    holds: (value): value is number =>
-      typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
-  },
+  findings: listOf({
+    called: "a finding with its verification",
+    holds: (value): value is Counted["findings"][number] =>
+      VERIFICATION.holds(
+        fieldsOf(fieldsOf(value).get("verification")).get("kind"),
+      ),
+  }),
+  selection: objectOf({ shown: listOf(FINDING), leftOut: WHOLE_OR_NONE }),
+  microDollars: WHOLE_OR_NONE,
   costKnown: {
     called: "true or false",
     holds: (value): value is boolean => typeof value === "boolean",

@@ -4,10 +4,10 @@ import type {
   Kind,
   Place,
   Proposal,
-} from "../finding/finding.ts";
-import { showInvisible } from "../finding/untrusted.ts";
-import type { Change, DiffLine } from "../git/change/change.ts";
-import { shownPath } from "../git/path.ts";
+} from "../../finding/finding.ts";
+import { showInvisible } from "../../finding/untrusted.ts";
+import type { Change, DiffLine } from "../../git/change/change.ts";
+import { shownPath } from "../../git/path.ts";
 
 export interface Checked {
   readonly kept: readonly Finding[];

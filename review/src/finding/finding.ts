@@ -45,6 +45,22 @@ export interface Finding extends Claim {
   readonly failure: UntrustedText;
 }
 
+/** The most severe first and, within a severity, in the order of files and lines. */
+export function byRank(one: Finding, other: Finding): number {
+  return (
+    LEVELS.indexOf(one.severity) - LEVELS.indexOf(other.severity) ||
+    compare(one.place.path, other.place.path) ||
+    one.place.from - other.place.from ||
+    one.place.to - other.place.to
+  );
+}
+
+/** As git orders names. The language of the computer has no say in it. */
+function compare(one: string, other: string): number {
+  if (one === other) return 0;
+  return one < other ? -1 : 1;
+}
+
 /** What the second agent can say about a finding. */
 export const VERDICTS = ["confirmed", "refuted", "unsure"] as const;
 export type Verdict = (typeof VERDICTS)[number];

@@ -358,6 +358,8 @@ describe("REVIEW-LIMITS: the second agent spends from the limits of the review",
     expect(desk.run.requests()).toHaveLength(3);
     expect(recordNamedIn(end).record).toMatchObject({
       outcome: { kind: "stopped", by: "cancelled" },
+      // What the record says was shown is what a person saw.
+      selection: { shown: [], leftOut: 0 },
     });
   });
 });
