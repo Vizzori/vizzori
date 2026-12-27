@@ -30,8 +30,7 @@ export function failureOf(error: unknown): ModelFailure | TryAgain {
     return { kind: "try again", askedPauseMs: 0, detail: shown(error) };
   }
   const status = error.status ?? STATUS_OF.get(error.type) ?? 500;
-  // This one is called a rate limit and passes only with the month.
-  if (status === 402 || error.errorCode === "enforced_spend_limit_reached")
+  if (status === 402 || isSpentByAnotherName(error))
     return failed("budget spent", shown(error));
   if (status === 401 || status === 403)
     return failed("pass closed", shown(error));
@@ -42,6 +41,28 @@ export function failureOf(error: unknown): ModelFailure | TryAgain {
     askedPauseMs: pauseAskedBy(error.headers),
     detail: shown(error),
   };
+}
+
+/**
+ * Spent money comes as a rate limit from the provider, and as 422 from sluice. A limit somebody set
+ * for themselves comes as a wrong request, and only its words tell it from one. Each of them ends
+ * the request anyway, so if the words change, the reason is less exact and nothing more is sent.
+ * Source: https://platform.claude.com/docs/en/api/rate-limits, read on 2026-12-27.
+ */
+function isSpentByAnotherName({
+  status,
+  error: body,
+  errorCode,
+  apiMessage,
+}: InstanceType<typeof Anthropic.APIError>): boolean {
+  return (
+    errorCode === "enforced_spend_limit_reached" ||
+    (status === 422 &&
+      JSON.stringify(body ?? "").includes('"budget_exceeded"')) ||
+    /^You have reached your specified (workspace )?API usage limits|^Your credit balance is too low/.test(
+      apiMessage ?? "",
+    )
+  );
 }
 
 /** `Retry-After` holds seconds or a date. */

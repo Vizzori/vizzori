@@ -166,21 +166,55 @@ describe("ARCH-GATEWAY-RETRIES: a refusal is not tried again", () => {
   const refusing: readonly (readonly [string, Step, string])[] = [
     ["402", { kind: "error", status: 402 }, "budget spent"],
     [
-      "429 for a spent month",
-      {
-        kind: "raw",
-        status: 429,
-        headers: { "content-type": "application/json", "retry-after": "1" },
-        body: JSON.stringify({
-          type: "error",
-          error: {
-            type: "rate_limit_error",
-            message: "The limit of this month is reached.",
-            details: { error_code: "enforced_spend_limit_reached" },
-          },
-        }),
-      },
+      "429 for the provider's limit of the month",
+      problem(429, {
+        type: "rate_limit_error",
+        message: "The limit of this month is reached.",
+        details: { error_code: "enforced_spend_limit_reached" },
+      }),
       "budget spent",
+    ],
+    [
+      "400 for the limit we set ourselves",
+      problem(400, {
+        type: "invalid_request_error",
+        message:
+          "You have reached your specified API usage limits. You will regain access on 2027-01-01.",
+      }),
+      "budget spent",
+    ],
+    [
+      "400 for the limit we set for a workspace",
+      problem(400, {
+        type: "invalid_request_error",
+        message:
+          "You have reached your specified workspace API usage limits. You will regain access on 2027-01-01.",
+      }),
+      "budget spent",
+    ],
+    [
+      "400 for prepaid money that is used up",
+      problem(400, {
+        type: "invalid_request_error",
+        message:
+          "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing.",
+      }),
+      "budget spent",
+    ],
+    [
+      "422 for a spent budget in sluice",
+      json(422, {
+        type: "budget_exceeded",
+        code: "budget_exceeded",
+        message: "The budget of the key cannot cover this request.",
+      }),
+      "budget spent",
+    ],
+    ["422 for anything else", json(422, { type: "x" }), "request refused"],
+    [
+      "422 with nothing in it",
+      { kind: "raw", status: 422, body: "" },
+      "request refused",
     ],
     ["401", { kind: "error", status: 401 }, "pass closed"],
     ["403", { kind: "error", status: 403 }, "pass closed"],
@@ -329,6 +363,19 @@ test("ARCH-RUN-LIMITS: a model without a price is not asked", async () => {
   expect(reply).toMatchObject({ kind: "failed", reason: "no price" });
   expect(run.requests()).toEqual([]);
 });
+
+function json(status: number, body: object): Step {
+  return {
+    kind: "raw",
+    status,
+    headers: { "content-type": "application/json", "retry-after": "1" },
+    body: JSON.stringify(body),
+  };
+}
+
+function problem(status: number, error: object): Step {
+  return json(status, { type: "error", error });
+}
 
 /** An answer whose token counts are given as they are, right or wrong. */
 function wire(usage: Readonly<Record<string, unknown>>): Step {
