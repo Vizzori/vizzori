@@ -1,4 +1,8 @@
-import type { Dropped, Finding } from "../finding/finding.ts";
+import {
+  NEVER_SILENT,
+  type Dropped,
+  type Finding,
+} from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import type { Stop } from "../model/meter.ts";
 import {
@@ -39,7 +43,7 @@ export function reportOf(record: RunRecord): {
         happened: false,
         text: paragraphs(
           noReview(reasonOf(outcome, record)),
-          whatWasProposed(record),
+          [whatWasProposed(record), ...whatIsNotSilent(record)].join("\n"),
           costs(record, record.settings.model),
         ),
       };
@@ -87,8 +91,9 @@ function headline(record: RunRecord): string {
       whyNotVerified(findings).map((why) => reasonWithoutDetail(why, record)),
     ).map(
       ([why, times]) =>
-        `${count(times, "finding")} ${times === 1 ? "was" : "were"} not verified: ${why}`,
+        `${count(times, "finding")} ${were(times)} not verified: ${why}`,
     ),
+    ...whatIsNotSilent(record),
   ].join("\n");
 }
 
@@ -97,11 +102,35 @@ function whatWasLeftOut({
   settings: { maxFindings },
 }: RunRecord): readonly string[] {
   if (leftOut === 0) return [];
-  const [were, they] = leftOut === 1 ? ["was", "It is"] : ["were", "They are"];
   return [
-    `${leftOut} more ${were} left out, because a review shows at most ${maxFindings}. ${they} in the record.`,
+    `${leftOut} more ${were(leftOut)} left out, because a review shows at most ${maxFindings}. ${inTheRecord(leftOut)}`,
   ];
 }
+
+/**
+ * What nobody confirmed is no defect, so this says neither where it is nor what it claims. The kind
+ * is one of ours, and no word of a model.
+ */
+function whatIsNotSilent({ findings }: RunRecord): readonly string[] {
+  return NEVER_SILENT.flatMap((kind) => {
+    const verdicts = findings
+      .filter(({ finding }) => finding.kind === kind)
+      .map(({ verification }) => verification.kind)
+      .filter((verdict) => verdict !== "confirmed");
+    const number = verdicts.length;
+    const what = `${kind.replace("-", " ")} finding`;
+    return number === 0
+      ? []
+      : [
+          `${count(number, what)} ${were(number)} not confirmed: ${numbered(verdicts)}. ${inTheRecord(number)}`,
+        ];
+  });
+}
+
+const were = (number: number): string => (number === 1 ? "was" : "were");
+
+const inTheRecord = (number: number): string =>
+  `${number === 1 ? "It is" : "They are"} in the record.`;
 
 function proposalsOf({ findings, selection }: RunRecord): string {
   const others = findings.filter(
@@ -117,8 +146,7 @@ function proposalsOf({ findings, selection }: RunRecord): string {
 /** For a review that did not happen. What was proposed in it is only in the record. */
 function whatWasProposed({ findings }: RunRecord): string {
   if (findings.length === 0) return "";
-  const were = findings.length === 1 ? "was" : "were";
-  return `${count(findings.length, "finding")} ${were} proposed, and ${whyNotVerified(findings).length} not verified.`;
+  return `${count(findings.length, "finding")} ${were(findings.length)} proposed, and ${whyNotVerified(findings).length} not verified.`;
 }
 
 function showFinding(finding: Finding, at: number): string {
@@ -146,6 +174,8 @@ function notes({ settings, files, findings, dropped }: RunRecord): string {
   const read = new Set(files.read);
   const notRead = files.changed.filter((path) => !read.has(path));
   const others = findings
+    // Those have a line of their own.
+    .filter(({ finding }) => !NEVER_SILENT.includes(finding.kind))
     .map(({ verification }) => verification.kind)
     .filter((kind) => kind === "refuted" || kind === "unsure");
   return [

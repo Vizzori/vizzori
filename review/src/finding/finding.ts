@@ -10,6 +10,9 @@ export const KINDS = [
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
+/** A person hears that there was a finding of these kinds, even when nobody confirmed it. */
+export const NEVER_SILENT: readonly Kind[] = ["security", "data-loss"];
+
 export const LEVELS = ["high", "medium", "low"] as const;
 export type Level = (typeof LEVELS)[number];
 
