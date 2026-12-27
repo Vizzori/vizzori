@@ -1,0 +1,87 @@
+import type { IncomingHttpHeaders } from "node:http";
+import type { Comment, State } from "./fake-host.ts";
+
+export const HOSTS = ["GitHub", "GitLab"] as const;
+export type HostName = (typeof HOSTS)[number];
+
+/** How one host calls what both have. Paths begin at the root of the server. */
+export interface Dialect {
+  readonly link: string;
+  /** What git fetches from, and the name under which the host keeps the head. */
+  readonly git: string;
+  readonly headRef: string;
+  readonly api: string;
+  readonly pullRequest: string;
+  readonly comments: string;
+  readonly change: { readonly method: string; readonly path: string };
+  tokenOf(headers: IncomingHttpHeaders): string;
+  showPullRequest(state: State): object;
+  showComment(comment: Comment): object;
+  inOrder(all: readonly Comment[], asked: URLSearchParams): readonly Comment[];
+}
+
+/**
+ * Written from the documentation, read on 2026-12-28: docs.github.com/en/rest (issues/comments,
+ * pulls/pulls, users/users) and docs.gitlab.com/api (notes, merge_requests, users). An answer has a
+ * few fields more than we read, as a real one has many.
+ */
+export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
+  GitHub: {
+    link: "shop/till/pull/12",
+    git: "shop/till.git",
+    headRef: "refs/pull/12/head",
+    api: "/api/v3",
+    pullRequest: "/api/v3/repos/shop/till/pulls/12",
+    comments: "/api/v3/repos/shop/till/issues/12/comments",
+    change: {
+      method: "PATCH",
+      path: "/api/v3/repos/shop/till/issues/comments",
+    },
+    tokenOf: ({ authorization = "" }) => authorization.replace(/^Bearer /, ""),
+    showPullRequest: ({ open, head, baseBranch }) => ({
+      number: 12,
+      state: open ? "open" : "closed",
+      title: "Divide",
+      head: { ref: "my-branch", sha: head },
+      base: { ref: baseBranch, sha: "0".repeat(40) },
+    }),
+    showComment: ({ id, author, body }) => ({
+      id,
+      body,
+      user: { id: author, login: `user-${author}` },
+      html_url: `https://github.example/shop/till/pull/12#issuecomment-${id}`,
+    }),
+    // Always by the number, the oldest first.
+    inOrder: (all) => all,
+  },
+  GitLab: {
+    link: "group/shop/till/-/merge_requests/12",
+    git: "group/shop/till.git",
+    headRef: "refs/merge-requests/12/head",
+    api: "/api/v4",
+    pullRequest: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12",
+    comments: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
+    change: {
+      method: "PUT",
+      path: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
+    },
+    tokenOf: (headers) => String(headers["private-token"] ?? ""),
+    showPullRequest: ({ open, head, baseBranch }) => ({
+      iid: 12,
+      state: open ? "opened" : "merged",
+      title: "Divide",
+      sha: head,
+      source_branch: "my-branch",
+      target_branch: baseBranch,
+    }),
+    showComment: ({ id, author, body }) => ({
+      id,
+      body,
+      system: false,
+      author: { id: author, username: `user-${author}` },
+    }),
+    // The newest first, unless the oldest are asked for.
+    inOrder: (all, asked) =>
+      asked.get("sort") === "asc" ? all : all.toReversed(),
+  },
+};

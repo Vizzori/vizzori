@@ -1,0 +1,75 @@
+import { join } from "node:path";
+import {
+  divides,
+  emptyFolder,
+  start,
+  type Ended,
+  type Started,
+} from "../command/command.ts";
+import { TOKEN } from "../model/names.ts";
+import { startStub, type Stub, type StubStep } from "../model/stub.ts";
+import type { TestRepository } from "../think/repository.ts";
+import type { HostName } from "./dialects.ts";
+import {
+  READ_TOKEN,
+  startHost,
+  VIZZORI,
+  WRITE_TOKEN,
+  type FakeHost,
+} from "./fake-host.ts";
+
+export interface PullRequestDesk {
+  readonly host: FakeHost;
+  readonly run: Stub;
+  readonly repository: TestRepository;
+  /** Where the command keeps its records and the code it fetched. */
+  readonly state: string;
+  /** Somewhere outside every repository. */
+  readonly folder: string;
+  readonly environment: Readonly<Record<string, string>>;
+  start(...more: string[]): Started;
+  review(...more: string[]): Promise<Ended>;
+  /** What vizzori wrote, in the order it was written. */
+  messages(): readonly string[];
+}
+
+/** All that the review of a pull request needs: a host with one, and a model that answers by the steps. */
+export async function pullRequestDesk(
+  name: HostName,
+  steps: readonly StubStep[],
+  repository: TestRepository = divides(),
+): Promise<PullRequestDesk> {
+  const [host, run] = await Promise.all([
+    startHost(name, repository),
+    startStub(steps),
+  ]);
+  const state = emptyFolder();
+  const folder = emptyFolder();
+  const environment = {
+    VIZZORI_MODEL_URL: run.url,
+    VIZZORI_MODEL_TOKEN: TOKEN,
+    VIZZORI_HOST_URL: host.url,
+    VIZZORI_HOST_READ_TOKEN: READ_TOKEN,
+    VIZZORI_HOST_WRITE_TOKEN: WRITE_TOKEN,
+    XDG_STATE_HOME: state,
+  };
+  const begin = (...more: string[]): Started =>
+    start(["review", "--pull-request", host.link, ...more], {
+      folder,
+      environment,
+    });
+  return {
+    host,
+    run,
+    repository,
+    state: join(state, "vizzori"),
+    folder,
+    environment,
+    start: begin,
+    review: (...more) => begin(...more).ended,
+    messages: () =>
+      host.state.comments
+        .filter(({ author }) => author === VIZZORI)
+        .map(({ body }) => body),
+  };
+}

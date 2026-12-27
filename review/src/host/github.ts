@@ -1,0 +1,110 @@
+import type { Key } from "../access/access.ts";
+import { atLeast, listOf, orNull, TEXT, WHOLE_NUMBER } from "../shape/shape.ts";
+import {
+  BRANCH,
+  COMMIT,
+  type FindPullRequest,
+  type Messages,
+} from "./code-host.ts";
+import { ask, askForId, WITH_ID, type Api } from "./request.ts";
+
+const PULL_REQUEST = atLeast({
+  state: TEXT,
+  head: atLeast({ sha: COMMIT }),
+  base: atLeast({ ref: BRANCH }),
+});
+const COMMENTS = listOf(
+  atLeast({
+    id: WHOLE_NUMBER,
+    user: orNull(WITH_ID),
+    body: TEXT,
+  }),
+);
+
+/** Source: https://docs.github.com/en/rest (pulls, issues/comments, users), read on 2026-12-28. */
+export const onGitHub: FindPullRequest = (host, path) => {
+  const [, project, digits] =
+    /^([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,8})(?:\/|$)/.exec(path) ?? [];
+  if (project === undefined) return undefined;
+  const number = Number(digits);
+  const apiFor = (key: Key): Api => ({
+    url: apiOf(host),
+    headers: headersFor(key),
+    key,
+  });
+  return {
+    project,
+    number,
+    code: {
+      url: `${host}/${project}.git`,
+      headRef: `refs/pull/${number}/head`,
+    },
+    async read(key, signal) {
+      const request = {
+        method: "GET",
+        path: `/repos/${project}/pulls/${number}`,
+      } as const;
+      const answer = await ask(apiFor(key), request, PULL_REQUEST, signal);
+      if (!answer.ok) return answer;
+      const { state, head, base } = answer.value.said;
+      const value = {
+        open: state === "open",
+        head: head.sha,
+        baseBranch: base.ref,
+      };
+      return { ok: true, value };
+    },
+    messages: (key) => ({
+      ...messagesOf({ project, number }, apiFor(key)),
+      linkTo: (id) => `${host}/${project}/pull/${number}#issuecomment-${id}`,
+    }),
+  };
+};
+
+/** GitHub itself has its programming interface elsewhere, a server of a company below its address. */
+export function apiOf(host: string): string {
+  return host === "https://github.com"
+    ? "https://api.github.com"
+    : `${host}/api/v3`;
+}
+
+const headersFor = (key: Key): Api["headers"] => ({
+  accept: "application/vnd.github+json",
+  authorization: `Bearer ${key.reveal()}`,
+  // Not the newest one: a server of a company may not know that yet.
+  "x-github-api-version": "2022-11-28",
+});
+
+function messagesOf(
+  { project, number }: { readonly project: string; readonly number: number },
+  api: Api,
+): Omit<Messages, "linkTo"> {
+  // A pull request is an issue here, too, and a comment on none of its lines belongs to the issue.
+  const issues = `/repos/${project}/issues`;
+  const comments = `${issues}/${number}/comments`;
+  return {
+    account: (signal) =>
+      askForId(api, { method: "GET", path: "/user" }, signal),
+    async page(page, signal) {
+      const path = `${comments}?per_page=100&page=${page}`;
+      const answer = await ask(api, { method: "GET", path }, COMMENTS, signal);
+      if (!answer.ok) return answer;
+      const { said, more } = answer.value;
+      const list = said.map(({ id, user, body }) => ({
+        id,
+        author: user?.id,
+        body,
+      }));
+      return { ok: true, value: { comments: list, more } };
+    },
+    write(text, signal) {
+      const body = { body: text.reveal() };
+      return askForId(api, { method: "POST", path: comments, body }, signal);
+    },
+    change(id, text, signal) {
+      const body = { body: text.reveal() };
+      const path = `${issues}/comments/${id}`;
+      return askForId(api, { method: "PATCH", path, body }, signal);
+    },
+  };
+}

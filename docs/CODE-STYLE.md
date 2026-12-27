@@ -70,7 +70,7 @@ Values that are always passed together are one value with a name.
 - **No state at module level.** Many reviews run in one process, and none may see another's data.
   What belongs to a run is made for the run and passed on.
 - **No interface with one implementation, no framework, no container for dependencies.** Plain
-  functions and types. An interface for the code host arrives together with the second host.
+  functions and types. The one for a code host came together with the second host.
 - Extract shared code at the third copy, not at the second. If the shared function needs a `boolean`
   to do the work of both, they are two functions.
 - A new dependency is a decision: the pull request says what it is for and why Node.js or ten lines of
@@ -86,7 +86,7 @@ These follow from the review's requirements
   nobody cleaned does not compile.
 - **A key has a type of its own too,** which prints as `[key]` in a log, an error and JSON. The
   environment is read in one place per process, at its start.
-- **One module talks to a model, one starts processes.** Everything else goes through them. A process
+- **One module talks to a model, one to a code host, one starts processes.** Everything else goes through them. A process
   is started with a list of arguments, never through a shell, and with a limit on time and output.
 - **The part that writes to the pull request imports nothing from the part that asks the model,** and
   the other way round. They share only the types of a finding and of a run record.
@@ -124,7 +124,7 @@ command.
 | What                                                                                                 | Holds                                                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tsc`, with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly` | Types; no `enum`                                                                                                                                                                                                                                                                                      |
-| `oxlint`, warnings are errors (`.oxlintrc.json`)                                                     | Lines in a file and parameters. `any`, `!`, casts, a `switch` that misses a variant, an empty `catch`, lost promises, import cycles, re-exports, `console`. Who may start a process: `src/git/` only. Who may talk to the network: `src/model/` only. Who may read the environment: `src/cli.ts` only |
+| `oxlint`, warnings are errors (`.oxlintrc.json`)                                                     | Lines in a file and parameters. `any`, `!`, casts, a `switch` that misses a variant, an empty `catch`, lost promises, import cycles, re-exports, `console`. Who may start a process: `src/git/` only. Who may talk to the network: `src/model/` and `src/host/` only. Who may read the environment: `src/cli.ts` only |
 | `test/rules/checks.test.ts`                                                                          | Files in a folder, names that fit anything, and who may import whom, by the table in `test/rules/parts.ts`                                                                                                                                                                                            |
 | `test/rules/lint.test.ts`                                                                            | The linter itself: it gets code that breaks each rule and must name the rule. So a rule cannot be switched off unnoticed                                                                                                                                                                              |
 | `prettier` with default settings                                                                     | Layout. Nobody discusses it in a review                                                                                                                                                                                                                                                               |

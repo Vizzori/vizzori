@@ -28,6 +28,8 @@ export interface GitCall {
   readonly args: readonly string[];
   /** Git is stopped once it has written this much. */
   readonly maxBytes: number;
+  /** Settings nobody else may see. Arguments are visible to everybody on this computer. */
+  readonly secretSettings?: Readonly<Record<string, string>>;
 }
 
 export type GitAnswer =
@@ -62,6 +64,7 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
       GIT_NO_REPLACE_OBJECTS: "1",
       GIT_OPTIONAL_LOCKS: "0",
       GIT_TERMINAL_PROMPT: "0",
+      ...asVariables(call.secretSettings ?? {}),
     },
     killSignal: "SIGKILL",
     signal: AbortSignal.any([signal, timeout]),
@@ -102,4 +105,18 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
         });
     });
   });
+}
+
+/** The way git itself has for settings that come from the environment. */
+function asVariables(
+  settings: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const pairs = Object.entries(settings);
+  return Object.fromEntries([
+    ["GIT_CONFIG_COUNT", String(pairs.length)],
+    ...pairs.flatMap(([name, value], at) => [
+      [`GIT_CONFIG_KEY_${at}`, name],
+      [`GIT_CONFIG_VALUE_${at}`, value],
+    ]),
+  ]);
 }

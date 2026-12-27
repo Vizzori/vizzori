@@ -204,7 +204,9 @@ export function outputOf(answer: GitAnswer): {
 }
 
 /** A call that may answer no, but must answer. */
-function endedOf(answer: GitAnswer): GitAnswer & { readonly kind: "ended" } {
+export function endedOf(
+  answer: GitAnswer,
+): GitAnswer & { readonly kind: "ended" } {
   if (answer.kind === "ended") return answer;
   throw new GitFailure(
     "git failed",

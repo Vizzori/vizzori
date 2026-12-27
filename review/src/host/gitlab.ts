@@ -1,0 +1,91 @@
+import type { Key } from "../access/access.ts";
+import { atLeast, listOf, TEXT, WHOLE_NUMBER } from "../shape/shape.ts";
+import {
+  BRANCH,
+  COMMIT,
+  type FindPullRequest,
+  type Messages,
+} from "./code-host.ts";
+import { ask, askForId, WITH_ID, type Api } from "./request.ts";
+
+const MERGE_REQUEST = atLeast({
+  state: TEXT,
+  sha: COMMIT,
+  target_branch: BRANCH,
+});
+const NOTES = listOf(
+  atLeast({ id: WHOLE_NUMBER, author: WITH_ID, body: TEXT }),
+);
+
+/**
+ * Source: https://docs.gitlab.com/api (merge_requests, notes, users), read on 2026-12-28. A project
+ * may lie in groups within groups, and its whole path, encoded, stands for its number.
+ */
+export const onGitLab: FindPullRequest = (host, path) => {
+  const [, project, digits] =
+    /^((?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/([1-9]\d{0,8})(?:\/|$)/.exec(
+      path,
+    ) ?? [];
+  if (project === undefined) return undefined;
+  const number = Number(digits);
+  const mergeRequest = `/projects/${encodeURIComponent(project)}/merge_requests/${number}`;
+  const apiFor = (key: Key): Api => ({
+    url: `${host}/api/v4`,
+    headers: { "private-token": key.reveal() },
+    key,
+  });
+  return {
+    project,
+    number,
+    code: {
+      url: `${host}/${project}.git`,
+      headRef: `refs/merge-requests/${number}/head`,
+    },
+    async read(key, signal) {
+      const request = { method: "GET", path: mergeRequest } as const;
+      const answer = await ask(apiFor(key), request, MERGE_REQUEST, signal);
+      if (!answer.ok) return answer;
+      const { state, sha, target_branch } = answer.value.said;
+      const value = {
+        open: state === "opened",
+        head: sha,
+        baseBranch: target_branch,
+      };
+      return { ok: true, value };
+    },
+    messages: (key) => ({
+      ...messagesOf(`${mergeRequest}/notes`, apiFor(key)),
+      linkTo: (id) =>
+        `${host}/${project}/-/merge_requests/${number}#note_${id}`,
+    }),
+  };
+};
+
+function messagesOf(notes: string, api: Api): Omit<Messages, "linkTo"> {
+  return {
+    account: (signal) =>
+      askForId(api, { method: "GET", path: "/user" }, signal),
+    async page(page, signal) {
+      // The newest come first, unless somebody asks for the oldest.
+      const path = `${notes}?sort=asc&per_page=100&page=${page}`;
+      const answer = await ask(api, { method: "GET", path }, NOTES, signal);
+      if (!answer.ok) return answer;
+      const { said, more } = answer.value;
+      const list = said.map(({ id, author, body }) => ({
+        id,
+        author: author.id,
+        body,
+      }));
+      return { ok: true, value: { comments: list, more } };
+    },
+    write(text, signal) {
+      const body = { body: text.reveal() };
+      return askForId(api, { method: "POST", path: notes, body }, signal);
+    },
+    change(id, text, signal) {
+      const body = { body: text.reveal() };
+      const path = `${notes}/${id}`;
+      return askForId(api, { method: "PUT", path, body }, signal);
+    },
+  };
+}

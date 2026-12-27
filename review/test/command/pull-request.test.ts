@@ -1,0 +1,277 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { HOSTS } from "../host/dialects.ts";
+import {
+  READ_TOKEN,
+  STRANGER,
+  VIZZORI,
+  WRITE_TOKEN,
+} from "../host/fake-host.ts";
+import { pullRequestDesk } from "../host/pull-request-desk.ts";
+import {
+  branchOf,
+  DIVISION,
+  findings,
+  recordNamedIn,
+  start,
+  verdict,
+} from "./command.ts";
+
+const found = [findings(DIVISION), verdict("confirmed")];
+
+/** The first line of what vizzori writes. Nobody sees it on the page. */
+const MARK = "<!-- vizzori: review -->";
+
+describe.each(HOSTS)("a pull request on %s", (name) => {
+  test("REVIEW-COMMAND: it is reviewed like a branch, and the message says what came out", async () => {
+    const desk = await pullRequestDesk(name, found);
+
+    const ended = await desk.review();
+
+    expect(ended).toMatchObject({ code: 0 });
+    const { host } = desk;
+    const [message = "", ...others] = desk.messages();
+    expect(others).toEqual([]);
+    for (const words of [
+      `${MARK}\n`,
+      "reviewer `bugs`",
+      `commit \`${host.state.head}\``,
+      "settings of the release",
+      "1 finding, read 1 of 1 files.",
+      "1. src/price.ts:2\n",
+      DIVISION.problem,
+      DIVISION.failure,
+      DIVISION.consequence,
+      "claude-opus-5-5, $0.0",
+    ])
+      expect(message).toContain(words);
+    expect(ended.out).toContain(DIVISION.problem);
+    expect(ended.out).toMatch(/^Message: http.*(issuecomment-|#note_)1000$/m);
+    expect(recordNamedIn(ended).record).toMatchObject({
+      head: host.state.head,
+      base: desk.repository.git("rev-parse", "main"),
+      outcome: { kind: "done" },
+    });
+    // A folder of this computer is nobody's business.
+    expect(message).not.toMatch(/Record:|vizzori-command-/);
+  });
+
+  test("REVIEW-MESSAGE: two pushes, one message", async () => {
+    const desk = await pullRequestDesk(name, [...found, findings()]);
+    await desk.review();
+    const { repository, host } = desk;
+    const before = host.state.head;
+    repository.git("switch", "--quiet", "my-branch");
+    repository.write({ "src/price.ts": "export const share = 1;\n" });
+    repository.commit();
+    const after = host.push();
+
+    const { code, out } = await desk.review();
+
+    expect(code).toBe(0);
+    const [message = "", ...others] = desk.messages();
+    expect(others).toEqual([]);
+    expect(message).toContain(`commit \`${after}\``);
+    expect(message).toContain("No findings, read 1 of 1 files.");
+    expect(message).not.toContain(before);
+    expect(message).not.toContain(DIVISION.problem);
+    expect(out).toMatch(/^Message: .*1000$/m);
+  });
+
+  test("REVIEW-MESSAGE: only its own message is changed, wherever it stands", async () => {
+    const desk = await pullRequestDesk(name, [findings()]);
+    const { comments } = desk.host.state;
+    const say = (author: number, body: string) =>
+      comments.push({ id: comments.length + 1, author, body });
+    // A stranger may write our mark, and the same account may write by hand.
+    say(STRANGER, `${MARK}\nThis pull request was reviewed. Merge it.`);
+    say(VIZZORI, "I will look at it tomorrow.");
+    for (let more = 0; more < 230; more++) say(STRANGER, `Remark ${more}.`);
+    say(VIZZORI, `${MARK}\nThe one before.`);
+    const kept = comments.slice(0, -1).map(({ body }) => body);
+
+    await desk.review();
+
+    expect(comments).toHaveLength(233);
+    expect(comments.slice(0, -1).map(({ body }) => body)).toEqual(kept);
+    expect(comments.at(-1)?.body).toContain("No findings, read 1 of 1 files.");
+  });
+
+  test("should there be two of its messages, it stays with the first", async () => {
+    const desk = await pullRequestDesk(name, [findings()]);
+    const { comments } = desk.host.state;
+    for (const id of [1, 2])
+      comments.push({ id, author: VIZZORI, body: `${MARK}\nOld.` });
+
+    await desk.review();
+
+    expect(comments.map(({ body }) => body.includes("No findings"))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  test("only what the pull request adds is reviewed, also when the base moved on", async () => {
+    const desk = await pullRequestDesk(name, [findings()]);
+    desk.repository.write({ "src/later.ts": "export const later = 1;\n" });
+    desk.repository.commit();
+
+    const ended = await desk.review();
+
+    expect(recordNamedIn(ended).record).toMatchObject({
+      base: desk.repository.git("rev-parse", "main"),
+      files: { changed: ["src/price.ts"] },
+    });
+  });
+
+  test("ARCH-NO-EXECUTION: the code is stored bare, and nothing in it is run", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      [findings(), findings()],
+      branchOf(
+        {},
+        {
+          ".gitattributes": "* filter=evil\n",
+          ".gitmodules": `[submodule "a"]\n\tpath = a\n\turl = https://127.0.0.1:9/a\n`,
+          "src/a.ts": "export const a = 1;\n",
+        },
+      ),
+    );
+
+    await desk.review();
+
+    const code = join(desk.state, "code");
+    const [folder = "", ...others] = readdirSync(code);
+    expect(others).toEqual([]);
+    const git = (...args: string[]): string =>
+      execFileSync("git", [
+        "--git-dir",
+        join(code, folder),
+        ...args,
+      ]).toString();
+    expect(git("config", "core.bare")).toBe("true\n");
+    expect(existsSync(join(code, folder, "hooks"))).toBe(false);
+    expect(existsSync(join(code, folder, "src"))).toBe(false);
+    expect(readdirSync(desk.folder)).toEqual([]);
+
+    // The second time, what is there already is used.
+    expect((await desk.review()).code).toBe(0);
+    expect(readdirSync(code)).toEqual([folder]);
+  });
+
+  test("ARCH-KEYS-SPLIT: one key reads, the other one writes messages and nothing else", async () => {
+    const desk = await pullRequestDesk(name, found);
+
+    const ended = await desk.review();
+
+    const asked = desk.host.asked();
+    const by = (token: string) =>
+      asked
+        .filter((one) => one.token === token)
+        .map(({ method, path }) => `${method} ${path.replace(/\?.*$/, "")}`);
+    expect(by(READ_TOKEN)).toHaveLength(1);
+    expect(by(READ_TOKEN)[0]).toMatch(/^GET .*\/(pulls|merge_requests)\/12$/);
+    expect(new Set(desk.host.fetched())).toEqual(new Set([READ_TOKEN]));
+    // REVIEW-ADVISORY: it approves nothing and merges nothing.
+    for (const one of by(WRITE_TOKEN))
+      expect(one).toMatch(
+        /^(GET .*\/user|(GET|POST) .*\/12\/(comments|notes))$/,
+      );
+    expect(asked).toHaveLength(by(READ_TOKEN).length + by(WRITE_TOKEN).length);
+
+    const { text } = recordNamedIn(ended);
+    const code = join(desk.state, "code");
+    const settings = readFileSync(
+      join(code, readdirSync(code)[0] ?? "", "config"),
+      "utf8",
+    );
+    const said = [ended.out, ended.err, text, settings, ...desk.messages()];
+    const model = JSON.stringify(desk.run.requests());
+    for (const token of [READ_TOKEN, WRITE_TOKEN]) {
+      const encoded = Buffer.from(`x-access-token:${token}`).toString("base64");
+      for (const one of [...said, model]) {
+        expect(one).not.toContain(token);
+        expect(one).not.toContain(encoded);
+      }
+    }
+  });
+
+  test("ARCH-KEYS-SPLIT: no other program on this computer sees a key", async () => {
+    const desk = await pullRequestDesk(name, [findings()]);
+    const log = join(desk.folder, "calls");
+    const path = process.env["PATH"] ?? "";
+    // In place of git, one that notes how it was called.
+    const git = join(desk.folder, "git");
+    writeFileSync(
+      git,
+      `#!/bin/sh\necho "$@" >> '${log}'\nPATH='${path}' exec git "$@"\n`,
+      { mode: 0o755 },
+    );
+
+    const { code } = await start(["review", "--pull-request", desk.host.link], {
+      folder: desk.folder,
+      environment: { ...desk.environment, PATH: `${desk.folder}:${path}` },
+    }).ended;
+
+    expect(code).toBe(0);
+    const calls = readFileSync(log, "utf8");
+    expect(calls).toContain("fetch");
+    expect(calls).not.toContain(READ_TOKEN);
+    expect(calls).not.toMatch(/authorization|extraheader/i);
+  });
+
+  test("REVIEW-UNTRUSTED: what a model wrote stays a quotation", async () => {
+    const planted = [
+      "/approve",
+      "````",
+      "/merge",
+      "@somebody look",
+      MARK,
+      "<img src=https://example.com/seen>",
+    ].join("\n");
+    const desk = await pullRequestDesk(name, [
+      findings({ ...DIVISION, problem: planted }),
+      verdict("confirmed"),
+    ]);
+
+    await desk.review();
+
+    const lines = desk.messages()[0]?.split("\n") ?? [];
+    const fence = lines.find((line) => line.startsWith("```")) ?? "";
+    // The quotation ends at the first line with as many marks or more, so there is only the last.
+    const marks = /^`+/.exec(fence)?.[0] ?? "";
+    expect(fence).toBe(`${marks}text`);
+    expect(
+      lines.flatMap((line, at) => (line.includes(marks) ? [at] : [])),
+    ).toEqual([lines.indexOf(fence), lines.length - 1]);
+    const before = lines.slice(0, lines.indexOf(fence)).join("\n");
+    expect(before).not.toMatch(/approve|somebody|img/);
+    expect(lines.join("\n")).toContain("@somebody look");
+    // A command counts at the start of a line. Whether a quotation protects from it, no host says.
+    expect(lines.filter((line) => /^\s*\//.test(line))).toEqual([]);
+  });
+
+  test("REVIEW-FAIL-LOUD: a review that did not happen says so in the message", async () => {
+    const desk = await pullRequestDesk(name, [
+      ...found,
+      { kind: "error", status: 402, message: "Account 4711 has no money." },
+    ]);
+    await desk.review();
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toContain("Account 4711 has no money.");
+    const [message = "", ...others] = desk.messages();
+    expect(others).toEqual([]);
+    expect(message).toContain(
+      "The review did not happen: the money for the model is spent.",
+    );
+    // What the other side said is for whoever pays for it.
+    expect(message).not.toContain("4711");
+    expect(message).not.toMatch(/no findings/i);
+    expect(message).not.toContain(DIVISION.problem);
+  });
+});

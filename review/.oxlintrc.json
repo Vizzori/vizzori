@@ -199,6 +199,22 @@
       }
     },
     {
+      "files": ["src/host/**"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "WebSocket",
+            "message": "One module talks to a code host. See docs/CODE-STYLE.md, Rules of the review."
+          },
+          {
+            "name": "EventSource",
+            "message": "One module talks to a code host. See docs/CODE-STYLE.md, Rules of the review."
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/model/**"],
       "rules": {
         "no-restricted-globals": [

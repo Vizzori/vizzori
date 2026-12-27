@@ -70,3 +70,23 @@ export function objectOf<T>(shape: Shape<T>): Check<T> {
     holds: (value) => fits(value, shape),
   };
 }
+
+/** An object of a stranger. It may have more fields than we read. */
+export function atLeast<T>(shape: Shape<T>): Check<T> {
+  const checks = Object.entries<Check<unknown>>(shape);
+  return {
+    called: `an object with at least ${Object.keys(shape).join(", ")}`,
+    holds: (value): value is T => {
+      if (typeof value !== "object" || value === null) return false;
+      const given = new Map<string, unknown>(Object.entries(value));
+      return checks.every(([name, check]) => check.holds(given.get(name)));
+    },
+  };
+}
+
+export function orNull<T>(check: Check<T>): Check<T | null> {
+  return {
+    called: `${check.called}, or null`,
+    holds: (value): value is T | null => value === null || check.holds(value),
+  };
+}

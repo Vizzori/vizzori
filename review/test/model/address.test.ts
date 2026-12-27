@@ -1,6 +1,7 @@
 import { inspect } from "node:util";
 import { expect, test } from "vitest";
-import { Key, readModelAddress } from "../../src/model/address.ts";
+import { Key } from "../../src/access/access.ts";
+import { readModelAddress } from "../../src/model/address.ts";
 
 const URL_ONLY = { VIZZORI_MODEL_URL: "http://127.0.0.1:4010/runs/1" };
 

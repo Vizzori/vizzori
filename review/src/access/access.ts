@@ -1,0 +1,76 @@
+import { inspect } from "node:util";
+
+/** A secret. Printed anywhere, by accident or on purpose, it reads `[key]`. */
+export class Key {
+  readonly #value: string;
+
+  constructor(value: string) {
+    this.#value = value;
+  }
+
+  /** Only for the header of a request. */
+  reveal(): string {
+    return this.#value;
+  }
+
+  /** For text from the other side, which may repeat what it was sent. */
+  hideIn(text: string): string {
+    return text.replaceAll(this.#value, "[key]");
+  }
+
+  toString(): string {
+    return "[key]";
+  }
+
+  toJSON(): string {
+    return "[key]";
+  }
+
+  [inspect.custom](): string {
+    return "[key]";
+  }
+}
+
+/** What the command was started with. */
+export type Environment = Readonly<Record<string, string | undefined>>;
+
+/** A problem names the variable and never shows its value, which may be the secret itself. */
+export type ReadVariable<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly problem: string };
+
+export function readWebAddress(
+  environment: Environment,
+  name: string,
+): ReadVariable<string> {
+  const value = environment[name] ?? "";
+  return isPlainWebAddress(value)
+    ? { ok: true, value }
+    : {
+        ok: false,
+        problem: `${name} must be an http or https address with no password and no query in it.`,
+      };
+}
+
+export function readKey(
+  environment: Environment,
+  name: string,
+): ReadVariable<Key> {
+  const value = environment[name] ?? "";
+  // A line break at the end is a common slip, and the error about a bad header would show the value.
+  return /^[\x21-\x7e]+$/.test(value)
+    ? { ok: true, value: new Key(value) }
+    : {
+        ok: false,
+        problem: `${name} must be set, with no spaces and no line breaks.`,
+      };
+}
+
+function isPlainWebAddress(text: string): boolean {
+  const url = URL.parse(text);
+  return (
+    url !== null &&
+    /^https?:$/.test(url.protocol) &&
+    [url.username, url.password, url.search, url.hash].join("") === ""
+  );
+}

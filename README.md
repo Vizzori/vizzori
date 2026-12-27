@@ -2,11 +2,12 @@
 
 Reviews pull requests with a model, and says only what it could verify.
 
-> **It reviews a branch on your computer, and has never been tried on a real model.** The review is being
+> **It has never been tried on a real model or a real code host.** The review is being
 > written from scratch, in small steps. Today `vizzori review` lets one reviewer, `bugs`, read a change,
 > takes each finding to a second agent and prints the three most severe of those it confirms. `vizzori
-> review replay` does the same with a set of old pull requests. The message in a pull request and the
-> review that starts by itself are still to come. How good the findings are has not been measured.
+> review replay` does the same with a set of old pull requests. Given a link to a pull request on GitHub
+> or a merge request on GitLab, it keeps one message there up to date. Settings of a team, and the review
+> that starts by itself, are still to come. How good the findings are has not been measured.
 
 What it will do, and what it will not:
 
@@ -58,6 +59,25 @@ node <this repository>/review/src/cli.ts review --base main --head my-branch
 
 Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
 second agent said about each finding and why, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
+
+## Review a pull request
+
+**Not for a real one yet.** What looks like a key is not taken out of the message so far, and both hosts
+were only stand-ins in our tests.
+
+```bash
+export VIZZORI_HOST_URL=https://github.com      # or your own GitHub or GitLab
+export VIZZORI_HOST_READ_TOKEN=...              # reads the code and the pull request
+export VIZZORI_HOST_WRITE_TOKEN=...             # reads and writes comments
+node <this repository>/review/src/cli.ts review --pull-request <link>
+```
+
+The link is to a pull request on GitHub or a merge request on GitLab. The two tokens are apart, so that the
+part that reads a stranger's code never holds the one that writes. Both go to the address in
+`VIZZORI_HOST_URL` and nowhere else: a link to another host is refused.
+
+The code is fetched into `~/.local/state/vizzori/code`, as data: nothing is checked out and nothing in it is
+run. The next review of the same pull request writes over its own message, and touches no other comment.
 
 ## Measure it
 

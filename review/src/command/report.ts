@@ -50,6 +50,17 @@ export function reportOf(record: RunRecord): {
   }
 }
 
+/**
+ * What everybody who sees the pull request may read. What the other side said, or git, can name an
+ * account or a folder of this computer, so it is only in the record.
+ */
+export function publicReportOf(record: RunRecord): string {
+  const { outcome } = record;
+  return outcome.kind === "failed"
+    ? reportOf({ ...record, outcome: { ...outcome, detail: "" } }).text
+    : reportOf(record).text;
+}
+
 /** One run among many, on one line, unless the reason of a failure needs more. */
 export function shortReportOf(record: RunRecord): string {
   const { outcome } = record;

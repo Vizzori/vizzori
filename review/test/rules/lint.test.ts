@@ -43,8 +43,10 @@ const BROKEN: Readonly<Record<string, string>> = {
   }`,
 };
 
-/** The two folders with a right of their own have only that one, and nobody else has it. */
+/** The three folders with a right of their own have only that one, and nobody else has it. */
 const TRESPASSES: Readonly<Record<string, string>> = {
+  "host/process.ts": `import { spawn } from "node:child_process"; export const run = spawn;`,
+  "host/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "git/network.ts": `import { get } from "node:http"; export const ask = get;`,
   "git/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "model/process.ts": `import { spawn } from "node:child_process"; export const run = spawn;`,
@@ -65,7 +67,7 @@ let report = "";
 beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), "vizzori-lint-")));
   await Promise.all(
-    ["git", "model", "think"].map((part) =>
+    ["git", "host", "model", "think"].map((part) =>
       mkdir(join(folder, "src", part), { recursive: true }),
     ),
   );

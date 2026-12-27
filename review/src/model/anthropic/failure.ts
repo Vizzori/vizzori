@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { Key } from "../address.ts";
+import type { Key } from "../../access/access.ts";
 import { failed, type ModelFailure } from "../question.ts";
 
 /** It may work in a moment. */

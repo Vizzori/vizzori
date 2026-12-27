@@ -1,12 +1,17 @@
 import { parseArgs } from "node:util";
 
 export const USAGE = `usage: vizzori review --base <branch or commit> --head <branch or commit>
+       vizzori review --pull-request <link>
        vizzori review replay --set <folder> --budget <dollars>
 
 review: what the head changed since it left the base, in the repository of this
 folder. A second agent verifies each bug the first one proposes. The three most
 severe of those it confirms are printed, and the rest is counted. What is not
 committed is not reviewed. Nothing in the repository changes.
+
+With a link to a pull request of GitHub or a merge request of GitLab, its code
+is fetched and reviewed, and the result goes into one message there. The next
+review of it writes over the same message.
 
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new
@@ -27,13 +32,22 @@ The model is reached through two variables:
   VIZZORI_MODEL_URL       its address: the provider, or sluice
   VIZZORI_MODEL_TOKEN     the key or the pass for it
 
+A pull request needs three more:
+  VIZZORI_HOST_URL          the address of the code host, https://github.com or
+                            your own GitHub or GitLab. A link must begin with it
+  VIZZORI_HOST_READ_TOKEN   reads the code and the pull request
+  VIZZORI_HOST_WRITE_TOKEN  reads and writes comments
+
 Exit code: 0 when all of it happened, whatever was found; 1 when it did not;
 2 when the command was not understood.
 `;
 
-export interface ReviewOptions {
+export interface Branches {
   readonly base: string;
   readonly head: string;
+}
+
+export interface ReviewOptions {
   readonly timeLimitMs: number | undefined;
   readonly record: string | undefined;
 }
@@ -46,7 +60,16 @@ export interface ReplayOptions {
 }
 
 export type Options =
-  | { readonly kind: "review"; readonly options: ReviewOptions }
+  | {
+      readonly kind: "review";
+      readonly branches: Branches;
+      readonly options: ReviewOptions;
+    }
+  | {
+      readonly kind: "review of a pull request";
+      readonly link: string;
+      readonly options: ReviewOptions;
+    }
   | { readonly kind: "replay"; readonly options: ReplayOptions }
   | { readonly kind: "help" }
   | { readonly kind: "wrong"; readonly problem: string };
@@ -73,12 +96,16 @@ function readReview(args: readonly string[]): Options {
     options: {
       base: { type: "string" },
       head: { type: "string" },
+      "pull-request": { type: "string" },
       record: { type: "string" },
       "time-limit": { type: "string" },
     },
   });
-  const { base = "", head = "", record } = values;
-  if (base === "" || head === "")
+  const { base = "", head = "", record, "pull-request": link } = values;
+  if (link === "") return wrong("--pull-request needs a link");
+  if (link !== undefined && base + head !== "")
+    return wrong("--pull-request goes without --base and --head");
+  if (link === undefined && (base === "" || head === ""))
     return wrong("--base and --head are both needed");
   if (record === "") return wrong("--record needs the name of a file");
   const seconds = values["time-limit"];
@@ -86,7 +113,10 @@ function readReview(args: readonly string[]): Options {
     return wrong("--time-limit needs a whole number of seconds");
   const timeLimitMs =
     seconds === undefined ? undefined : Number(seconds) * 1_000;
-  return { kind: "review", options: { base, head, record, timeLimitMs } };
+  const options = { record, timeLimitMs };
+  return link === undefined
+    ? { kind: "review", branches: { base, head }, options }
+    : { kind: "review of a pull request", link, options };
 }
 
 function readReplay(args: readonly string[]): Options {
