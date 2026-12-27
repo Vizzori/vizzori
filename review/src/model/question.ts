@@ -8,6 +8,8 @@ export interface Question {
   readonly maxTokens: number;
   readonly system: string;
   readonly tools: readonly OfferedTool[];
+  /** JSON Schema of the answer. The provider holds the model to it, except for a few rare cases. */
+  readonly answerSchema: AnswerSchema;
   /**
    * The conversation so far. It only grows. The provider ties the model's thinking to everything
    * that was said before it, and refuses a request where that has changed.
@@ -15,7 +17,10 @@ export interface Question {
   readonly messages: readonly Message[];
 }
 
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+export type AnswerSchema = Readonly<Record<string, unknown>>;
 
 export interface OfferedTool {
   readonly name: string;
@@ -36,6 +41,7 @@ export type Message =
 export interface Answer {
   /** As the provider names it. */
   readonly model: string;
+  /** Of an answer that calls no tool, the part that is meant for us. */
   readonly text: string;
   readonly toolCalls: readonly ToolCall[];
   /** The whole answer as it came. It goes back unchanged. */

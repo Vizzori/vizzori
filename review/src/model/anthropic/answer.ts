@@ -44,7 +44,8 @@ function readContent(
     if (block.type === "text") texts.push(block.text);
     if (block.type === "tool_use") toolCalls.push(block);
   }
-  const text = texts.join("\n");
+  // What comes before the last text was said on the way to it.
+  const text = texts.at(-1) ?? "";
   if (reason === "tool_use" && toolCalls.length === 0)
     return failed("answer unreadable", "it calls a tool and names none");
   if (reason === "end_turn" && toolCalls.length > 0)

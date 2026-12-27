@@ -5,9 +5,12 @@
  */
 export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
   cli: [],
+  finding: [],
   git: [],
   model: [],
-  think: ["git", "model"],
+  reviewer: ["finding", "model", "shape"],
+  shape: [],
+  think: ["finding", "git", "model", "reviewer", "shape"],
 };
 
 /**

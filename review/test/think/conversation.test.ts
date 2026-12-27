@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { openSnapshot } from "../../src/git/snapshot.ts";
-import { converse, type Task } from "../../src/think/conversation.ts";
+import {
+  converse,
+  type AnswerForm,
+  type Task,
+} from "../../src/think/conversation.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
 import { defineTool, type Tool } from "../../src/think/tools/tool.ts";
 import {
@@ -21,7 +25,19 @@ const call = (
   parts: [{ thinking: "Let me look." }, { tool, input }],
 });
 
-function taskWith(tools: readonly Tool[], text = "Review the change."): Task {
+/** Takes any text for an answer, except one that says it cannot be read. */
+const ANY_TEXT: AnswerForm<string> = {
+  schema: { type: "object" },
+  read: (text) =>
+    text === "gibberish"
+      ? { ok: false, problem: "it is gibberish" }
+      : { ok: true, value: text },
+};
+
+function taskWith(
+  tools: readonly Tool[],
+  text = "Review the change.",
+): Task<string> {
   return {
     model: MODEL,
     effort: "medium",
@@ -29,6 +45,7 @@ function taskWith(tools: readonly Tool[], text = "Review the change."): Task {
     system: "You review code.",
     text,
     tools,
+    form: ANY_TEXT,
   };
 }
 
@@ -91,7 +108,7 @@ describe("the reviewer talks to the model and reads code in between", () => {
     expect(end).toEqual({
       kind: "answered",
       model: MODEL,
-      text: "The discount is applied twice.",
+      value: "The discount is applied twice.",
     });
     expect(fake.run.stepsLeft()).toBe(0);
     expect(JSON.stringify(bodies(fake)[1]?.messages.at(-1))).toContain(
@@ -233,6 +250,60 @@ describe("the reviewer talks to the model and reads code in between", () => {
   });
 });
 
+describe("REVIEW-FAIL-LOUD: an answer that cannot be read", () => {
+  test("is asked for again, and leaves nothing in the conversation", async () => {
+    const tools = await toolsOver({ "a.ts": "1\n" });
+    const fake = await fakeModel([
+      call("list_files", {}),
+      say("gibberish"),
+      { ...say("{}"), stop: "schema_enforcement_failed" },
+      say("done"),
+    ]);
+
+    const end = await converse(fake.connection, taskWith(tools), meterOf());
+
+    expect(end).toMatchObject({ kind: "answered", value: "done" });
+    const [, second, third, fourth] = bodies(fake);
+    expect(third).toEqual(second);
+    expect(fourth).toEqual(second);
+  });
+
+  test("is a failure once it was asked for as often as we may", async () => {
+    const fake = await fakeModel([
+      say("gibberish"),
+      say("gibberish"),
+      say("gibberish"),
+      say("done"),
+    ]);
+
+    const end = await converse(fake.connection, taskWith([]), meterOf());
+
+    expect(end).toEqual({
+      kind: "failed",
+      reason: "answer unreadable",
+      detail: "it is gibberish",
+    });
+    expect(fake.run.requests()).toHaveLength(3);
+  });
+
+  test("costs money like any other, so the limit holds here, too", async () => {
+    const tokens = { input: 100, output: 10 };
+    const fake = await fakeModel([
+      { ...say("gibberish"), tokens },
+      say("done"),
+    ]);
+
+    const end = await converse(
+      fake.connection,
+      taskWith([]),
+      meterOf({ microDollars: 500 }),
+    );
+
+    expect(end).toEqual({ kind: "stopped", by: "money" });
+    expect(fake.run.requests()).toHaveLength(1);
+  });
+});
+
 describe("ARCH-RUN-LIMITS, REVIEW-LIMITS: a run stops at its limits", () => {
   const again = call("list_files", {});
 
@@ -327,7 +398,7 @@ describe("ARCH-PROJECT-ISOLATION: reviews never mix", () => {
     );
 
     for (const { word, end, sent } of reviews) {
-      expect(end).toMatchObject({ kind: "answered", text: word });
+      expect(end).toMatchObject({ kind: "answered", value: word });
       expect(words.filter((other) => sent.includes(other))).toEqual([word]);
     }
   });
@@ -346,7 +417,7 @@ describe("ARCH-PROJECT-ISOLATION: reviews never mix", () => {
 
     expect(await both).toMatchObject([
       { kind: "stopped", by: "cancelled" },
-      { kind: "answered", text: "done" },
+      { kind: "answered", value: "done" },
     ]);
     expect(performance.now() - started).toBeLessThan(3_000);
   });

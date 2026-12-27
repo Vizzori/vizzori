@@ -16,7 +16,10 @@ export function requestOf(
     model: question.model,
     max_tokens: question.maxTokens,
     thinking: { type: "adaptive" },
-    output_config: { effort: question.effort },
+    output_config: {
+      effort: question.effort,
+      format: { type: "json_schema", schema: question.answerSchema },
+    },
     // The mark on the system text covers the tools, too: they come before it.
     system: [
       {

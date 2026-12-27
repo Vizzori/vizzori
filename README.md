@@ -5,7 +5,8 @@ Reviews pull requests with a model, and says only what it could verify.
 > **Nothing here reviews anything yet.** The review is being written from scratch, in small steps.
 > The command exists and answers that the review did not happen. The tools a reviewer will use to read
 > code are ready: read a file, search, and list files, all from one exact commit. So is its
-> conversation with the model, with limits on turns, time and money.
+> conversation with the model, with limits on turns, time and money. The first reviewer, `bugs`, proposes
+> findings about a change, and plain code drops those it may not make. Nothing runs them together yet.
 
 What it will do, and what it will not:
 
@@ -25,6 +26,7 @@ say exactly what is promised.
 | Path | What it holds |
 |---|---|
 | `review/` | The review program, in TypeScript |
+| `review/reviewers/` | What each reviewer is told, what it may report, and its limits |
 | [`docs/CODE-STYLE.md`](docs/CODE-STYLE.md) | The rules for code here |
 | [`AGENTS.md`](AGENTS.md) | How to work here, for people and for agents |
 | [`research/`](research/) | What we learned about AI code review in November 2026. The report is in Russian |

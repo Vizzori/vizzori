@@ -33,6 +33,17 @@ const PRICES: ReadonlyMap<string, Price> = new Map([
   ["claude-opus-5-6", OPUS],
 ]);
 
+/** What a reviewer may call a model, so that a release can move it to a newer one. */
+const ALIASES: ReadonlyMap<string, string> = new Map([
+  ["strong", "claude-opus-5-5"],
+]);
+
+/** The model behind an alias or behind `anthropic/<model>`, if this release knows its price. */
+export function modelNamed(name: string): string | undefined {
+  const model = ALIASES.get(name) ?? /^anthropic\/(.+)$/.exec(name)?.[1];
+  return model !== undefined && PRICES.has(model) ? model : undefined;
+}
+
 export function priceOf(model: string): Price | undefined {
   return PRICES.get(model);
 }

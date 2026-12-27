@@ -10,6 +10,7 @@ const QUESTION: Question = {
   maxTokens: 1_000,
   system: "You review code.",
   tools: [],
+  answerSchema: { type: "object" },
   messages: [{ kind: "task", text: "Review the change." }],
 };
 
