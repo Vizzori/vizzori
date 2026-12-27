@@ -1,9 +1,20 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { KINDS, LEVELS, SIDES, type Finding } from "../finding/finding.ts";
+import {
+  KINDS,
+  LEVELS,
+  SIDES,
+  VERDICTS,
+  type Finding,
+} from "../finding/finding.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
-import { happened, type Outcome } from "../record/record.ts";
-import type { ReviewerDefinition } from "../reviewer/definition.ts";
+import {
+  confirmedIn,
+  happened,
+  type Outcome,
+  type Verification,
+} from "../record/record.ts";
+import { settingsOf, type ReviewerDefinition } from "../reviewer/definition.ts";
 import {
   fits,
   listOf,
@@ -22,7 +33,10 @@ export interface PastRun {
   readonly base: string;
   readonly head: string;
   readonly happened: boolean;
+  /** Those the second agent confirmed. */
   readonly findings: readonly Finding[];
+  /** What it made of each proposed finding. */
+  readonly verdicts: readonly Verification["kind"][];
   readonly microDollars: number;
   readonly costKnown: boolean;
 }
@@ -38,9 +52,10 @@ export interface PastRuns {
  * or another limit it is another reviewer, so what two of them found is never counted together.
  */
 export function folderFor(
-  { task: _task, ...settings }: ReviewerDefinition,
+  definition: ReviewerDefinition,
   instructionsHash: string,
 ): string {
+  const settings = settingsOf(definition);
   const name = shortName([settings, instructionsHash]);
   return `${settings.id}-${settings.model}-${settings.effort}-${name}`;
 }
@@ -78,11 +93,14 @@ export async function readPastRuns(
 
 /** The fields of a record we count with. Whatever else it holds is for a person. */
 interface Counted {
-  readonly format: 1;
+  readonly format: 2;
   readonly base: string;
   readonly head: string;
   readonly outcome: { readonly kind: Outcome["kind"] };
-  readonly findings: readonly Finding[];
+  readonly findings: readonly {
+    readonly finding: Finding;
+    readonly verification: Pick<Verification, "kind">;
+  }[];
   readonly microDollars: number;
   readonly costKnown: boolean;
 }
@@ -94,7 +112,8 @@ export function runOf(record: Counted, number: number): PastRun {
     base,
     head,
     happened: happened(outcome.kind),
-    findings,
+    findings: confirmedIn(findings),
+    verdicts: findings.map(({ verification }) => verification.kind),
     microDollars,
     costKnown,
   };
@@ -102,31 +121,41 @@ export function runOf(record: Counted, number: number): PastRun {
 
 const UNTRUSTED = objectOf<UntrustedText>({ untrusted: TEXT });
 
-const KIND = oneOf(["done", "nothing to review", "stopped", "failed"]);
+const OUTCOME = oneOf(["done", "nothing to review", "stopped", "failed"]);
+const VERIFICATION = oneOf([...VERDICTS, "not verified"]);
+
+const FINDING = objectOf<Finding>({
+  place: objectOf({
+    path: TEXT,
+    side: oneOf(SIDES),
+    from: WHOLE_NUMBER,
+    to: WHOLE_NUMBER,
+  }),
+  kind: oneOf(KINDS),
+  severity: oneOf(LEVELS),
+  confidence: oneOf(LEVELS),
+  problem: UNTRUSTED,
+  failure: UNTRUSTED,
+  consequence: UNTRUSTED,
+});
 
 const COUNTED: Shape<Counted> = {
-  format: { called: "1", holds: (value): value is 1 => value === 1 },
+  format: { called: "2", holds: (value): value is 2 => value === 2 },
   base: TEXT,
   head: TEXT,
   outcome: {
     called: "an outcome",
     holds: (value): value is Counted["outcome"] =>
-      KIND.holds(fieldsOf(value).get("kind")),
+      OUTCOME.holds(fieldsOf(value).get("kind")),
   },
   findings: listOf(
-    objectOf<Finding>({
-      place: objectOf({
-        path: TEXT,
-        side: oneOf(SIDES),
-        from: WHOLE_NUMBER,
-        to: WHOLE_NUMBER,
-      }),
-      kind: oneOf(KINDS),
-      severity: oneOf(LEVELS),
-      confidence: oneOf(LEVELS),
-      problem: UNTRUSTED,
-      failure: UNTRUSTED,
-      consequence: UNTRUSTED,
+    objectOf({
+      finding: FINDING,
+      verification: {
+        called: "a verification",
+        holds: (value): value is Pick<Verification, "kind"> =>
+          VERIFICATION.holds(fieldsOf(value).get("kind")),
+      },
     }),
   ),
   microDollars: {

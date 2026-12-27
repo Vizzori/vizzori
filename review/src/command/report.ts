@@ -1,7 +1,13 @@
 import type { Dropped, Finding } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import type { Stop } from "../model/meter.ts";
-import type { Outcome, RunRecord } from "../record/record.ts";
+import {
+  confirmedIn,
+  whyNotVerified,
+  type Outcome,
+  type RunRecord,
+  type WhyNot,
+} from "../record/record.ts";
 
 /**
  * What a person reads about a run. Every number and every label comes from the record. Text of a
@@ -18,9 +24,9 @@ export function reportOf(record: RunRecord): {
         happened: true,
         text: paragraphs(
           headline(record),
-          ...record.findings.map(showFinding),
+          ...confirmedIn(record.findings).map(showFinding),
           notes(record),
-          costs(record, outcome.answeredBy),
+          costs(record, modelsIn(record, outcome.answeredBy)),
         ),
       };
     case "nothing to review":
@@ -34,6 +40,7 @@ export function reportOf(record: RunRecord): {
         happened: false,
         text: paragraphs(
           noReview(reasonOf(outcome, record)),
+          whatWasProposed(record),
           costs(record, record.settings.model),
         ),
       };
@@ -46,7 +53,7 @@ export function shortReportOf(record: RunRecord): string {
   const cost = `${priceOf(record)}, ${duration(record.tookMs)}`;
   switch (outcome.kind) {
     case "done":
-      return `${count(findings.length, "finding")}, ${cost}`;
+      return `${proposalsOf(findings)}, ${cost}`;
     case "nothing to review":
       return `${nothingToReview(record)} ${cost}`;
     case "stopped":
@@ -63,12 +70,39 @@ export function noReview(reason: string): string {
 const paragraphs = (...parts: readonly string[]): string =>
   parts.filter((part) => part !== "").join("\n\n");
 
-function headline({ findings, files }: RunRecord): string {
+function headline(record: RunRecord): string {
+  const { findings, files } = record;
+  const confirmed = confirmedIn(findings).length;
   const all = files.changed.length + files.leftOut.length;
   const read = `read ${files.read.length} of ${all} files.`;
-  if (findings.length === 0) return `No findings, ${read}`;
-  return `${count(findings.length, "finding")}, ${read}
-Nobody has verified ${findings.length === 1 ? "it" : "them"}: a model proposed ${findings.length === 1 ? "it" : "them"} and may be wrong.`;
+  return [
+    ...(confirmed === 0
+      ? [`No findings, ${read}`]
+      : [
+          `${count(confirmed, "finding")}, ${read}`,
+          `A second agent read the code and confirmed ${confirmed === 1 ? "it" : "each of them"}.`,
+        ]),
+    // Right below: a change nobody finished looking at must not pass for a clean one.
+    ...tally(
+      whyNotVerified(findings).map((why) => reasonWithoutDetail(why, record)),
+    ).map(
+      ([why, times]) =>
+        `${count(times, "finding")} ${times === 1 ? "was" : "were"} not verified: ${why}`,
+    ),
+  ].join("\n");
+}
+
+function proposalsOf(findings: RunRecord["findings"]): string {
+  const confirmed = confirmedIn(findings).length;
+  const others = findings.length - confirmed;
+  return `${count(confirmed, "finding")}${others === 0 ? "" : `, ${others} not confirmed`}`;
+}
+
+/** For a review that did not happen. What was proposed in it is only in the record. */
+function whatWasProposed({ findings }: RunRecord): string {
+  if (findings.length === 0) return "";
+  const were = findings.length === 1 ? "was" : "were";
+  return `${count(findings.length, "finding")} ${were} proposed, and ${whyNotVerified(findings).length} not verified.`;
 }
 
 function showFinding(finding: Finding, at: number): string {
@@ -92,13 +126,19 @@ function nothingToReview({ settings, files }: RunRecord): string {
 }
 
 /** What the reader has to know about the result besides the findings. */
-function notes({ settings, files, dropped }: RunRecord): string {
+function notes({ settings, files, findings, dropped }: RunRecord): string {
   const read = new Set(files.read);
   const notRead = files.changed.filter((path) => !read.has(path));
+  const others = findings
+    .map(({ verification }) => verification.kind)
+    .filter((kind) => kind === "refuted" || kind === "unsure");
   return [
+    others.length === 0
+      ? ""
+      : `Not confirmed, and only in the record: ${numbered(others)}.`,
     dropped.length === 0
       ? ""
-      : `Dropped, and only in the record: ${whyDropped(dropped)}.`,
+      : `Dropped, and only in the record: ${numbered(dropped.map(({ why }) => WHY[why]))}.`,
     named("Not read", notRead),
     named(`Left out by the settings of ${settings.id}`, files.leftOut),
   ]
@@ -112,11 +152,18 @@ const WHY: Readonly<Record<Dropped["why"], string>> = {
   "no failure named": "that did not say how the code fails",
 };
 
-function whyDropped(dropped: readonly Dropped[]): string {
+/** How often each of them is there, in the order they first appear. */
+function tally(words: readonly string[]): readonly [string, number][] {
   const times = new Map<string, number>();
-  for (const { why } of dropped)
-    times.set(WHY[why], (times.get(WHY[why]) ?? 0) + 1);
-  return [...times].map(([why, number]) => `${number} ${why}`).join(", ");
+  for (const word of words) times.set(word, (times.get(word) ?? 0) + 1);
+  return [...times];
+}
+
+/** Such as `2 refuted, 1 unsure`. */
+export function numbered(words: readonly string[]): string {
+  return tally(words)
+    .map(([word, times]) => `${times} ${word}`)
+    .join(", ");
 }
 
 const MAX_NAMES = 10;
@@ -126,6 +173,14 @@ function named(what: string, paths: readonly string[]): string {
   const more = paths.length - MAX_NAMES;
   const names = paths.slice(0, MAX_NAMES).map(oneLine).join(", ");
   return `${what}: ${names}${more > 0 ? `, and ${more} more` : ""}`;
+}
+
+/** The second agent may have a model of its own. */
+function modelsIn({ findings }: RunRecord, first: string): string {
+  const others = findings.flatMap(({ verification }) =>
+    verification.kind === "not verified" ? [] : [verification.answeredBy],
+  );
+  return [...new Set([first, ...others])].join(" and ");
 }
 
 function costs(record: RunRecord, model: string): string {
@@ -139,37 +194,42 @@ export function priceOf({
   return `${costKnown ? "" : "at least "}$${dollars(microDollars, 4)}`;
 }
 
-function reasonOf(
-  outcome: Outcome & { readonly kind: "stopped" | "failed" },
-  record: RunRecord,
-): string {
-  if (outcome.kind === "stopped") return stopped(outcome.by, record);
-  return whyFailed(outcome);
+function reasonOf(why: WhyNot, record: RunRecord): string {
+  return why.kind === "stopped"
+    ? `it ${stopped(why.by, record)}`
+    : whyFailed(why);
 }
+
+/** On one line, beside other reasons. The record has the rest. */
+function reasonWithoutDetail(why: WhyNot, record: RunRecord): string {
+  return why.kind === "stopped"
+    ? `the review ${stopped(why.by, record)}`
+    : REASONS[why.reason];
+}
+
+type Failed = Extract<Outcome, { readonly kind: "failed" }>;
 
 export function whyFailed({
   reason,
   detail,
-}: Pick<Outcome & { readonly kind: "failed" }, "reason" | "detail">): string {
+}: Pick<Failed, "reason" | "detail">): string {
   return detail === "" ? REASONS[reason] : `${REASONS[reason]}\n${detail}`;
 }
 
 function stopped(by: Stop, { settings: { limits } }: RunRecord): string {
   switch (by) {
     case "cancelled":
-      return "it was stopped.";
+      return "was stopped.";
     case "turns":
-      return `it reached its limit of ${limits.turns} answers of the model.`;
+      return `reached its limit of ${limits.turns} answers of the model.`;
     case "time":
-      return `it reached its limit of ${duration(limits.timeMs)}.`;
+      return `reached its limit of ${duration(limits.timeMs)}.`;
     case "money":
-      return `it reached its limit of $${dollars(limits.microDollars, 2)}.`;
+      return `reached its limit of $${dollars(limits.microDollars, 2)}.`;
   }
 }
 
-const REASONS: Readonly<
-  Record<(Outcome & { readonly kind: "failed" })["reason"], string>
-> = {
+const REASONS: Readonly<Record<Failed["reason"], string>> = {
   "no answer": "the model did not answer.",
   "budget spent": "the money for the model is spent.",
   "pass closed": "the other side did not accept the token.",

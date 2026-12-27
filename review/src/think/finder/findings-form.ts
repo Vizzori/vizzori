@@ -7,18 +7,16 @@ import {
   type Proposal,
 } from "../../finding/finding.ts";
 import {
-  fits,
   listOf,
   objectOf,
   oneOf,
-  problemWith,
   TEXT,
   WHOLE_NUMBER,
   type Check,
   type Shape,
 } from "../../shape/shape.ts";
 import type { AnswerSchema } from "../../model/question.ts";
-import type { AnswerForm } from "../conversation.ts";
+import { readAnswer, type AnswerForm } from "../answer-form.ts";
 
 /** A finding as the model writes it. */
 interface Written {
@@ -117,30 +115,14 @@ const ANSWER: Shape<{ readonly findings: readonly Written[] }> = {
 export const FINDINGS_FORM: AnswerForm<readonly Proposal[]> = {
   schema: object({ findings: { type: "array", items: object(PROPERTIES) } }),
   read(text) {
-    const answer = parse(text);
-    if (!fits(answer, ANSWER)) {
-      const problem = problemWith(answer, ANSWER) ?? "it cannot be read";
-      return { ok: false, problem: `no list of findings: ${problem}` };
-    }
-    return { ok: true, value: answer.findings.map(proposalOf) };
+    const read = readAnswer(text, ANSWER, WORDS);
+    return read.ok
+      ? { ok: true, value: read.value.findings.map(proposalOf) }
+      : read;
   },
 };
 
 const WORDS: readonly string[] = ["side", "kind", "severity", "confidence"];
-
-/** Models up to 5.5 may write a word of a list with a capital letter, and the provider lets it by. */
-function parse(text: string): unknown {
-  try {
-    return JSON.parse(text, (name, value: unknown) =>
-      WORDS.includes(name) && typeof value === "string"
-        ? value.toLowerCase()
-        : value,
-    );
-  } catch {
-    // Not JSON at all. No object is what the caller refuses.
-    return undefined;
-  }
-}
 
 function proposalOf(written: Written): Proposal {
   const { path, side, kind, severity, confidence, failure } = written;

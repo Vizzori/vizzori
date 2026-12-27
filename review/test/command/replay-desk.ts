@@ -19,6 +19,7 @@ import {
   DIVISION,
   emptyFolder,
   start,
+  verdict,
   type Started,
 } from "./command.ts";
 
@@ -90,11 +91,22 @@ export interface ReplayDesk {
   decide(verdict: string): void;
 }
 
+/**
+ * The second agent confirms every finding and costs nothing, unless `verdicts` says something else.
+ * Its requests are not among the steps, so a test about the replay need not speak of them.
+ */
 export async function replayDesk(
   steps: readonly StubStep[],
   entries: readonly unknown[],
+  verdicts: readonly StubStep[] = [],
 ): Promise<ReplayDesk> {
-  const run = await startStub(steps);
+  const left = [...verdicts];
+  const run = await startStub(steps, (body) =>
+    body.includes('"verdict"')
+      ? (left.shift() ??
+        verdict("confirmed", { tokens: { input: 0, output: 0 } }))
+      : undefined,
+  );
   const folder = join(emptyFolder(), "set");
   mkdirSync(folder);
   const marks = join(folder, "marks.yaml");

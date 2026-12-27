@@ -5,7 +5,7 @@ import { runReplay } from "../../replay/replay.ts";
 import { folderFor } from "../../replay/results.ts";
 import { readSet } from "../../replay/set.ts";
 import { readDefinition } from "../../reviewer/definition.ts";
-import { instructionsHash } from "../../think/finder/finder.ts";
+import { instructionsHash } from "../../think/runner.ts";
 import {
   connectionOf,
   gitOf,

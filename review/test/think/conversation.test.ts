@@ -1,10 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { openSnapshot } from "../../src/git/snapshot.ts";
-import {
-  converse,
-  type AnswerForm,
-  type Task,
-} from "../../src/think/conversation.ts";
+import type { AnswerForm } from "../../src/think/answer-form.ts";
+import { converse, type Task } from "../../src/think/conversation.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
 import { defineTool, type Tool } from "../../src/think/tools/tool.ts";
 import {
@@ -43,7 +40,7 @@ function taskWith(
     effort: "medium",
     maxTokens: 1_000,
     system: "You review code.",
-    text,
+    texts: [text],
     tools,
     form: ANY_TEXT,
   };

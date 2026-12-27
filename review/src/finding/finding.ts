@@ -45,6 +45,10 @@ export interface Finding extends Claim {
   readonly failure: UntrustedText;
 }
 
+/** What the second agent can say about a finding. */
+export const VERDICTS = ["confirmed", "refuted", "unsure"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
 /** A proposal that plain code dropped. */
 export interface Dropped {
   readonly proposal: Proposal;

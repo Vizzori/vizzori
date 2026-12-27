@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { folderFor } from "../../src/replay/results.ts";
 import { readDefinition } from "../../src/reviewer/definition.ts";
-import { instructionsHash } from "../../src/think/finder/finder.ts";
+import { instructionsHash } from "../../src/think/runner.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import { GIT, makeRepository } from "../think/repository.ts";
 
@@ -9,6 +9,7 @@ test("REVIEW-REPLAY: what one reviewer found is never counted for another review
   const read = await readDefinition("bugs");
   if (!read.ok) throw new Error(read.problem);
   const { definition } = read;
+  const { verifier } = definition;
   const repository = makeRepository();
   const opened = await openSnapshot(
     { folder: repository.folder, program: GIT },
@@ -24,6 +25,8 @@ test("REVIEW-REPLAY: what one reviewer found is never counted for another review
     { ...definition, model: "claude-opus-5-6" },
     { ...definition, effort: "high" as const },
     { ...definition, limits: { ...definition.limits, turns: 41 } },
+    { ...definition, verifier: { ...verifier, task: "Verify." } },
+    { ...definition, verifier: { ...verifier, effort: "high" as const } },
   ];
 
   const names = [definition, ...others].map(nameOf);

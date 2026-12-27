@@ -4,13 +4,14 @@ import type { RunMeter, Stop } from "../model/meter.ts";
 import {
   failed,
   type Answer,
-  type AnswerSchema,
   type Message,
   type ModelFailure,
   type Question,
   type ToolCall,
   type ToolResult,
 } from "../model/question.ts";
+import type { WhyNot } from "../record/record.ts";
+import type { AnswerForm } from "./answer-form.ts";
 import type { Tool } from "./tools/tool.ts";
 
 /** What an agent is asked to do, with what, and in what form it answers. */
@@ -18,20 +19,11 @@ export interface Task<T> extends Omit<
   Question,
   "messages" | "tools" | "answerSchema"
 > {
-  readonly text: string;
+  /** All but the last may begin other conversations as well. The provider then reads them once. */
+  readonly texts: readonly string[];
   readonly tools: readonly Tool[];
   readonly form: AnswerForm<T>;
 }
-
-/** The model is told the schema. What it answers is checked all the same. */
-export interface AnswerForm<T> {
-  readonly schema: AnswerSchema;
-  read(text: string): FormRead<T>;
-}
-
-export type FormRead<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly problem: string };
 
 export type ConversationEnd<T> =
   | { readonly kind: "answered"; readonly model: string; readonly value: T }
@@ -48,10 +40,12 @@ export type ConversationEnd<T> =
  */
 export async function converse<T>(
   connection: ModelConnection,
-  { text, form, ...task }: Task<T>,
+  { texts, form, ...task }: Task<T>,
   meter: RunMeter,
 ): Promise<ConversationEnd<T>> {
-  const messages: Message[] = [{ kind: "task", text: showInvisible(text) }];
+  const messages: Message[] = [
+    { kind: "task", texts: texts.map(showInvisible) },
+  ];
   let unreadable = 0;
   for (;;) {
     const question = { ...task, answerSchema: form.schema, messages };
@@ -131,4 +125,14 @@ async function runTool(
   }
   const { ok, text } = await tool.run(input, signal);
   return { callId: id, ok, text: showInvisible(text) };
+}
+
+/** What an exception in the middle of a run means for its record. */
+export function whatBroke(error: unknown, meter: RunMeter): WhyNot {
+  // The end of the run stops git in the middle, too. That is no failure of git.
+  if (meter.signal.aborted)
+    return { kind: "stopped", by: meter.stop() ?? "cancelled" };
+  // Whatever broke, the money is spent and the record has to say so.
+  const detail = error instanceof Error ? error.message : String(error);
+  return { kind: "failed", reason: "something broke", detail };
 }

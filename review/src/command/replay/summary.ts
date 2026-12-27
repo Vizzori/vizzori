@@ -5,7 +5,7 @@ import type {
 } from "../../replay/replay.ts";
 import type { PastRun } from "../../replay/results.ts";
 import type { Compared } from "../../replay/compare/compare.ts";
-import { count, dollars, indent, priceOf } from "../report.ts";
+import { count, dollars, indent, numbered, priceOf } from "../report.ts";
 import { bugLinesOf, resultOf, waitingIn, whyNotCompared } from "./compared.ts";
 
 /** What a replay found out so far. All of it is counted from the records. */
@@ -24,11 +24,22 @@ export function summaryOf(
       ...bugLinesOf(compared.pullRequests[at], runs),
     ]),
     "",
+    ...verdictsIn(all),
     ...resultOf(compared.pullRequests, runs),
     ...waitingIn(compared.pullRequests, marksFile),
     ...(all.length === 0 ? [] : [priceOfRun(all)]),
     priceOfCall(added, compared),
   ].join("\n");
+}
+
+/** Whether the second agent lets most of them through or hardly any, a tuning has to know. */
+function verdictsIn(runs: readonly PastRun[]): readonly string[] {
+  const all = runs.flatMap(({ verdicts }) => verdicts);
+  return all.length === 0
+    ? []
+    : [
+        `The second agent looked at ${count(all.length, "proposed finding")}: ${numbered(all.toSorted())}.`,
+      ];
 }
 
 function lineOf(

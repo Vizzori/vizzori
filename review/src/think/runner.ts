@@ -1,18 +1,28 @@
+import { createHash } from "node:crypto";
 import type { CommitSha } from "../git/commit.ts";
 import { readChange, type Change } from "../git/change/change.ts";
 import type { Snapshot } from "../git/snapshot.ts";
 import type { ModelConnection } from "../model/ask.ts";
 import { startMeter, type RunMeter } from "../model/meter.ts";
 import { sumOf } from "../model/prices.ts";
-import type { Outcome, RunRecord } from "../record/record.ts";
+import {
+  whyNotVerified,
+  type Outcome,
+  type RunRecord,
+  type VerifiedFinding,
+} from "../record/record.ts";
 import {
   storeRecord,
   type RecordPlace,
   type StoreProblem,
 } from "../record/store.ts";
-import type { ReviewerDefinition } from "../reviewer/definition.ts";
+import { settingsOf, type ReviewerDefinition } from "../reviewer/definition.ts";
 import { checkProposals } from "./check.ts";
-import { instructionsHash, proposeFindings } from "./finder/finder.ts";
+import { whatBroke } from "./conversation.ts";
+import { proposeFindings, toldToFinder } from "./finder/finder.ts";
+import { readOnlyTools } from "./read-only-tools.ts";
+import { toldToVerifier } from "./verifier/verifier.ts";
+import { verifyFindings } from "./verifier/verify-findings.ts";
 
 /** What to review, and by which reviewer. */
 export interface ReviewOrder {
@@ -39,7 +49,7 @@ export async function runReview(
   const startedAt = new Date().toISOString();
   const started = performance.now();
   const { head, base, timeLimitMs } = order;
-  const { task: _task, ...settings } = order.definition;
+  const settings = settingsOf(order.definition);
   const limits = {
     ...settings.limits,
     timeMs: timeLimitMs ?? settings.limits.timeMs,
@@ -49,7 +59,7 @@ export async function runReview(
   const attempts = meter.attempts();
   const { microDollars, costKnown } = meter.spent();
   const record: RunRecord = {
-    format: 1,
+    format: 2,
     startedAt,
     tookMs: Math.round(performance.now() - started),
     repository: head.gitFolder,
@@ -71,6 +81,25 @@ export async function runReview(
   return stored.ok ? { ok: true, record } : stored;
 }
 
+/**
+ * Names everything the agents are told before they see a change: their tasks, the forms of their
+ * answers, and their tools. Another word in any of them gives another hash.
+ */
+export function instructionsHash(
+  definition: ReviewerDefinition,
+  head: Snapshot,
+): string {
+  const tools = readOnlyTools(head, () => {}).map(
+    ({ name, description, inputSchema }) => [name, description, inputSchema],
+  );
+  const told = JSON.stringify([
+    toldToFinder(definition),
+    toldToVerifier(definition.verifier),
+    tools,
+  ]);
+  return createHash("sha256").update(told).digest("hex");
+}
+
 type Result = Pick<
   RunRecord,
   "comparedWith" | "outcome" | "files" | "findings" | "dropped"
@@ -83,7 +112,7 @@ async function review(
 ): Promise<Result> {
   let change: Change | undefined;
   try {
-    const { paths, kinds } = definition;
+    const { paths, kinds, verifier } = definition;
     const got = await readChange(head, { base, paths }, meter.signal);
     if (!got.ok)
       return without({ kind: "failed", reason: got.reason, detail: "" });
@@ -95,25 +124,38 @@ async function review(
     const { end, read } = await proposeFindings(connection, input, meter);
     if (end.kind !== "answered") return without(end, change, read);
     const { kept, dropped } = checkProposals(end.value, { kinds, change });
+    const findings = await verifyFindings(
+      connection,
+      { verifier, change, head },
+      kept,
+      meter,
+    );
     return {
-      ...without({ kind: "done", answeredBy: end.model }, change, read),
-      findings: kept,
+      ...without(outcomeOf(end.model, findings), change, read),
+      findings,
       dropped,
     };
   } catch (error) {
-    // The end of the run stops git in the middle, too. That is no failure of git.
-    if (meter.signal.aborted)
-      return without(
-        { kind: "stopped", by: meter.stop() ?? "cancelled" },
-        change,
-      );
-    // Whatever broke, the money is spent and the record has to say so.
-    const detail = error instanceof Error ? error.message : String(error);
-    return without(
-      { kind: "failed", reason: "something broke", detail },
-      change,
-    );
+    return without(whatBroke(error, meter), change);
   }
+}
+
+/**
+ * A review with verdicts happened, even if some are missing. One in which not a single finding got a
+ * verdict did not, and neither did one a person stopped.
+ */
+function outcomeOf(
+  answeredBy: string,
+  findings: readonly VerifiedFinding[],
+): Outcome {
+  const missing = whyNotVerified(findings);
+  // What ended the run is the reason of the last one.
+  const last = missing.at(-1);
+  if (last === undefined) return { kind: "done", answeredBy };
+  const stopped = last.kind === "stopped" && last.by === "cancelled";
+  return stopped || missing.length === findings.length
+    ? last
+    : { kind: "done", answeredBy };
 }
 
 /** A result with no findings in it. */

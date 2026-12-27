@@ -2,11 +2,11 @@
 
 Reviews pull requests with a model, and says only what it could verify.
 
-> **It reviews a branch on your computer, and nobody verifies yet what it says.** The review is being
-> written from scratch, in small steps. Today `vizzori review` lets one reviewer, `bugs`, read a change
-> and prints every finding it proposes, and `vizzori review replay` does the same with a set of old
-> pull requests. The second agent that checks them, the message in a pull request and the review that
-> starts by itself are still to come. How good the findings are has not been measured.
+> **It reviews a branch on your computer, and has never been tried on a real model.** The review is being
+> written from scratch, in small steps. Today `vizzori review` lets one reviewer, `bugs`, read a change,
+> takes each finding to a second agent and prints those it confirms. `vizzori review replay` does the same
+> with a set of old pull requests. The limit of three findings, the message in a pull request and the
+> review that starts by itself are still to come. How good the findings are has not been measured.
 
 What it will do, and what it will not:
 
@@ -26,7 +26,7 @@ say exactly what is promised.
 | Path | What it holds |
 |---|---|
 | `review/` | The review program, in TypeScript |
-| `review/reviewers/` | What each reviewer is told, what it may report, and its limits |
+| `review/reviewers/` | What each reviewer is told, what it may report, and its limits. `verify.md` is for the second agent |
 | [`docs/CODE-STYLE.md`](docs/CODE-STYLE.md) | The rules for code here |
 | [`AGENTS.md`](AGENTS.md) | How to work here, for people and for agents |
 | [`research/`](research/) | What we learned about AI code review in November 2026. The report is in Russian |
@@ -56,8 +56,8 @@ export VIZZORI_MODEL_TOKEN=...   # your key
 node <this repository>/review/src/cli.ts review --base main --head my-branch
 ```
 
-Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, and what
-it cost. A record quotes the code under review, and nothing deletes it by itself.
+Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
+second agent said about each finding and why, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
 
 ## Measure it
 

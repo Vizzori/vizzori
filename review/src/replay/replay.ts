@@ -1,6 +1,10 @@
 import { join } from "node:path";
 import type { ModelConnection } from "../model/ask.ts";
-import type { Outcome, RunRecord } from "../record/record.ts";
+import {
+  whyNotVerified,
+  type Outcome,
+  type RunRecord,
+} from "../record/record.ts";
 import { takePlace } from "../record/store.ts";
 import type { ReviewerDefinition } from "../reviewer/definition.ts";
 import { runReview } from "../think/runner.ts";
@@ -99,7 +103,10 @@ export async function runReplay(
         if (run.happened) tally.runs.push(run);
         left -= countedCost(run, most);
         onRun(id, round, end.record);
-        const stop = stopAfter(end.record.outcome);
+        const { outcome, findings } = end.record;
+        const stop = [outcome, ...whyNotVerified(findings)]
+          .map(stopAfter)
+          .find((one) => one !== undefined);
         if (stop !== undefined) return stop;
       }
     }

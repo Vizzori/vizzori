@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   parseDefinition,
+  parseVerifier,
   readDefinition,
 } from "../../src/reviewer/definition.ts";
 
@@ -25,6 +26,12 @@ test("RULES-REVIEWERS: bugs ships with its task, its kinds, its model and its li
       limits: { turns: 40, timeMs: 900_000, microDollars: 3_000_000 },
       mode: "on",
       task: expect.stringMatching(/^Find defects this change introduces/),
+      verifier: {
+        id: "verify",
+        model: "claude-opus-5-5",
+        effort: "medium",
+        task: expect.stringMatching(/confirmed[^]*refuted[^]*unsure/),
+      },
     },
   });
 });
@@ -91,4 +98,21 @@ test.each(wrong)("RULES-REVIEWERS: %s is refused", (_name, text, named) => {
 
   expect(read.ok).toBe(false);
   expect(!read.ok && read.problem).toContain(named);
+});
+
+test("RULES-REVIEWERS: what the second agent cannot use is refused as well", () => {
+  const verifier = (fields: string): string =>
+    `---\nid: verify\n${fields}\n---\nVerify.`;
+
+  expect(parseVerifier(verifier("model: verifier\neffort: low"))).toMatchObject(
+    { ok: true, definition: { model: "claude-opus-5-5", effort: "low" } },
+  );
+  for (const [fields, named] of [
+    ["model: best\neffort: low", "model"],
+    ["model: verifier\neffort: some", "effort"],
+    ["model: verifier\neffort: low\nkinds: [security]", "kinds"],
+  ] as const) {
+    const read = parseVerifier(verifier(fields));
+    expect(!read.ok && read.problem).toContain(named);
+  }
 });

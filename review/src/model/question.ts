@@ -34,7 +34,8 @@ export interface OfferedTool {
 }
 
 export type Message =
-  | { readonly kind: "task"; readonly text: string }
+  /** All texts but the last begin other conversations as well, word for word. */
+  | { readonly kind: "task"; readonly texts: readonly string[] }
   | { readonly kind: "answer"; readonly answer: Answer }
   | { readonly kind: "tool results"; readonly results: readonly ToolResult[] };
 

@@ -11,6 +11,7 @@ import {
   findings,
   recordNamedIn,
   start,
+  verdict,
   type Ended,
 } from "./command.ts";
 
@@ -216,7 +217,7 @@ describe("REVIEW-FAIL-LOUD: a review without a record does not count", () => {
       parts: [{ text: JSON.stringify({ findings: [DIVISION] }) }],
       delayMs: 1_000,
     };
-    const desk = await deskWith([slow]);
+    const desk = await deskWith([slow, verdict("confirmed")]);
     const { ended } = desk.start();
     await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
 

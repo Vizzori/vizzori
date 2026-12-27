@@ -45,9 +45,11 @@ const PRICES: ReadonlyMap<string, Price> = new Map([
   ["claude-opus-5-6", OPUS],
 ]);
 
-/** What a reviewer may call a model, so that a release can move it to a newer one. */
+/** What a definition may call a model, so that a release can move it to a newer one. */
 const ALIASES: ReadonlyMap<string, string> = new Map([
   ["strong", "claude-opus-5-5"],
+  // Of its own, so that the second agent need not be the same model as the first.
+  ["verifier", "claude-opus-5-5"],
 ]);
 
 /** The model behind an alias or behind `anthropic/<model>`, if this release knows its price. */

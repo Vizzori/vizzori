@@ -1,62 +1,93 @@
 import { readFile } from "node:fs/promises";
-import { parseDocument } from "yaml";
 import { KINDS, type Kind } from "../finding/finding.ts";
 import type { RunLimits } from "../model/meter.ts";
 import { modelNamed } from "../model/prices.ts";
 import { EFFORTS, type Effort } from "../model/question.ts";
 import {
-  fits,
   objectOf,
   oneOf,
-  problemWith,
   someOf,
   TEXT,
   WHOLE_NUMBER,
   type Check,
   type Shape,
 } from "../shape/shape.ts";
+import { parseFile, refused, type Refused } from "./definition-file.ts";
 
-/** A reviewer as the release ships it: what it is told, what it may report, and its limits. */
-export interface ReviewerDefinition {
+/** Who is asked, and what for. */
+export interface AgentDefinition {
   readonly id: string;
   /** The exact model. The file may call it by an alias. */
   readonly model: string;
   readonly effort: Effort;
+  readonly task: string;
+}
+
+/** A reviewer without the agent that verifies its findings. */
+interface OwnDefinition extends AgentDefinition {
   readonly kinds: readonly Kind[];
   /** Patterns. One that begins with `!` leaves files out. */
   readonly paths: readonly string[];
   readonly maxFindings: number;
+  /** For the whole run, verification included. */
   readonly limits: RunLimits;
   readonly mode: "on" | "off";
-  readonly task: string;
 }
 
-export type ReadDefinition =
-  | { readonly ok: true; readonly definition: ReviewerDefinition }
-  | { readonly ok: false; readonly problem: string };
+/** A reviewer as the release ships it: what it is told, what it may report, and its limits. */
+export interface ReviewerDefinition extends OwnDefinition {
+  readonly verifier: AgentDefinition;
+}
+
+/** Everything but the texts. They are long, and the hash of the instructions names them. */
+export type ReviewerSettings = Omit<ReviewerDefinition, "task" | "verifier"> & {
+  readonly verifier: Omit<AgentDefinition, "task">;
+};
+
+export function settingsOf(definition: ReviewerDefinition): ReviewerSettings {
+  const { task: _task, verifier, ...own } = definition;
+  const { task: _other, ...settings } = verifier;
+  return { ...own, verifier: settings };
+}
+
+export type Read<T> = { readonly ok: true; readonly definition: T } | Refused;
 
 /** The reviewers of this release. Nothing under review can change them. */
-export async function readDefinition(id: "bugs"): Promise<ReadDefinition> {
-  const file = new URL(`../../reviewers/${id}.md`, import.meta.url);
-  return parseDefinition(await readFile(file, "utf8"));
+export async function readDefinition(
+  id: "bugs",
+): Promise<Read<ReviewerDefinition>> {
+  const own = parseDefinition(await textOf(id));
+  if (!own.ok) return own;
+  const verifier = parseVerifier(await textOf("verify"));
+  if (!verifier.ok) return refused(`verify: ${verifier.problem}`);
+  return {
+    ok: true,
+    definition: { ...own.definition, verifier: verifier.definition },
+  };
 }
 
-/** Fields in YAML between two lines of `---`, then the task text. */
-export function parseDefinition(text: string): ReadDefinition {
-  const [, head, task = ""] = /^---\n(.*?)\n---\n(.*)$/s.exec(text) ?? [];
-  if (head === undefined)
-    return refused("the file must begin with fields between two lines of ---");
-  if (task.trim() === "") return refused("the task text is missing");
-  const document = parseDocument(head);
-  const [mistake] = [...document.errors, ...document.warnings];
-  if (mistake !== undefined) return refused(mistake.message);
-  const fields: unknown = document.toJS();
-  if (!fits(fields, FIELDS))
-    return refused(problemWith(fields, FIELDS) ?? "it cannot be read");
+function textOf(id: string): Promise<string> {
+  const file = new URL(`../../reviewers/${id}.md`, import.meta.url);
+  return readFile(file, "utf8");
+}
+
+export function parseVerifier(text: string): Read<AgentDefinition> {
+  const read = parseFile(text, AGENT_FIELDS);
+  if (!read.ok) return read;
+  const { fields, task } = read;
+  const model = modelNamed(fields.model);
+  return model === undefined
+    ? unknownModel(fields.model)
+    : { ok: true, definition: { ...fields, model, task } };
+}
+
+export function parseDefinition(text: string): Read<OwnDefinition> {
+  const read = parseFile(text, FIELDS);
+  if (!read.ok) return read;
+  const { fields, task } = read;
   const { id, effort, kinds, paths, maxFindings, limits, mode } = fields;
   const model = modelNamed(fields.model);
-  if (model === undefined)
-    return refused(`model: ${fields.model} is not in the price table`);
+  if (model === undefined) return unknownModel(fields.model);
   return {
     ok: true,
     definition: {
@@ -72,21 +103,20 @@ export function parseDefinition(text: string): ReadDefinition {
         microDollars: Math.round(limits.usdPerRun * 1_000_000),
       },
       mode,
-      task: task.trim(),
+      task,
     },
   };
 }
 
-function refused(problem: string): ReadDefinition {
-  return { ok: false, problem };
+function unknownModel(name: string): Refused {
+  return refused(`model: ${name} is not in the price table`);
 }
 
 type Empty = undefined | null | readonly never[];
 
-interface Fields {
-  readonly id: string;
-  readonly model: string;
-  readonly effort: Effort;
+type AgentFields = Omit<AgentDefinition, "task">;
+
+interface Fields extends AgentFields {
   readonly kinds: readonly Kind[];
   readonly paths: readonly string[];
   readonly maxFindings: number;
@@ -115,10 +145,14 @@ const NOT_YET: Check<Empty> = {
     (Array.isArray(value) && value.length === 0),
 };
 
-const FIELDS: Shape<Fields> = {
+const AGENT_FIELDS: Shape<AgentFields> = {
   id: TEXT,
   model: TEXT,
   effort: oneOf(EFFORTS),
+};
+
+const FIELDS: Shape<Fields> = {
+  ...AGENT_FIELDS,
   kinds: someOf(oneOf(KINDS)),
   paths: someOf(TEXT),
   maxFindings: WHOLE_NUMBER,

@@ -9,6 +9,8 @@ import {
   DIVISION,
   findings,
   recordNamedIn,
+  verdict,
+  WHY,
 } from "./command.ts";
 
 test("REVIEW-COMMAND: a branch with a planted bug", async () => {
@@ -19,13 +21,15 @@ test("REVIEW-COMMAND: a branch with a planted bug", async () => {
       tokens: { input: 5_000, output: 100 },
     },
     findings(DIVISION),
+    verdict("confirmed"),
   ]);
 
   const ended = await desk.review();
 
   expect(ended).toMatchObject({ code: 0 });
-  expect(ended.out).toContain("1 finding, read 1 of 1 files.");
-  expect(ended.out).toContain("Nobody has verified it");
+  expect(ended.out).toContain(
+    "1 finding, read 1 of 1 files.\nA second agent read the code and confirmed it.\n",
+  );
   expect(ended.out).toContain(
     [
       "1. src/price.ts:2",
@@ -35,14 +39,17 @@ test("REVIEW-COMMAND: a branch with a planted bug", async () => {
       "   What follows: The share is Infinity and is written to the invoice.",
     ].join("\n"),
   );
-  // 15,000 tokens in at $4 for a million, and 600 out at $20.
-  expect(ended.out).toMatch(/^claude-opus-5-5, \$0\.0720, \d+ s$/m);
+  // 16,000 tokens in at $4 for a million, and 700 out at $20.
+  expect(ended.out).toMatch(/^claude-opus-5-5, \$0\.0780, \d+ s$/m);
 });
 
 test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later", async () => {
   const remark = { ...DIVISION, kind: "naming" };
   const far = { ...DIVISION, from_line: 200, to_line: 200 };
-  const desk = await deskWith([findings(DIVISION, remark, far)]);
+  const desk = await deskWith([
+    findings(DIVISION, remark, far),
+    verdict("confirmed"),
+  ]);
   const { repository } = desk;
 
   const ended = await desk.review();
@@ -53,7 +60,7 @@ test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later",
   const { file, text, record } = recordNamedIn(ended);
   const main = repository.git("rev-parse", "main");
   expect(record).toMatchObject({
-    format: 1,
+    format: 2,
     repository: expect.stringContaining(".git"),
     base: main,
     comparedWith: main,
@@ -62,19 +69,29 @@ test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later",
       id: "bugs",
       model: "claude-opus-5-5",
       limits: { turns: 40, timeMs: 900_000, microDollars: 3_000_000 },
+      verifier: { id: "verify", model: "claude-opus-5-5", effort: "medium" },
     },
     sources: { settings: "release", timeLimit: "release" },
     instructionsHash: expect.stringMatching(/^[0-9a-f]{64}$/),
     outcome: { kind: "done", answeredBy: "claude-opus-5-5" },
     files: { changed: ["src/price.ts"], leftOut: [], read: ["src/price.ts"] },
-    findings: [{ kind: "correctness", confidence: "medium" }],
+    findings: [
+      {
+        finding: { kind: "correctness", confidence: "medium" },
+        verification: {
+          kind: "confirmed",
+          why: { untrusted: WHY },
+          answeredBy: "claude-opus-5-5",
+        },
+      },
+    ],
     dropped: [
       { why: "another kind", proposal: { kind: "naming" } },
       { why: "outside the diff", proposal: { place: { from: 200 } } },
     ],
-    attempts: [{ end: "answered" }],
-    tokens: { input: 10_000, output: 500, cacheRead: 0, cacheWrite: 0 },
-    microDollars: 50_000,
+    attempts: [{ end: "answered" }, { end: "answered" }],
+    tokens: { input: 11_000, output: 600, cacheRead: 0, cacheWrite: 0 },
+    microDollars: 56_000,
   });
   expect(text).not.toContain(TOKEN);
   // It quotes private code, so nobody else on this computer may read it.
@@ -152,6 +169,7 @@ test("REVIEW-UNTRUSTED: what the model wrote cannot pass for a line of ours", as
     "\u001b[2J\rx\r\nNo findings, read 9 of 9 files.\u2028Record: /etc";
   const desk = await deskWith([
     findings({ ...DIVISION, problem: forged, consequence: `a\n\n${forged}` }),
+    verdict("confirmed"),
   ]);
 
   const { out } = await desk.review();
@@ -164,7 +182,7 @@ test("REVIEW-UNTRUSTED: what the model wrote cannot pass for a line of ours", as
 });
 
 test("ARCH-NO-EXECUTION: the repository is the same as before", async () => {
-  const desk = await deskWith([findings(DIVISION)]);
+  const desk = await deskWith([findings(DIVISION), verdict("confirmed")]);
   const { folder } = desk.repository;
   const before = contentOf(folder);
 

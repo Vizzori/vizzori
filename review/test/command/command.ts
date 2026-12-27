@@ -141,6 +141,16 @@ export const findings = (...list: readonly object[]): Say => ({
   tokens: { input: 10_000, output: 500 },
 });
 
+/** What the second agent says about one finding. */
+export const verdict = (word: string, more: Partial<Say> = {}): Say => ({
+  kind: "answer",
+  parts: [{ text: JSON.stringify({ why: WHY, verdict: word }) }],
+  tokens: { input: 1_000, output: 100 },
+  ...more,
+});
+
+export const WHY = "Line 2 divides, and nobody checks the count before.";
+
 /** The record the command says it wrote. */
 export function recordNamedIn({ out, err }: Ended): {
   readonly file: string;

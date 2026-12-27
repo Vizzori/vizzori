@@ -2,20 +2,15 @@ import { createHash } from "node:crypto";
 import type { ModelConnection } from "../../model/ask.ts";
 import type { RunMeter } from "../../model/meter.ts";
 import {
-  fits,
   listOf,
   objectOf,
   oneOf,
-  problemWith,
   TEXT,
   WHOLE_NUMBER,
   type Shape,
 } from "../../shape/shape.ts";
-import {
-  converse,
-  type AnswerForm,
-  type ConversationEnd,
-} from "../../think/conversation.ts";
+import { readAnswer, type AnswerForm } from "../../think/answer-form.ts";
+import { converse, type ConversationEnd } from "../../think/conversation.ts";
 
 /** Whether a note of the list tells of the same defect as the finding. */
 export const SAMENESS = ["yes", "no", "unsure"] as const;
@@ -96,11 +91,13 @@ export function askWhetherSame(
       maxTokens: MAX_ANSWER_TOKENS,
       system: SYSTEM,
       // As JSON, so that no note can pass for the end of itself and the beginning of another.
-      text: JSON.stringify(
-        { reviewer: note, list: list.map((text, at) => [at + 1, text]) },
-        null,
-        2,
-      ),
+      texts: [
+        JSON.stringify(
+          { reviewer: note, list: list.map((text, at) => [at + 1, text]) },
+          null,
+          2,
+        ),
+      ],
       tools: [],
       form: formFor(list.length),
     },
@@ -118,31 +115,13 @@ function formFor(notes: number): AnswerForm<readonly Said[]> {
   return {
     schema: SCHEMA,
     read(text) {
-      const answer = parse(text);
-      if (!fits(answer, ANSWER))
-        return {
-          ok: false,
-          problem: problemWith(answer, ANSWER) ?? "it cannot be read",
-        };
-      const { answers } = answer;
+      const read = readAnswer(text, ANSWER, ["same"]);
+      if (!read.ok) return read;
+      const { answers } = read.value;
       return answers.length === notes &&
         answers.every(({ number }, at) => number === at + 1)
         ? { ok: true, value: answers }
         : { ok: false, problem: `not one answer for each of ${notes} notes` };
     },
   };
-}
-
-/** Models up to 5.5 may write a word of a list with a capital letter, and the provider lets it by. */
-function parse(text: string): unknown {
-  try {
-    return JSON.parse(text, (name, value: unknown) =>
-      name === "same" && typeof value === "string"
-        ? value.toLowerCase()
-        : value,
-    );
-  } catch {
-    // Not JSON at all. No object is what the caller refuses.
-    return undefined;
-  }
 }

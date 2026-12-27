@@ -1,7 +1,11 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Message, Question } from "../question.ts";
 
-/** Up to here the provider keeps what it has read, and the next request pays a twentieth for it. */
+/**
+ * Up to here the provider keeps what it has read, and the next request pays a twentieth for it. It
+ * takes four marks at most: we use one on the system text and one on the newest message, so a task
+ * may have three texts.
+ */
 const CACHE_MARK = { type: "ephemeral" } as const;
 
 /**
@@ -46,7 +50,16 @@ function messageOf(message: Message, last: boolean): Anthropic.MessageParam {
     case "task":
       return {
         role: "user",
-        content: marked([{ type: "text", text: whole(message.text) }], last),
+        content: marked(
+          message.texts.map((text, at) => ({
+            type: "text",
+            text: whole(text),
+            ...(at < message.texts.length - 1
+              ? { cache_control: CACHE_MARK }
+              : {}),
+          })),
+          last,
+        ),
       };
     case "tool results":
       return {

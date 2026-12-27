@@ -13,7 +13,7 @@ const QUESTION: Question = {
   system: "You review code.",
   tools: [],
   answerSchema: { type: "object" },
-  messages: [{ kind: "task", text: "Review the change." }],
+  messages: [{ kind: "task", texts: ["Review the change."] }],
 };
 
 const ask = (connection: ModelConnection, meter: RunMeter = meterOf()) =>
