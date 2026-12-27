@@ -4,7 +4,8 @@ Reviews pull requests with a model, and says only what it could verify.
 
 > **Nothing here reviews anything yet.** The review is being written from scratch, in small steps.
 > The command exists and answers that the review did not happen. The tools a reviewer will use to read
-> code are ready: read a file, search, and list files, all from one exact commit.
+> code are ready: read a file, search, and list files, all from one exact commit. So is its
+> conversation with the model, with limits on turns, time and money.
 
 What it will do, and what it will not:
 
