@@ -1,4 +1,4 @@
-import type { CommitSha } from "./commit.ts";
+import { isCommitSha, type CommitSha } from "./commit.ts";
 import type { RepoPath } from "./path.ts";
 import {
   GitFailure,
@@ -9,10 +9,13 @@ import {
 
 const MAX_LIST_BYTES = 4_000_000;
 
-/** One commit of one repository. Whoever holds it can read that commit and nothing else. */
-export interface Snapshot {
+export interface Repository {
   readonly program: GitProgram;
   readonly gitFolder: string;
+}
+
+/** One commit of one repository. Whoever holds it can read that commit and nothing else. */
+export interface Snapshot extends Repository {
   readonly commit: CommitSha;
 }
 
@@ -45,20 +48,57 @@ export async function openSnapshot(
   commit: CommitSha,
   signal: AbortSignal,
 ): Promise<Opened> {
-  const args = ["rev-parse", "--absolute-git-dir"];
-  const found = endedOf(
-    await runGit({ ...where, args, maxBytes: 10_000 }, signal),
-  );
-  if (found.exit !== 0)
-    return { ok: false, reason: "no repository", detail: found.err };
-  const gitFolder = found.out.toString("utf8").replace(/\n$/, "");
-  const snapshot = { program: where.program, gitFolder, commit };
+  const repository = await findRepository(where, signal);
+  if (repository === undefined)
+    return { ok: false, reason: "no repository", detail: where.folder };
+  const snapshot = { ...repository, commit };
   const there = endedOf(
     await askGit(snapshot, ["cat-file", "-e", `${commit}^{commit}`], signal),
   );
   if (there.exit !== 0)
     return { ok: false, reason: "no such commit", detail: there.err };
   return { ok: true, snapshot };
+}
+
+/** The repository a folder belongs to, if there is one. */
+export async function findRepository(
+  where: { readonly folder: string; readonly program: GitProgram },
+  signal: AbortSignal,
+): Promise<Repository | undefined> {
+  const args = ["rev-parse", "--absolute-git-dir"];
+  const { exit, out } = endedOf(
+    await runGit({ ...where, args, maxBytes: 10_000 }, signal),
+  );
+  if (exit !== 0) return undefined;
+  const gitFolder = out.toString("utf8").replace(/\n$/, "");
+  return { program: where.program, gitFolder };
+}
+
+/** What a branch, a tag or a short name means right now. */
+export async function findCommit(
+  repository: Repository,
+  name: string,
+  signal: AbortSignal,
+): Promise<CommitSha | undefined> {
+  // Whatever comes after --end-of-options is a name, also when it begins with a dash.
+  const args = ["rev-parse", "--verify", "--end-of-options"];
+  const { exit, out } = endedOf(
+    await runGit(
+      {
+        program: repository.program,
+        folder: repository.gitFolder,
+        args: [
+          `--git-dir=${repository.gitFolder}`,
+          ...args,
+          `${name}^{commit}`,
+        ],
+        maxBytes: 10_000,
+      },
+      signal,
+    ),
+  );
+  const commit = out.toString("utf8").trim();
+  return exit === 0 && isCommitSha(commit) ? commit : undefined;
 }
 
 export async function findEntry(

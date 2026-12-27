@@ -89,7 +89,7 @@ export async function toolsAt(
   const { signal } = new AbortController();
   const opened = await openSnapshot({ folder, program: GIT }, commit, signal);
   if (!opened.ok) throw new Error(opened.reason);
-  const tools = readOnlyTools(opened.snapshot);
+  const tools = readOnlyTools(opened.snapshot, () => {});
   return async (name, input) => {
     const tool = tools.find((one) => one.name === name);
     if (tool === undefined) throw new Error(`no tool ${name}`);

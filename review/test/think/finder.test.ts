@@ -69,9 +69,9 @@ const answer = (...findings: readonly object[]): Step =>
 async function outcomeOf(...findings: readonly object[]) {
   const input = await divides();
   const { connection } = await fakeModel([answer(...findings)]);
-  const end = await proposeFindings(connection, input, meterOf());
+  const { end } = await proposeFindings(connection, input, meterOf());
   if (end.kind !== "answered") throw new Error(end.kind);
-  return checkProposals(end.value.proposals, {
+  return checkProposals(end.value, {
     kinds: input.definition.kinds,
     change: input.change,
   });
@@ -178,9 +178,13 @@ describe("REVIEW-FAIL-LOUD: no list of findings is not an empty list", () => {
   test.each(unreadable)("%s is asked for again", async (_name, step) => {
     const { run, connection } = await fakeModel([step, answer()]);
 
-    const end = await proposeFindings(connection, await divides(), meterOf());
+    const { end } = await proposeFindings(
+      connection,
+      await divides(),
+      meterOf(),
+    );
 
-    expect(end).toMatchObject({ kind: "answered", value: { proposals: [] } });
+    expect(end).toMatchObject({ kind: "answered", value: [] });
     expect(run.requests()).toHaveLength(2);
   });
 
@@ -188,7 +192,11 @@ describe("REVIEW-FAIL-LOUD: no list of findings is not an empty list", () => {
     const words = say("I found no problems.");
     const { connection } = await fakeModel([words, words, words]);
 
-    const end = await proposeFindings(connection, await divides(), meterOf());
+    const { end } = await proposeFindings(
+      connection,
+      await divides(),
+      meterOf(),
+    );
 
     expect(end).toMatchObject({ kind: "failed", reason: "answer unreadable" });
   });
@@ -199,17 +207,16 @@ async function requestFor(input: FinderInput): Promise<{
   readonly system: string;
   readonly task: string;
   readonly whole: string;
-  readonly notShown: readonly string[];
+  readonly read: readonly string[];
 }> {
   const { run, connection } = await fakeModel([answer()]);
-  const end = await proposeFindings(connection, input, meterOf());
-  if (end.kind !== "answered") throw new Error(end.kind);
+  const { read } = await proposeFindings(connection, input, meterOf());
   const body: unknown = run.requests()[0]?.body;
   return {
     system: textAt(body, ["system", 0, "text"]),
     task: textAt(body, ["messages", 0, "content", 0, "text"]),
     whole: JSON.stringify(body),
-    notShown: end.value.notShown,
+    read,
   };
 }
 
@@ -260,14 +267,14 @@ describe("what the model gets", () => {
   });
 
   test("a file too long to show is named, to the model and to us", async () => {
-    const { task, notShown } = await requestFor(
+    const { task, read } = await requestFor(
       await reviewOf(
         {},
         { "a-long.ts": "const a = 1;\n".repeat(6_000), "b.ts": "short();\n" },
       ),
     );
 
-    expect(notShown).toEqual(["a-long.ts"]);
+    expect(read).toEqual(["b.ts"]);
     expect(task).toContain("## a-long.ts (added)\n\nNot shown");
     expect(task).toContain("+ 1 | short();");
     expect(task.length).toBeLessThan(2_000);
@@ -276,12 +283,12 @@ describe("what the model gets", () => {
   test("many files together are too long as well", async () => {
     const names = Array.from({ length: 12 }, (_, at) => `file${at + 10}.ts`);
     const text = "const a = 1;\n".repeat(2_500);
-    const { task, notShown } = await requestFor(
+    const { task, read } = await requestFor(
       await reviewOf({}, Object.fromEntries(names.map((name) => [name, text]))),
     );
 
-    expect(notShown.length).toBeGreaterThan(0);
-    expect(notShown.length).toBeLessThan(names.length);
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.length).toBeLessThan(names.length);
     for (const name of names) expect(task).toContain(`## ${name} (added)`);
   });
 
@@ -300,14 +307,62 @@ describe("what the model gets", () => {
       answer(DIVISION),
     ]);
 
-    const end = await proposeFindings(connection, input, meterOf());
+    const { end } = await proposeFindings(connection, input, meterOf());
 
     expect(end).toMatchObject({
       kind: "answered",
-      value: { proposals: [{ kind: "correctness" }] },
+      value: [{ kind: "correctness" }],
     });
     const second = JSON.stringify(run.requests()[1]?.body);
     expect(second).toContain('"is_error":false');
     expect(second).toContain("line30();");
   });
+
+  test("REVIEW-UNTRUSTED: invisible characters reach the model as marks, in the diff and from a tool", async () => {
+    const input = await reviewOf(
+      {},
+      { "a.ts": "if (admin\u202e) {}\n// \u200bfine\u{e0041}\n" },
+    );
+    const { run, connection } = await fakeModel([
+      {
+        kind: "answer",
+        parts: [{ tool: "read_file", input: { path: "a.ts" } }],
+      },
+      answer(),
+    ]);
+
+    await proposeFindings(connection, input, meterOf());
+
+    const [first, second] = run.requests().map(({ body }) => textIn(body));
+    for (const text of [first, second]) {
+      expect(text).not.toMatch(/[\u202e\u200b\u{e0041}]/u);
+      expect(text).toContain("admin[U+202E]");
+      expect(text).toContain("// [U+200B]fine[U+E0041]");
+    }
+    expect(second).toContain("1\\tif (admin[U+202E])");
+  });
+
+  test("REVIEW-COMMAND: a file counts as read when its new lines were read with a tool", async () => {
+    const long = "const a = 1;\n".repeat(6_000);
+    const input = await reviewOf({}, { "half.ts": long, "whole.ts": long });
+    const { connection } = await fakeModel([
+      {
+        kind: "answer",
+        parts: [
+          { tool: "read_file", input: { path: "half.ts" } },
+          ...Array.from({ length: 6 }, (_, at) => ({
+            tool: "read_file",
+            input: { path: "whole.ts", from_line: at * 1_000 + 1 },
+          })),
+        ],
+      },
+      answer(),
+    ]);
+
+    const { read } = await proposeFindings(connection, input, meterOf());
+
+    expect(read).toEqual(["whole.ts"]);
+  });
 });
+
+const textIn = (body: unknown): string => JSON.stringify(body);

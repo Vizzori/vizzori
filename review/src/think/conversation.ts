@@ -1,3 +1,4 @@
+import { showInvisible } from "../finding/untrusted.ts";
 import { askModel, type ModelConnection } from "../model/ask.ts";
 import type { RunMeter, Stop } from "../model/meter.ts";
 import {
@@ -41,15 +42,16 @@ export type ConversationEnd<T> =
  * Asks, runs the tools the model calls, and asks again, until it answers without calling one.
  *
  * All that belongs to the conversation is made here and gone at its end, so reviews that run at the
- * same time share nothing. A tool that breaks is an exception: the model must not hear of it as if
- * the code were like that.
+ * same time share nothing. The text and what the tools read may come from a stranger, so invisible
+ * characters are marked on the way to the model. A tool that breaks is an exception: the model must
+ * not hear of it as if the code were like that.
  */
 export async function converse<T>(
   connection: ModelConnection,
   { text, form, ...task }: Task<T>,
   meter: RunMeter,
 ): Promise<ConversationEnd<T>> {
-  const messages: Message[] = [{ kind: "task", text }];
+  const messages: Message[] = [{ kind: "task", text: showInvisible(text) }];
   let unreadable = 0;
   for (;;) {
     const question = { ...task, answerSchema: form.schema, messages };
@@ -127,5 +129,6 @@ async function runTool(
       text: `There is no tool ${name}. There are: ${known}.`,
     };
   }
-  return { callId: id, ...(await tool.run(input, signal)) };
+  const { ok, text } = await tool.run(input, signal);
+  return { callId: id, ok, text: showInvisible(text) };
 }

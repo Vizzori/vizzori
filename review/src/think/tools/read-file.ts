@@ -1,14 +1,29 @@
 import { ROOT, shownPath, toRepoPath } from "../../git/path.ts";
 import { findEntry, readObject, type Snapshot } from "../../git/snapshot.ts";
-import { defineTool, shorten, type Tool, type ToolAnswer } from "./tool.ts";
+import {
+  defineTool,
+  MAX_LINE_LENGTH,
+  shorten,
+  type Tool,
+  type ToolAnswer,
+} from "./tool.ts";
 import { absent, BAD_PATH } from "./answers.ts";
 
 const MAX_FILE_BYTES = 5_000_000;
 const MAX_LINES = 1_000;
-const MAX_LINE_LENGTH = 2_000;
 const MAX_CHARACTERS = 60_000;
 
-export function readFileTool(snapshot: Snapshot): Tool {
+/** Lines of a file that the model has seen. */
+export interface Reading {
+  readonly path: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+export function readFileTool(
+  snapshot: Snapshot,
+  onRead: (reading: Reading) => void,
+): Tool {
   return defineTool(
     {
       name: "read_file",
@@ -64,7 +79,9 @@ export function readFileTool(snapshot: Snapshot): Tool {
             );
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
-          return showLines(name, content.toString("utf8"), { from, to });
+          const shown = showLines(name, content.toString("utf8"), { from, to });
+          if (shown.lines !== undefined) onRead({ path, ...shown.lines });
+          return shown.answer;
         }
       }
     },
@@ -75,15 +92,20 @@ function showLines(
   name: string,
   text: string,
   { from, to }: { readonly from: number; readonly to: number },
-): ToolAnswer {
-  if (text === "") return yes(`${name} is empty.`);
+): {
+  readonly answer: ToolAnswer;
+  readonly lines?: Omit<Reading, "path">;
+} {
+  if (text === "") return { answer: yes(`${name} is empty.`) };
   const lines = text.replace(/\n$/, "").split("\n");
   const first = Math.max(from, 1);
   if (first > lines.length || to < first) {
     const until = to === Infinity ? "the end" : to;
-    return no(
-      `${name} has ${lines.length} lines. Lines ${from} to ${until} are not there.`,
-    );
+    return {
+      answer: no(
+        `${name} has ${lines.length} lines. Lines ${from} to ${until} are not there.`,
+      ),
+    };
   }
   const shown: string[] = [];
   let room = MAX_CHARACTERS;
@@ -97,9 +119,11 @@ function showLines(
     shown.push(numbered);
   }
   const last = first + shown.length - 1;
-  return yes(
-    [`${name}, lines ${first}-${last} of ${lines.length}`, ...shown].join("\n"),
-  );
+  const head = `${name}, lines ${first}-${last} of ${lines.length}`;
+  return {
+    answer: yes([head, ...shown].join("\n")),
+    lines: { from: first, to: last },
+  };
 }
 
 const yes = (text: string): ToolAnswer => ({ ok: true, text });

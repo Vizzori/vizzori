@@ -14,7 +14,7 @@ test("the model is offered three tools, and none takes a repository or a commit"
   );
   if (!opened.ok) throw new Error(opened.reason);
 
-  const tools = readOnlyTools(opened.snapshot);
+  const tools = readOnlyTools(opened.snapshot, () => {});
 
   expect(
     tools.map(({ name, inputSchema }) => [

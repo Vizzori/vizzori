@@ -72,6 +72,9 @@ export function defineTool<F extends Fields>(
   };
 }
 
+/** A longer line is cut, wherever the model sees it. */
+export const MAX_LINE_LENGTH = 2_000;
+
 /** Shortens a line that would fill the answer, and says how much is missing. */
 export function shorten(line: string, max: number): string {
   if (line.length <= max) return line;

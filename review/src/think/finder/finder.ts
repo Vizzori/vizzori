@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Proposal } from "../../finding/finding.ts";
 import type { Change } from "../../git/change/change.ts";
 import type { Snapshot } from "../../git/snapshot.ts";
@@ -6,7 +7,9 @@ import type { RunMeter } from "../../model/meter.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { converse, type ConversationEnd } from "../conversation.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
+import type { Reading } from "../tools/read-file.ts";
 import { showChange } from "./change-text.ts";
+import { filesRead } from "./files-read.ts";
 import { FINDINGS_FORM } from "./findings-form.ts";
 
 export interface FinderInput {
@@ -16,11 +19,11 @@ export interface FinderInput {
   readonly head: Snapshot;
 }
 
-export interface Proposed {
-  /** Nobody has checked them yet. */
-  readonly proposals: readonly Proposal[];
-  /** Files too long to show. The reviewer may have read them with its tools, or not. */
-  readonly notShown: readonly string[];
+export interface FinderEnd {
+  /** Nobody has checked the proposals yet. */
+  readonly end: ConversationEnd<readonly Proposal[]>;
+  /** The changed files it has read, whatever the end is. */
+  readonly read: readonly string[];
 }
 
 /** Thinking counts, too. An answer that does not fit is a failure, so there is room to spare. */
@@ -51,27 +54,36 @@ Report a defect you are not sure of, too, and say so with a low confidence. Do n
 not make it sound certain. When you find no defect, answer with an empty list.
 `.trim();
 
+function systemText({ task }: ReviewerDefinition): string {
+  return `${task}\n\n${HOW_TO_ANSWER}`;
+}
+
+/** Names everything a reviewer is told before it sees a change. Another text has another hash. */
+export function instructionsHash(definition: ReviewerDefinition): string {
+  const told = JSON.stringify([systemText(definition), FINDINGS_FORM.schema]);
+  return createHash("sha256").update(told).digest("hex");
+}
+
 /** Asks one reviewer about one change. */
 export async function proposeFindings(
   connection: ModelConnection,
   { definition, change, head }: FinderInput,
   meter: RunMeter,
-): Promise<ConversationEnd<Proposed>> {
-  const { text, notShown } = showChange(change);
+): Promise<FinderEnd> {
+  const readings: Reading[] = [];
+  const { text, whole } = showChange(change);
   const end = await converse(
     connection,
     {
       model: definition.model,
       effort: definition.effort,
       maxTokens: MAX_ANSWER_TOKENS,
-      system: `${definition.task}\n\n${HOW_TO_ANSWER}`,
+      system: systemText(definition),
       text: `The change under review:\n\n${text}`,
-      tools: readOnlyTools(head),
+      tools: readOnlyTools(head, (reading) => readings.push(reading)),
       form: FINDINGS_FORM,
     },
     meter,
   );
-  return end.kind === "answered"
-    ? { ...end, value: { proposals: end.value, notShown } }
-    : end;
+  return { end, read: filesRead(change, whole, readings) };
 }

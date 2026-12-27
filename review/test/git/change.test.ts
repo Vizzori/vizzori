@@ -128,10 +128,11 @@ test("only what the branch did counts, not what the main branch did meanwhile", 
   repository.write({ "c.ts": "3\n" });
   const main = repository.commit();
 
-  const { base, files } = await changeOf(repository, main, head);
+  const { base, files, leftOut } = await changeOf(repository, main, head);
 
   expect(base).toBe(start);
   expect(files.map(({ path }) => path)).toEqual(["b.ts"]);
+  expect(leftOut).toEqual([]);
 });
 
 test("two commits with no common past, and two that do not differ", async () => {
@@ -149,8 +150,8 @@ test("two commits with no common past, and two that do not differ", async () => 
   expect((await changeOf(repository, other, other)).files).toEqual([]);
 });
 
-test("paths narrow the change, and a path is matched as a whole", async () => {
-  const { files } = await change(
+test("paths narrow the change, and what they leave out is named", async () => {
+  const { files, leftOut } = await change(
     {},
     {
       "yarn.lock": "1\n",
@@ -164,6 +165,12 @@ test("paths narrow the change, and a path is matched as a whole", async () => {
   );
 
   expect(files.map(({ path }) => path)).toEqual(["[x].ts", "app/a.ts"]);
+  expect(leftOut).toEqual([
+    "app/generated/b.ts",
+    "app/yarn.lock",
+    "generated/c.ts",
+    "yarn.lock",
+  ]);
 });
 
 describe("ARCH-NO-EXECUTION: the change and the repository do not decide how it is read", () => {

@@ -1,13 +1,15 @@
 import { isCommitSha, type CommitSha } from "../commit.ts";
 import { GitFailure } from "../process.ts";
 import { askGit, outputOf, type Snapshot } from "../snapshot.ts";
-import { parseDiff } from "./parse-diff.ts";
+import { parseDiff, parseNames } from "./parse-diff.ts";
 
 /** What a branch did since it left the main one. */
 export interface Change {
   /** The commit both sides come from. */
   readonly base: CommitSha;
   readonly files: readonly ChangedFile[];
+  /** Files that changed as well, and that the patterns leave out. */
+  readonly leftOut: readonly string[];
 }
 
 export interface ChangedFile {
@@ -63,29 +65,48 @@ export async function readChange(
   if (!isCommitSha(base))
     throw new GitFailure("git failed", "a commit that cannot be read");
 
-  const args = [
-    // Everywhere else a path is only a path. Here it is a pattern, and git knows how to match it.
-    "--no-literal-pathspecs",
-    "diff-tree",
-    "-r",
-    "-z",
-    "--raw",
-    "--patch",
-    "--find-renames",
-    // As many lines around a change as a code host shows, because a finding may point at them.
-    "--unified=3",
-    "--no-ext-diff",
-    "--no-textconv",
-    base,
-    head.commit,
-    "--",
-    ...from.paths.map(pathspec),
-  ];
-  const { out, cut } = outputOf(
-    await askGit(head, args, signal, MAX_DIFF_BYTES),
+  const compare = (options: readonly string[], paths: readonly string[]) =>
+    askGit(
+      head,
+      [
+        // Everywhere else a path is only a path. Here it is a pattern, and git knows how to match it.
+        "--no-literal-pathspecs",
+        "diff-tree",
+        "-r",
+        "-z",
+        "--raw",
+        "--find-renames",
+        ...options,
+        base,
+        head.commit,
+        "--",
+        ...paths,
+      ],
+      signal,
+      MAX_DIFF_BYTES,
+    );
+  const [diff, names] = await Promise.all([
+    compare(
+      [
+        "--patch",
+        // As many lines around a change as a code host shows: a finding may point at them.
+        "--unified=3",
+        "--no-ext-diff",
+        "--no-textconv",
+      ],
+      from.paths.map(pathspec),
+    ),
+    compare([], []),
+  ]);
+  const { out, cut } = outputOf(diff);
+  const all = outputOf(names);
+  if (cut || all.cut) return { ok: false, reason: "too large" };
+  const files = parseDiff(out.toString("utf8"));
+  const covered = new Set(files.map(({ path }) => path));
+  const leftOut = parseNames(all.out.toString("utf8")).filter(
+    (path) => !covered.has(path),
   );
-  if (cut) return { ok: false, reason: "too large" };
-  return { ok: true, change: { base, files: parseDiff(out.toString("utf8")) } };
+  return { ok: true, change: { base, files, leftOut } };
 }
 
 function pathspec(pattern: string): string {

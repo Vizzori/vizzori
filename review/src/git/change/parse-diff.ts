@@ -22,6 +22,11 @@ export function parseDiff(out: string): readonly ChangedFile[] {
   return result;
 }
 
+/** Reads the list alone, as git writes it without `--patch`. */
+export function parseNames(out: string): readonly string[] {
+  return readList(out).files.map(({ path }) => path);
+}
+
 type Listed = Omit<ChangedFile, "binary" | "hunks"> & {
   /** A file that became a link is deleted and written again: two diffs. */
   readonly diffs: 1 | 2;

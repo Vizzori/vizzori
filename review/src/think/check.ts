@@ -1,16 +1,17 @@
-import type { Finding, Kind, Place, Proposal } from "../finding/finding.ts";
+import type {
+  Dropped,
+  Finding,
+  Kind,
+  Place,
+  Proposal,
+} from "../finding/finding.ts";
+import { showInvisible } from "../finding/untrusted.ts";
 import type { Change, DiffLine } from "../git/change/change.ts";
 import { shownPath } from "../git/path.ts";
 
-export type WhyDropped =
-  "another kind" | "outside the diff" | "no failure named";
-
 export interface Checked {
   readonly kept: readonly Finding[];
-  readonly dropped: readonly {
-    readonly proposal: Proposal;
-    readonly why: WhyDropped;
-  }[];
+  readonly dropped: readonly Dropped[];
 }
 
 /**
@@ -24,7 +25,7 @@ export function checkProposals(
   allowed: { readonly kinds: readonly Kind[]; readonly change: Change },
 ): Checked {
   const kept: Finding[] = [];
-  const dropped: { proposal: Proposal; why: WhyDropped }[] = [];
+  const dropped: Dropped[] = [];
   for (const proposal of proposals) {
     const kind = allowed.kinds.find((one) => one === proposal.kind);
     const { failure } = proposal;
@@ -40,7 +41,7 @@ export function checkProposals(
 
 /** Every line of the place is in one piece of the diff. Within a piece no line is missing. */
 function isInDiff({ path, side, from, to }: Place, { files }: Change): boolean {
-  const file = files.find((one) => shownPath(one.path) === path);
+  const file = files.find((one) => showInvisible(shownPath(one.path)) === path);
   return (
     from <= to &&
     file !== undefined &&

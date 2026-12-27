@@ -1,3 +1,5 @@
+import type { UntrustedText } from "./untrusted.ts";
+
 /** What a finding can be about. A reviewer may report some of these, and nothing else. */
 export const KINDS = [
   "correctness",
@@ -10,14 +12,6 @@ export type Kind = (typeof KINDS)[number];
 
 export const LEVELS = ["high", "medium", "low"] as const;
 export type Level = (typeof LEVELS)[number];
-
-/**
- * Text that a model or a stranger wrote. It may hold a command, a mention or a key, so it is not a
- * plain string: whoever prints it has to open it, and decides there how it becomes safe.
- */
-export interface UntrustedText {
-  readonly untrusted: string;
-}
 
 export const SIDES = ["new", "old"] as const;
 
@@ -49,4 +43,10 @@ export interface Finding extends Claim {
   readonly kind: Kind;
   /** The input or the state that leads to wrong behaviour. */
   readonly failure: UntrustedText;
+}
+
+/** A proposal that plain code dropped. */
+export interface Dropped {
+  readonly proposal: Proposal;
+  readonly why: "another kind" | "outside the diff" | "no failure named";
 }

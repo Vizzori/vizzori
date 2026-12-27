@@ -60,7 +60,7 @@ async function toolsOver(
     new AbortController().signal,
   );
   if (!opened.ok) throw new Error(opened.reason);
-  return readOnlyTools(opened.snapshot);
+  return readOnlyTools(opened.snapshot, () => {});
 }
 
 /** What the model received, one body per request. */

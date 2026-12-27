@@ -1,16 +1,15 @@
 import type { Change, ChangedFile, DiffLine } from "../../git/change/change.ts";
 import { shownPath } from "../../git/path.ts";
-import { shorten } from "../tools/tool.ts";
+import { MAX_LINE_LENGTH, shorten } from "../tools/tool.ts";
 
-const MAX_LINE = 2_000;
 /** In characters. The whole is roughly 100,000 tokens: half a dollar of the three a run may cost. */
 const MAX_FILE = 60_000;
 const MAX_CHANGE = 300_000;
 
 export interface ShownChange {
   readonly text: string;
-  /** Files whose lines are not in the text. The model knows their names. */
-  readonly notShown: readonly string[];
+  /** Files that are in the text with all their lines. The model knows the names of the others. */
+  readonly whole: readonly string[];
 }
 
 /**
@@ -18,18 +17,19 @@ export interface ShownChange {
  * in the code can look like a heading of ours.
  */
 export function showChange({ files }: Change): ShownChange {
-  const notShown: string[] = [];
+  const whole: string[] = [];
   let left = MAX_CHANGE;
   const parts = files.map((file) => {
     const lines = showLines(file);
     if (lines.length > Math.min(left, MAX_FILE)) {
-      notShown.push(file.path);
       return `${heading(file)}\n\nNot shown: the diff of this file is too long. ${whereToRead(file)}`;
     }
     left -= lines.length;
+    if (!file.binary && file.hunks.flat().every(isShownWhole))
+      whole.push(file.path);
     return `${heading(file)}\n\n${lines}`;
   });
-  return { text: parts.join("\n\n"), notShown };
+  return { text: parts.join("\n\n"), whole };
 }
 
 function heading({ path, status, before }: ChangedFile): string {
@@ -52,7 +52,7 @@ function showLines({ hunks, binary }: ChangedFile): string {
 }
 
 function showLine(line: DiffLine): string {
-  const text = shorten(line.text, MAX_LINE);
+  const text = shorten(line.text, MAX_LINE_LENGTH);
   switch (line.kind) {
     case "context":
       return `  ${line.new} | ${text}`;
@@ -61,4 +61,8 @@ function showLine(line: DiffLine): string {
     case "removed":
       return `- ${line.old} | ${text}`;
   }
+}
+
+export function isShownWhole({ text }: DiffLine): boolean {
+  return text.length <= MAX_LINE_LENGTH;
 }
