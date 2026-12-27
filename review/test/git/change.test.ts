@@ -1,0 +1,247 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import {
+  readChange,
+  type Change,
+  type ReadChange,
+} from "../../src/git/change/change.ts";
+import type { CommitSha } from "../../src/git/commit.ts";
+import { openSnapshot } from "../../src/git/snapshot.ts";
+import {
+  GIT,
+  makeRepository,
+  type TestRepository,
+} from "../think/repository.ts";
+
+async function read(
+  { folder }: TestRepository,
+  base: CommitSha,
+  head: CommitSha,
+  paths: readonly string[] = ["**"],
+): Promise<ReadChange> {
+  const { signal } = new AbortController();
+  const opened = await openSnapshot({ folder, program: GIT }, head, signal);
+  if (!opened.ok) throw new Error(opened.reason);
+  return readChange(opened.snapshot, { base, paths }, signal);
+}
+
+async function changeOf(...args: Parameters<typeof read>): Promise<Change> {
+  const answer = await read(...args);
+  if (!answer.ok) throw new Error(answer.reason);
+  return answer.change;
+}
+
+type Files = Readonly<Record<string, string | Buffer>>;
+
+/** Two commits: the first with the files as they were, the second with what became of them. */
+async function change(
+  before: Files,
+  after: Files,
+  paths?: readonly string[],
+): Promise<Change> {
+  const repository = makeRepository();
+  repository.write(before);
+  const base = repository.commit();
+  repository.write(after);
+  return changeOf(repository, base, repository.commit(), paths);
+}
+
+const numbered = (count: number): string[] =>
+  Array.from({ length: count }, (_, at) => `line ${at + 1}`);
+
+test("every line has its number on the side where it exists", async () => {
+  const lines = numbered(20);
+  const { files } = await change(
+    { "a.ts": `${lines.join("\n")}\n` },
+    { "a.ts": `${lines.with(9, "changed").toSpliced(10, 1).join("\n")}\n` },
+  );
+
+  expect(files).toEqual([
+    {
+      path: "a.ts",
+      status: "changed",
+      binary: false,
+      hunks: [
+        [
+          { kind: "context", old: 7, new: 7, text: "line 7" },
+          { kind: "context", old: 8, new: 8, text: "line 8" },
+          { kind: "context", old: 9, new: 9, text: "line 9" },
+          { kind: "removed", old: 10, text: "line 10" },
+          { kind: "removed", old: 11, text: "line 11" },
+          { kind: "added", new: 10, text: "changed" },
+          { kind: "context", old: 12, new: 11, text: "line 12" },
+          { kind: "context", old: 13, new: 12, text: "line 13" },
+          { kind: "context", old: 14, new: 13, text: "line 14" },
+        ],
+      ],
+    },
+  ]);
+});
+
+test("a file that is new, deleted, moved, binary, or turned into a link", async () => {
+  const repository = makeRepository();
+  const moved = `${numbered(30).join("\n")}\n`;
+  repository.write({ "gone.ts": "1\n", "from.ts": moved, "kind.ts": "text\n" });
+  const base = repository.commit();
+  repository.git("rm", "--quiet", "gone.ts", "from.ts", "kind.ts");
+  repository.write({
+    "added.ts": "no line break at the end",
+    "picture.png": Buffer.from([1, 0, 2]),
+    "to.ts": moved.replace("line 5\n", "line five\n"),
+  });
+  repository.link("kind.ts", "added.ts");
+  const { files } = await changeOf(repository, base, repository.commit());
+
+  expect(
+    files.map(({ path, before, status, binary }) => [
+      path,
+      status,
+      before,
+      binary,
+    ]),
+  ).toEqual([
+    ["added.ts", "added", undefined, false],
+    ["gone.ts", "deleted", undefined, false],
+    ["kind.ts", "changed", undefined, false],
+    ["picture.png", "added", undefined, true],
+    ["to.ts", "moved", "from.ts", false],
+  ]);
+  expect(files[0]?.hunks).toEqual([
+    [{ kind: "added", new: 1, text: "no line break at the end" }],
+  ]);
+  expect(files[2]?.hunks.flat()).toEqual([
+    { kind: "removed", old: 1, text: "text" },
+    { kind: "added", new: 1, text: "added.ts" },
+  ]);
+  expect(files[4]?.hunks).toHaveLength(1);
+});
+
+test("only what the branch did counts, not what the main branch did meanwhile", async () => {
+  const repository = makeRepository();
+  repository.write({ "a.ts": "1\n" });
+  const start = repository.commit();
+  repository.git("switch", "--quiet", "--create", "branch");
+  repository.write({ "b.ts": "2\n" });
+  const head = repository.commit();
+  repository.git("switch", "--quiet", "main");
+  repository.write({ "c.ts": "3\n" });
+  const main = repository.commit();
+
+  const { base, files } = await changeOf(repository, main, head);
+
+  expect(base).toBe(start);
+  expect(files.map(({ path }) => path)).toEqual(["b.ts"]);
+});
+
+test("two commits with no common past, and two that do not differ", async () => {
+  const repository = makeRepository();
+  repository.write({ "a.ts": "1\n" });
+  const one = repository.commit();
+  repository.git("switch", "--quiet", "--orphan", "other");
+  repository.write({ "b.ts": "2\n" });
+  const other = repository.commit();
+
+  expect(await read(repository, one, other)).toEqual({
+    ok: false,
+    reason: "no common commit",
+  });
+  expect((await changeOf(repository, other, other)).files).toEqual([]);
+});
+
+test("paths narrow the change, and a path is matched as a whole", async () => {
+  const { files } = await change(
+    {},
+    {
+      "yarn.lock": "1\n",
+      "app/yarn.lock": "1\n",
+      "app/a.ts": "1\n",
+      "app/generated/b.ts": "1\n",
+      "generated/c.ts": "1\n",
+      "[x].ts": "1\n",
+    },
+    ["**", "!**/*.lock", "!**/generated/**"],
+  );
+
+  expect(files.map(({ path }) => path)).toEqual(["[x].ts", "app/a.ts"]);
+});
+
+describe("ARCH-NO-EXECUTION: the change and the repository do not decide how it is read", () => {
+  test("text that looks like a diff stays text", async () => {
+    const planted = [
+      "diff --git a/other.ts b/other.ts",
+      "--- a/other.ts",
+      "+++ b/other.ts",
+      "@@ -1 +1 @@",
+      "Binary files a/x and b/x differ",
+      "",
+    ];
+    const { files } = await change(
+      { "a.ts": "-- old\n", "z.ts": "1\n" },
+      { "a.ts": planted.join("\n"), "z.ts": "2\n" },
+    );
+
+    expect(files.map(({ path }) => path)).toEqual(["a.ts", "z.ts"]);
+    expect(files[0]?.binary).toBe(false);
+    expect(files[0]?.hunks.flat().map(({ text }) => text)).toEqual([
+      "-- old",
+      ...planted.slice(0, -1),
+    ]);
+    expect(files[1]?.hunks.flat()).toHaveLength(2);
+  });
+
+  test("names with a quote, a line break or a space at the end", async () => {
+    const names = ['a "b".ts', "c\nd.ts", "e ", "ё.ts"];
+    const { files } = await change(
+      {},
+      Object.fromEntries(names.map((name) => [name, "1\n"])),
+    );
+
+    expect(files.map(({ path }) => path).toSorted()).toEqual(names.toSorted());
+  });
+
+  test("a change cannot hide its code by calling it binary", async () => {
+    const { files } = await change(
+      { "a.ts": "1\n" },
+      { "a.ts": "2\n", ".gitattributes": "*.ts binary\n" },
+    );
+
+    expect(files.find(({ path }) => path === "a.ts")?.hunks).toHaveLength(1);
+  });
+
+  test("a program named in the settings of the repository does not run", async () => {
+    const repository = makeRepository();
+    repository.write({ "a.ts": "\n1\n" });
+    const base = repository.commit();
+    repository.write({ "a.ts": "\n2\n" });
+    const head = repository.commit();
+    for (const setting of ["diff.external", "diff.ours.command"])
+      repository.git("config", setting, "touch ran #");
+    repository.git("config", "diff.ours.textconv", "echo converted #");
+    repository.write({ ".git/info/attributes": "*.ts diff=ours\n" });
+    repository.git("config", "diff.noprefix", "true");
+    repository.git("config", "color.ui", "always");
+    repository.git("config", "diff.context", "0");
+    repository.git("config", "diff.suppressBlankEmpty", "true");
+
+    const { files } = await changeOf(repository, base, head);
+
+    expect(files[0]?.hunks.flat()).toEqual([
+      { kind: "context", old: 1, new: 1, text: "" },
+      { kind: "removed", old: 2, text: "1" },
+      { kind: "added", new: 2, text: "2" },
+    ]);
+    expect(existsSync(join(repository.folder, ".git", "ran"))).toBe(false);
+  });
+});
+
+test("a change too large to read is refused, not cut", async () => {
+  const repository = makeRepository();
+  const base = repository.commit();
+  repository.write({ "big.txt": `${"x".repeat(99)}\n`.repeat(210_000) });
+
+  expect(await read(repository, base, repository.commit())).toEqual({
+    ok: false,
+    reason: "too large",
+  });
+});
