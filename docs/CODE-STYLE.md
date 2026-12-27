@@ -124,7 +124,7 @@ command.
 | What | Holds |
 |---|---|
 | `tsc`, with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly` | Types; no `enum` |
-| `oxlint`, warnings are errors (`.oxlintrc.json`) | Lines in a file and parameters. `any`, `!`, casts, a `switch` that misses a variant, an empty `catch`, lost promises, import cycles, re-exports, `console`. Who may start a process: `src/git/` only. Who may read the environment or talk to the network: nobody, until a folder is named there |
+| `oxlint`, warnings are errors (`.oxlintrc.json`) | Lines in a file and parameters. `any`, `!`, casts, a `switch` that misses a variant, an empty `catch`, lost promises, import cycles, re-exports, `console`. Who may start a process: `src/git/` only. Who may talk to the network: `src/model/` only. Who may read the environment: nobody, until a folder is named there |
 | `test/rules/checks.test.ts` | Files in a folder, names that fit anything, and who may import whom, by the table in `test/rules/parts.ts` |
 | `test/rules/lint.test.ts` | The linter itself: it gets code that breaks each rule and must name the rule. So a rule cannot be switched off unnoticed |
 | `prettier` with default settings | Layout. Nobody discusses it in a review |

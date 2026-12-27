@@ -1,0 +1,81 @@
+import type Anthropic from "@anthropic-ai/sdk";
+
+/** Everything the model gets. The same fields for every agent of the review. */
+export interface Question {
+  readonly model: string;
+  readonly effort: Effort;
+  /** One answer, thinking included, ends here. */
+  readonly maxTokens: number;
+  readonly system: string;
+  readonly tools: readonly OfferedTool[];
+  /**
+   * The conversation so far. It only grows. The provider ties the model's thinking to everything
+   * that was said before it, and refuses a request where that has changed.
+   */
+  readonly messages: readonly Message[];
+}
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface OfferedTool {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: {
+    readonly type: "object";
+    readonly properties: Readonly<Record<string, object>>;
+    readonly required: readonly string[];
+    readonly additionalProperties: false;
+  };
+}
+
+export type Message =
+  | { readonly kind: "task"; readonly text: string }
+  | { readonly kind: "answer"; readonly answer: Answer }
+  | { readonly kind: "tool results"; readonly results: readonly ToolResult[] };
+
+export interface Answer {
+  /** As the provider names it. */
+  readonly model: string;
+  readonly text: string;
+  readonly toolCalls: readonly ToolCall[];
+  /** The whole answer as it came. It goes back unchanged. */
+  readonly content: readonly Anthropic.ContentBlockParam[];
+}
+
+export interface ToolCall {
+  readonly id: string;
+  readonly name: string;
+  /** Whatever the model made up. The tool checks it. */
+  readonly input: unknown;
+}
+
+export interface ToolResult {
+  readonly callId: string;
+  readonly ok: boolean;
+  readonly text: string;
+}
+
+/** Why there is no answer, and will be none. */
+export interface ModelFailure {
+  readonly kind: "failed";
+  readonly reason: FailureReason;
+  /** For a person, never for a decision. It may quote what the other side sent. */
+  readonly detail: string;
+}
+
+export type FailureReason =
+  /** Silence, a broken connection, or a server in trouble, as often as we may ask. */
+  | "no answer"
+  | "budget spent"
+  | "pass closed"
+  | "request refused"
+  | "model refused"
+  /** It did not fit, so its end is missing. */
+  | "answer cut"
+  | "answer unreadable"
+  /** Without a price nobody can hold the limit on money. */
+  | "no price";
+
+export function failed(reason: FailureReason, detail: string): ModelFailure {
+  return { kind: "failed", reason, detail };
+}

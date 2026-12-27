@@ -1,0 +1,376 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { askModel, type ModelConnection } from "../../src/model/ask.ts";
+import type { RunMeter } from "../../src/model/meter.ts";
+import type { Question } from "../../src/model/question.ts";
+import { fakeModel, meterOf, MODEL, say, TOKEN, type Step } from "./fake.ts";
+
+const QUESTION: Question = {
+  model: MODEL,
+  effort: "medium",
+  maxTokens: 1_000,
+  system: "You review code.",
+  tools: [],
+  messages: [{ kind: "task", text: "Review the change." }],
+};
+
+const ask = (connection: ModelConnection, meter: RunMeter = meterOf()) =>
+  askModel(connection, QUESTION, meter);
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
+  test("a rate limit is waited out", async () => {
+    const { run, connection } = await fakeModel([
+      { kind: "error", status: 429, retryAfterSeconds: 1 },
+      say("done"),
+    ]);
+    const meter = meterOf();
+    const started = performance.now();
+
+    const reply = await ask(connection, meter);
+
+    expect(reply).toMatchObject({ kind: "answered", answer: { text: "done" } });
+    expect(performance.now() - started).toBeGreaterThanOrEqual(1_000);
+    expect(run.requests()).toHaveLength(2);
+    expect(meter.attempts()).toMatchObject([
+      { end: "try again", waitedMs: 0 },
+      { end: "answered", waitedMs: 1_000 },
+    ]);
+  });
+
+  const passing: Readonly<Record<string, Step>> = {
+    "a failure of the server": { kind: "error", status: 500 },
+    "a server with too much to do": { kind: "error", status: 529 },
+    "a gateway that cannot reach the model": {
+      kind: "raw",
+      status: 502,
+      body: "bad gateway",
+    },
+    "a connection cut before the answer": { kind: "nothing", then: "cut" },
+    "a connection that stays silent": { kind: "nothing", then: "silence" },
+    "an answer that is cut": { ...say("half of it"), breaksOff: "cut" },
+    "an answer that falls silent": {
+      ...say("half of it"),
+      breaksOff: "silence",
+    },
+    "an answer that ends in an error": {
+      ...say("half of it"),
+      breaksOff: "overloaded",
+    },
+    "a page instead of an answer": {
+      kind: "raw",
+      status: 200,
+      headers: { "content-type": "text/html" },
+      body: "<h1>Welcome</h1>",
+    },
+  };
+  test.each(Object.entries(passing))("%s", async (_name, step) => {
+    const { run, connection } = await fakeModel([step, say("done")], {
+      silenceLimitMs: 300,
+    });
+
+    expect(await ask(connection)).toMatchObject({
+      kind: "answered",
+      answer: { text: "done" },
+    });
+    expect(run.requests()).toHaveLength(2);
+  });
+
+  test("each pause is longer, and the number of attempts is an end", async () => {
+    const down: Step = { kind: "error", status: 500 };
+    const { run, connection } = await fakeModel([down, down, down, down], {
+      attempts: 4,
+    });
+    const meter = meterOf();
+
+    expect(await ask(connection, meter)).toMatchObject({
+      kind: "failed",
+      reason: "no answer",
+    });
+    expect(run.requests()).toHaveLength(4);
+    expect(meter.attempts().map(({ waitedMs }) => waitedMs)).toEqual([
+      0, 10, 20, 40,
+    ]);
+  });
+
+  test("a pause longer than the run has left is not waited for", async () => {
+    const { run, connection } = await fakeModel([
+      { kind: "error", status: 429, retryAfterSeconds: 3_600 },
+    ]);
+    const started = performance.now();
+
+    expect(await ask(connection)).toMatchObject({
+      kind: "failed",
+      reason: "no answer",
+    });
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(run.requests()).toHaveLength(1);
+  });
+
+  test("a pause may be asked for as a date", async () => {
+    const { run, connection } = await fakeModel([
+      {
+        kind: "raw",
+        status: 503,
+        headers: { "retry-after": "Fri, 01 Jan 2100 00:00:00 GMT" },
+        body: "",
+      },
+    ]);
+
+    expect(await ask(connection)).toMatchObject({
+      kind: "failed",
+      reason: "no answer",
+    });
+    expect(run.requests()).toHaveLength(1);
+  });
+
+  test("cancelling a run ends its pause", async () => {
+    const { run, connection } = await fakeModel([
+      { kind: "error", status: 429, retryAfterSeconds: 10 },
+      say("done"),
+    ]);
+    const cancel = new AbortController();
+    setTimeout(() => cancel.abort(), 200);
+    const started = performance.now();
+
+    expect(await ask(connection, meterOf({}, cancel.signal))).toEqual({
+      kind: "stopped",
+      by: "cancelled",
+    });
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(run.requests()).toHaveLength(1);
+  });
+
+  test("an answer that broke off is counted by what it reported", async () => {
+    const { connection } = await fakeModel([
+      {
+        ...say("half of it"),
+        tokens: { input: 1_000, output: 50 },
+        breaksOff: "cut",
+      },
+      say("done"),
+    ]);
+    const meter = meterOf();
+
+    await ask(connection, meter);
+
+    expect(meter.attempts()[0]?.tokens.input).toBe(1_000);
+    expect(meter.spent().microDollars).toBeGreaterThan(4_000);
+  });
+});
+
+describe("ARCH-GATEWAY-RETRIES: a refusal is not tried again", () => {
+  const refusing: readonly (readonly [string, Step, string])[] = [
+    ["402", { kind: "error", status: 402 }, "budget spent"],
+    [
+      "429 for a spent month",
+      {
+        kind: "raw",
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after": "1" },
+        body: JSON.stringify({
+          type: "error",
+          error: {
+            type: "rate_limit_error",
+            message: "The limit of this month is reached.",
+            details: { error_code: "enforced_spend_limit_reached" },
+          },
+        }),
+      },
+      "budget spent",
+    ],
+    ["401", { kind: "error", status: 401 }, "pass closed"],
+    ["403", { kind: "error", status: 403 }, "pass closed"],
+    ["400", { kind: "error", status: 400 }, "request refused"],
+    ["404", { kind: "error", status: 404 }, "request refused"],
+    ["409", { kind: "error", status: 409 }, "request refused"],
+    ["413", { kind: "error", status: 413 }, "request refused"],
+  ];
+  test.each(refusing)("%s", async (_name, step, reason) => {
+    const { run, connection } = await fakeModel([step, say("done")]);
+    const meter = meterOf();
+
+    expect(await ask(connection, meter)).toMatchObject({
+      kind: "failed",
+      reason,
+    });
+    expect(run.requests()).toHaveLength(1);
+    expect(meter.attempts()).toMatchObject([{ end: reason }]);
+  });
+});
+
+describe("REVIEW-FAIL-LOUD: an answer that is not one", () => {
+  const unusable: readonly (readonly [string, Step, string])[] = [
+    [
+      "the model refuses",
+      { kind: "refusal", category: "cyber" },
+      "model refused",
+    ],
+    [
+      "the answer did not fit",
+      { ...say('{"findings":['), stop: "max_tokens" },
+      "answer cut",
+    ],
+    [
+      "the conversation did not fit",
+      { ...say("So"), stop: "model_context_window_exceeded" },
+      "answer cut",
+    ],
+    [
+      "the answer broke its form",
+      { ...say("{}"), stop: "schema_enforcement_failed" },
+      "answer unreadable",
+    ],
+    ["the answer is empty", say(" \n"), "answer unreadable"],
+    [
+      "the answer only thinks",
+      { kind: "answer", parts: [{ thinking: "Hm." }] },
+      "answer unreadable",
+    ],
+    [
+      "nobody can tell what the answer cost",
+      wire({ input_tokens: "many", output_tokens: 1 }),
+      "answer unreadable",
+    ],
+  ];
+  test.each(unusable)("%s", async (_name, step, reason) => {
+    const { run, connection } = await fakeModel([step, say("done")]);
+
+    expect(await ask(connection)).toMatchObject({ kind: "failed", reason });
+    expect(run.requests()).toHaveLength(1);
+  });
+
+  test("the stream written by hand is readable when its numbers are", async () => {
+    const { connection } = await fakeModel([
+      wire({ input_tokens: 5, output_tokens: 1 }),
+    ]);
+
+    expect(await ask(connection)).toMatchObject({
+      kind: "answered",
+      answer: { text: "Fine." },
+    });
+  });
+});
+
+describe("ARCH-SINGLE-EGRESS", () => {
+  test("nothing on this computer changes where a request goes or what it carries", async () => {
+    const other = await fakeModel([say("from elsewhere")]);
+    vi.stubEnv("ANTHROPIC_BASE_URL", other.run.url);
+    vi.stubEnv("ANTHROPIC_API_KEY", "key-of-this-computer");
+    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "token-of-this-computer");
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "x-extra: 1\nanthropic-beta: a");
+    vi.stubEnv("ANTHROPIC_LOG", "debug");
+    const printed = (["log", "info", "debug", "warn", "error"] as const).map(
+      (level) => vi.spyOn(console, level),
+    );
+    const { run, connection } = await fakeModel([say("done")]);
+
+    expect(await ask(connection)).toMatchObject({ kind: "answered" });
+
+    expect(other.run.requests()).toEqual([]);
+    const headers = Object.keys(run.requests()[0]?.headers ?? {});
+    // The rest is written by Node.js itself.
+    const ours = headers.filter(
+      (name) =>
+        !/^(host|connection|content-length|user-agent|accept-.*|sec-fetch-mode)$/.test(
+          name,
+        ),
+    );
+    expect(ours.toSorted()).toEqual([
+      "accept",
+      "anthropic-version",
+      "content-type",
+      "x-api-key",
+    ]);
+    for (const spy of printed) expect(spy).not.toHaveBeenCalled();
+  });
+
+  test("a redirect is not followed", async () => {
+    const other = await fakeModel([say("from elsewhere")]);
+    const { run, connection } = await fakeModel([
+      {
+        kind: "raw",
+        status: 307,
+        headers: { location: `${other.run.url}/v1/messages` },
+        body: "",
+      },
+    ]);
+
+    expect(await ask(connection)).toMatchObject({
+      kind: "failed",
+      reason: "request refused",
+    });
+    expect(run.requests()).toHaveLength(1);
+    expect(other.run.requests()).toEqual([]);
+  });
+
+  test("ARCH-KEYS-SPLIT: no failure and no attempt holds the pass", async () => {
+    const { connection } = await fakeModel([{ kind: "error", status: 400 }]);
+    const meter = meterOf();
+
+    const reply = await ask(connection, meter);
+
+    expect(JSON.stringify([reply, meter.attempts()])).not.toContain(TOKEN);
+  });
+});
+
+test("ARCH-RUN-LIMITS: a model without a price is not asked", async () => {
+  const { run, connection } = await fakeModel([say("done")]);
+
+  const reply = await askModel(
+    connection,
+    { ...QUESTION, model: "claude-unheard-of" },
+    meterOf(),
+  );
+
+  expect(reply).toMatchObject({ kind: "failed", reason: "no price" });
+  expect(run.requests()).toEqual([]);
+});
+
+/** An answer whose token counts are given as they are, right or wrong. */
+function wire(usage: Readonly<Record<string, unknown>>): Step {
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: MODEL,
+        content: [],
+        stop_reason: null,
+        usage,
+      },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "" },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: "Fine." },
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn" },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return {
+    kind: "raw",
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: events
+      .map(
+        (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+      )
+      .join(""),
+  };
+}

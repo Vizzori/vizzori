@@ -1,0 +1,67 @@
+import type { FailureReason } from "./question.ts";
+import type { Tokens } from "./prices.ts";
+
+export interface RunLimits {
+  /** Answers of a model. */
+  readonly turns: number;
+  readonly timeMs: number;
+  readonly microDollars: number;
+}
+
+/** What ended a run from our side. */
+export type Stop = "cancelled" | "turns" | "time" | "money";
+
+/** One request to a model, for the run record. */
+export interface Attempt {
+  readonly model: string;
+  /** The pause before it. */
+  readonly waitedMs: number;
+  readonly tookMs: number;
+  readonly end: "answered" | "try again" | "stopped" | FailureReason;
+  readonly detail: string;
+  /** The provider's name for the request, for a question to its support. */
+  readonly requestId: string | undefined;
+  /** As far as the answer came. One that broke off may cost more than it had time to say. */
+  readonly tokens: Tokens;
+  readonly microDollars: number;
+}
+
+/** What one run may use and has used. Every agent of the run spends from the same meter. */
+export interface RunMeter {
+  /** Aborted when the run is cancelled, and when its time is over. */
+  readonly signal: AbortSignal;
+  /** Asked before every request. With an answer here, none is sent. */
+  stop(): Stop | undefined;
+  timeLeftMs(): number;
+  record(attempt: Attempt): void;
+  attempts(): readonly Attempt[];
+  spent(): { readonly turns: number; readonly microDollars: number };
+}
+
+/** The clock starts here. */
+export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
+  const deadline = performance.now() + limits.timeMs;
+  const timeout = AbortSignal.timeout(limits.timeMs);
+  const attempts: Attempt[] = [];
+  let turns = 0;
+  let microDollars = 0;
+  return {
+    signal: AbortSignal.any([cancel, timeout]),
+    stop() {
+      if (cancel.aborted) return "cancelled";
+      if (timeout.aborted) return "time";
+      // Not `>=`: a comparison with something that is not a number must stop the run, too.
+      if (!(turns < limits.turns)) return "turns";
+      if (!(microDollars < limits.microDollars)) return "money";
+      return undefined;
+    },
+    timeLeftMs: () => deadline - performance.now(),
+    record(attempt) {
+      attempts.push(attempt);
+      microDollars += attempt.microDollars;
+      if (attempt.end === "answered") turns += 1;
+    },
+    attempts: () => [...attempts],
+    spent: () => ({ turns, microDollars }),
+  };
+}

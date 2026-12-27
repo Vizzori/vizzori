@@ -6,6 +6,7 @@
 export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
   cli: [],
   git: [],
+  model: [],
   think: ["git"],
 };
 
