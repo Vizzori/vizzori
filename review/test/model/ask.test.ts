@@ -160,6 +160,7 @@ describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
 
     expect(meter.attempts()[0]?.tokens.input).toBe(1_000);
     expect(meter.spent().microDollars).toBeGreaterThan(4_000);
+    expect(meter.spent().costKnown).toBe(false);
   });
 });
 
@@ -349,6 +350,34 @@ describe("ARCH-SINGLE-EGRESS", () => {
     const reply = await ask(connection, meter);
 
     expect(JSON.stringify([reply, meter.attempts()])).not.toContain(TOKEN);
+  });
+});
+
+describe("ARCH-RUN-RECORD: a price is only as sure as the answer was whole", () => {
+  const cases: readonly (readonly [string, Step, boolean])[] = [
+    ["a whole answer", say("done"), true],
+    ["a refused request is free", { kind: "error", status: 400 }, true],
+    ["so is an overloaded server", { kind: "error", status: 529 }, true],
+    ["silence", { kind: "nothing", then: "silence" }, false],
+    ["a cut before the answer", { kind: "nothing", then: "cut" }, false],
+    ["a cut in the answer", { ...say("done"), breaksOff: "cut" }, false],
+    [
+      "numbers that are none",
+      wire({ input_tokens: "many", output_tokens: 1 }),
+      false,
+    ],
+  ];
+  test.each(cases)("%s", async (_name, step, costKnown) => {
+    const { connection } = await fakeModel([step], {
+      attempts: 1,
+      silenceLimitMs: 300,
+    });
+    const meter = meterOf();
+
+    await ask(connection, meter);
+
+    expect(meter.attempts()).toMatchObject([{ costKnown }]);
+    expect(meter.spent()).toMatchObject({ costKnown });
   });
 });
 

@@ -126,8 +126,11 @@ test("Ctrl+C ends the review at once, and the record says so", async () => {
   expect(whyNot(end)).toMatch("it was stopped");
   expect(performance.now() - asked).toBeLessThan(2_000);
   expect(desk.run.requests()).toHaveLength(1);
+  // The provider may charge for a request nobody waited for, and it never said how much.
+  expect(end.err).toContain("claude-opus-5-5, at least $0.0000, ");
   expect(recordNamedIn(end).record).toMatchObject({
     outcome: { kind: "stopped", by: "cancelled" },
+    costKnown: false,
   });
 });
 

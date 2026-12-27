@@ -38,6 +38,8 @@ export interface RunRecord {
   readonly attempts: readonly Attempt[];
   readonly tokens: Tokens;
   readonly microDollars: number;
+  /** False when the run may have cost more: an answer broke off before it said how much it was. */
+  readonly costKnown: boolean;
 }
 
 export type Outcome =

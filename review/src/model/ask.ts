@@ -44,7 +44,7 @@ export async function askModel(
     if (stop !== undefined) return { kind: "stopped", by: stop };
 
     const started = performance.now();
-    const { end, tokens, requestId } = await send(
+    const { end, tokens, costKnown, requestId } = await send(
       connection.address,
       question,
       connection.silenceLimitMs,
@@ -59,6 +59,7 @@ export async function askModel(
       requestId,
       tokens,
       microDollars: costOf(price, tokens),
+      costKnown,
     });
     switch (end.kind) {
       case "answered":

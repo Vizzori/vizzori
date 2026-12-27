@@ -21,9 +21,18 @@ export interface Attempt {
   readonly detail: string;
   /** The provider's name for the request, for a question to its support. */
   readonly requestId: string | undefined;
-  /** As far as the answer came. One that broke off may cost more than it had time to say. */
+  /** As far as the answer came. */
   readonly tokens: Tokens;
   readonly microDollars: number;
+  /** False when it may cost more: the answer broke off before it said how much it was. */
+  readonly costKnown: boolean;
+}
+
+export interface Spent {
+  readonly turns: number;
+  readonly microDollars: number;
+  /** False when the real price may be higher. */
+  readonly costKnown: boolean;
 }
 
 /** What one run may use and has used. Every agent of the run spends from the same meter. */
@@ -35,7 +44,7 @@ export interface RunMeter {
   timeLeftMs(): number;
   record(attempt: Attempt): void;
   attempts(): readonly Attempt[];
-  spent(): { readonly turns: number; readonly microDollars: number };
+  spent(): Spent;
 }
 
 /** The clock starts here. */
@@ -62,6 +71,10 @@ export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
       if (attempt.end === "answered") turns += 1;
     },
     attempts: () => [...attempts],
-    spent: () => ({ turns, microDollars }),
+    spent: () => ({
+      turns,
+      microDollars,
+      costKnown: attempts.every((attempt) => attempt.costKnown),
+    }),
   };
 }

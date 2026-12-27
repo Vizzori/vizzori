@@ -113,8 +113,10 @@ function named(what: string, paths: readonly string[]): string {
   return `${what}: ${names}${more > 0 ? `, and ${more} more` : ""}`;
 }
 
-function costs({ microDollars, tookMs }: RunRecord, model: string): string {
-  return `${oneLine(model)}, $${dollars(microDollars, 4)}, ${duration(tookMs)}`;
+function costs(record: RunRecord, model: string): string {
+  const { microDollars, costKnown, tookMs } = record;
+  const price = `${costKnown ? "" : "at least "}$${dollars(microDollars, 4)}`;
+  return `${oneLine(model)}, ${price}, ${duration(tookMs)}`;
 }
 
 function reasonOf(

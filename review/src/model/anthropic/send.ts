@@ -9,6 +9,8 @@ import { requestOf } from "./request.ts";
 export interface Sent {
   readonly end: ReadAnswer | TryAgain | { readonly kind: "stopped" };
   readonly tokens: Tokens;
+  /** False when the request may cost more than `tokens` say: its answer did not come to an end. */
+  readonly costKnown: boolean;
   readonly requestId: string | undefined;
 }
 
@@ -48,12 +50,16 @@ export async function send(
           ? failed("answer unreadable", "its token counts are not numbers")
           : readAnswer(message),
       tokens: tokens ?? NO_TOKENS,
+      costKnown: tokens !== undefined,
       requestId: stream.request_id ?? undefined,
     };
   } catch (error) {
     return {
       end: signal.aborted ? { kind: "stopped" } : failureOf(error, address.key),
       tokens: readTokens(stream.currentMessage?.usage) ?? NO_TOKENS,
+      // With a status the other side turned the request away, and that is free.
+      costKnown:
+        error instanceof Anthropic.APIError && error.status !== undefined,
       requestId: stream.request_id ?? undefined,
     };
   }

@@ -47,6 +47,7 @@ export async function runReview(
   const meter = startMeter(limits, cancel);
   const result = await review(connection, order, meter);
   const attempts = meter.attempts();
+  const { microDollars, costKnown } = meter.spent();
   const record: RunRecord = {
     format: 1,
     startedAt,
@@ -63,7 +64,8 @@ export async function runReview(
     instructionsHash: instructionsHash(order.definition),
     attempts,
     tokens: sumOf(attempts.map(({ tokens }) => tokens)),
-    microDollars: meter.spent().microDollars,
+    microDollars,
+    costKnown,
   };
   const stored = await storeRecord(place, record);
   return stored.ok ? { ok: true, record } : stored;
