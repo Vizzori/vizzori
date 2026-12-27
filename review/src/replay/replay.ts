@@ -1,0 +1,127 @@
+import { join } from "node:path";
+import type { ModelConnection } from "../model/ask.ts";
+import type { Outcome, RunRecord } from "../record/record.ts";
+import { takePlace } from "../record/store.ts";
+import type { ReviewerDefinition } from "../reviewer/definition.ts";
+import { runReview } from "../think/runner.ts";
+import { fileFor, readPastRuns, runOf, type PastRun } from "./results.ts";
+import type { OldPullRequest } from "./set.ts";
+
+export interface ReplayOrder {
+  readonly definition: ReviewerDefinition;
+  readonly pullRequests: readonly OldPullRequest[];
+  /** How often each pull request is reviewed. One run says little: the next may say something else. */
+  readonly runs: number;
+  /** In millionths of a dollar, for this call. */
+  readonly budget: number;
+  /** Where the results of this reviewer are. */
+  readonly folder: string;
+}
+
+export interface Replayed {
+  readonly pullRequests: readonly ReplayedPullRequest[];
+  /** What this call added, whether it happened or not. */
+  readonly added: readonly PastRun[];
+  readonly stop: ReplayStop | undefined;
+}
+
+export interface ReplayedPullRequest {
+  readonly id: string;
+  readonly knownBugs: number;
+  /** Runs that happened, on these commits. */
+  readonly runs: readonly PastRun[];
+}
+
+/** Why no further run began. */
+export type ReplayStop =
+  | { readonly kind: "cancelled" | "budget" | "money spent" | "pass closed" }
+  | { readonly kind: "no record"; readonly problem: string };
+
+/** Hears of each run when it ends. */
+export type OnRun = (id: string, round: number, record: RunRecord) => void;
+
+/**
+ * Reviews old pull requests, one after the other, as if they were new. Every one gets its first run
+ * before any gets its second, so a replay that stops early has seen as many of them as it could.
+ *
+ * Runs that are in the folder already count and are not paid for again. A run that did not happen
+ * does not count, and the next call repeats it.
+ */
+export async function runReplay(
+  connection: ModelConnection,
+  { definition, pullRequests, runs, budget, folder }: ReplayOrder,
+  cancel: AbortSignal,
+  onRun: OnRun,
+): Promise<Replayed> {
+  const tallies = await Promise.all(
+    pullRequests.map(async (one) => {
+      const past = await readPastRuns(folder, one.id);
+      return {
+        ...one,
+        next: past.next,
+        runs: past.runs.filter(
+          (run) =>
+            run.happened &&
+            run.base === one.base &&
+            run.head === one.head.commit,
+        ),
+      };
+    }),
+  );
+  const added: PastRun[] = [];
+  const most = definition.limits.microDollars;
+  let left = budget;
+
+  const goOn = async (): Promise<ReplayStop | undefined> => {
+    for (let round = 1; round <= runs; round += 1) {
+      for (const tally of tallies) {
+        if (tally.runs.length >= round) continue;
+        if (cancel.aborted) return { kind: "cancelled" };
+        if (left < most) return { kind: "budget" };
+        const { id, head, base } = tally;
+        const place = await takePlace(join(folder, fileFor(id, tally.next)));
+        if (!place.ok) return { kind: "no record", problem: place.problem };
+        tally.next += 1;
+        const end = await runReview(
+          connection,
+          { head, base, definition, timeLimitMs: undefined },
+          place.place,
+          cancel,
+        );
+        if (!end.ok) return { kind: "no record", problem: end.problem };
+        const run = runOf(end.record);
+        added.push(run);
+        if (run.happened) tally.runs.push(run);
+        // What nobody knows the price of may have cost all it was allowed to.
+        left -= run.costKnown
+          ? run.microDollars
+          : Math.max(run.microDollars, most);
+        onRun(id, round, end.record);
+        const stop = stopAfter(end.record.outcome);
+        if (stop !== undefined) return stop;
+      }
+    }
+    return undefined;
+  };
+
+  const stop = await goOn();
+  return {
+    pullRequests: tallies.map(({ id, bugs, runs: done }) => ({
+      id,
+      knownBugs: bugs.length,
+      runs: done,
+    })),
+    added,
+    stop,
+  };
+}
+
+/** Some failures belong to one pull request, and some would come again with the next one. */
+function stopAfter(outcome: Outcome): ReplayStop | undefined {
+  if (outcome.kind === "stopped" && outcome.by === "cancelled")
+    return { kind: "cancelled" };
+  if (outcome.kind !== "failed") return undefined;
+  if (outcome.reason === "budget spent") return { kind: "money spent" };
+  if (outcome.reason === "pass closed") return { kind: "pass closed" };
+  return undefined;
+}

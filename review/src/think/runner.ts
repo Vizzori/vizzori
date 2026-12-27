@@ -61,7 +61,7 @@ export async function runReview(
       settings: "release",
       timeLimit: timeLimitMs === undefined ? "release" : "command line",
     },
-    instructionsHash: instructionsHash(order.definition),
+    instructionsHash: instructionsHash(order.definition, head),
     attempts,
     tokens: sumOf(attempts.map(({ tokens }) => tokens)),
     microDollars,

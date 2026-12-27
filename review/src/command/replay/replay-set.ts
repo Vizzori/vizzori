@@ -1,0 +1,81 @@
+import { join, resolve } from "node:path";
+import { runReplay } from "../../replay/replay.ts";
+import { folderFor } from "../../replay/results.ts";
+import { readSet } from "../../replay/set.ts";
+import { readDefinition } from "../../reviewer/definition.ts";
+import { instructionsHash } from "../../think/finder/finder.ts";
+import {
+  connectionOf,
+  gitOf,
+  messageOf,
+  misunderstood,
+  type Answer,
+  type Surroundings,
+} from "../answer.ts";
+import { USAGE, type ReplayOptions } from "../options.ts";
+import { count, dollars, indent, shortReportOf } from "../report.ts";
+import { summaryOf, whyIncomplete } from "./summary.ts";
+
+const didNotBegin = (reason: string): Answer => ({
+  code: 1,
+  err: `The replay did not begin: ${indent(reason).trimStart()}\n`,
+});
+
+/** `vizzori review replay`: the reviewer of this release on old pull requests. */
+export async function replaySet(
+  options: ReplayOptions,
+  surroundings: Surroundings,
+): Promise<Answer> {
+  try {
+    return await replay(options, surroundings);
+  } catch (error) {
+    return didNotBegin(messageOf(error));
+  }
+}
+
+async function replay(
+  { set, runs, budget }: ReplayOptions,
+  surroundings: Surroundings,
+): Promise<Answer> {
+  const { cancel, tell } = surroundings;
+  const reviewer = await readDefinition("bugs");
+  if (!reviewer.ok)
+    return didNotBegin(`the reviewer cannot be read: ${reviewer.problem}`);
+  const { definition } = reviewer;
+  const most = definition.limits.microDollars;
+  if (budget < most)
+    return misunderstood(
+      `--budget has to be enough for one run: at least $${dollars(most, 2)}`,
+      USAGE,
+    );
+  const model = connectionOf(surroundings);
+  if (!model.ok) return didNotBegin(model.problem);
+
+  const home = resolve(surroundings.folder, set);
+  const read = await readSet(home, gitOf(surroundings), cancel);
+  if (!read.ok) return didNotBegin(read.problems.join("\n"));
+  const { pullRequests } = read;
+  const [first] = pullRequests;
+  if (first === undefined) return didNotBegin("the set is empty");
+
+  const folder = join(
+    home,
+    "results",
+    folderFor(definition, instructionsHash(definition, first.head)),
+  );
+  tell(
+    `${definition.id} reviews ${count(pullRequests.length, "old pull request")} with ${definition.model}, ${runs} times each, for at most $${dollars(budget, 2)}. Ctrl+C stops it.\n`,
+  );
+  const replayed = await runReplay(
+    model.connection,
+    { definition, pullRequests, runs, budget, folder },
+    cancel,
+    (id, round, record) =>
+      tell(`${id}, run ${round} of ${runs}: ${shortReportOf(record)}\n`),
+  );
+  const out = `${summaryOf(replayed, runs)}\nRecords: ${folder}\n`;
+  const why = whyIncomplete(replayed, { runs, budget });
+  return why === undefined
+    ? { code: 0, out }
+    : { code: 1, out, err: `The replay is not complete: ${why}\n` };
+}

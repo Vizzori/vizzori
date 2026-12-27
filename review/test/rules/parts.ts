@@ -5,11 +5,12 @@
  */
 export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
   cli: ["command"],
-  command: ["finding", "git", "model", "record", "reviewer", "think"],
+  command: ["finding", "git", "model", "record", "replay", "reviewer", "think"],
   finding: [],
   git: [],
   model: [],
   record: ["finding", "git", "model", "reviewer"],
+  replay: ["finding", "git", "model", "record", "reviewer", "shape", "think"],
   reviewer: ["finding", "model", "shape"],
   shape: [],
   think: ["finding", "git", "model", "record", "reviewer", "shape"],

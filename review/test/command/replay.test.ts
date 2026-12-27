@@ -1,0 +1,183 @@
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { DIVISION, findings } from "./command.ts";
+import { oldPullRequest, replayDesk, SECRET } from "./replay-desk.ts";
+
+/** A finding on the one line an old pull request adds. */
+const about = (id: string): object => ({
+  ...DIVISION,
+  path: `${id}.ts`,
+  from_line: 1,
+  to_line: 1,
+});
+
+const bodies = (requests: readonly { readonly body: unknown }[]): string[] =>
+  requests.map(({ body }) => JSON.stringify(body));
+
+describe("REVIEW-REPLAY: the reviewer runs on a set of old pull requests", () => {
+  test("each one the configured number of times, and one time each first", async () => {
+    const [apples, pears] = [oldPullRequest("apples"), oldPullRequest("pears")];
+    const desk = await replayDesk(
+      [
+        findings(about("apples")),
+        findings(),
+        findings(),
+        findings(about("pears"), about("pears")),
+      ],
+      [apples.entry, { ...pears.entry, bugs: [] }],
+    );
+
+    const { code, out, err } = await desk.replay("--runs", "2").ended;
+
+    expect(code).toBe(0);
+    expect(out).toContain("4 of 4 runs happened.");
+    expect(out).toContain("apples: 2 of 2 runs, findings 1, 0; 1 known bug\n");
+    expect(out).toContain("pears: 2 of 2 runs, findings 0, 2; no known bug\n");
+    // 10,000 tokens in at $4 for a million, and 500 out at $20.
+    expect(out).toContain(
+      "A run cost $0.0500 on average and $0.0500 at most.\nThis call cost $0.2000.\n",
+    );
+    expect(out).toContain(
+      "Nobody has compared the findings with the known bugs",
+    );
+    expect(err).toContain("apples, run 1 of 2: 1 finding, $0.0500, ");
+    const asked = bodies(desk.run.requests());
+    expect(
+      asked.map((body) => (body.includes("apples()") ? "apples" : "pears")),
+    ).toEqual(["apples", "pears", "apples", "pears"]);
+    expect(desk.results()).toEqual([
+      "apples-1.json",
+      "apples-2.json",
+      "pears-1.json",
+      "pears-2.json",
+    ]);
+  });
+
+  test("three times, when nobody says how often", async () => {
+    const desk = await replayDesk(
+      [findings(), findings(), findings()],
+      [oldPullRequest("apples").entry],
+    );
+
+    const { out } = await desk.replay().ended;
+
+    expect(out).toContain("3 of 3 runs happened.");
+  });
+
+  test("the model hears nothing of the known bugs, and nothing of a set", async () => {
+    const desk = await replayDesk(
+      [findings()],
+      [oldPullRequest("apples").entry],
+    );
+
+    await desk.replay("--runs", "1").ended;
+
+    const [body = ""] = bodies(desk.run.requests());
+    expect(body).toContain("apples()");
+    expect(body).not.toContain(SECRET);
+    expect(body).not.toMatch(/known|replay/i);
+  });
+
+  test("the old repositories stay as they were", async () => {
+    const old = oldPullRequest("apples");
+    const before = readdirSync(old.repository.folder, { recursive: true });
+    const desk = await replayDesk([findings()], [old.entry]);
+
+    await desk.replay("--runs", "1").ended;
+
+    expect(readdirSync(old.repository.folder, { recursive: true })).toEqual(
+      before,
+    );
+  });
+});
+
+describe("what is paid for is not run again", () => {
+  test("a second call adds the runs that are missing", async () => {
+    const desk = await replayDesk(
+      [findings(), findings(about("apples"))],
+      [oldPullRequest("apples").entry],
+    );
+
+    await desk.replay("--runs", "1").ended;
+    const second = await desk.replay("--runs", "2").ended;
+    const third = await desk.replay("--runs", "2").ended;
+
+    expect(second.out).toContain("2 of 2 runs happened, 1 of them before.");
+    expect(second.out).toContain("findings 0, 1;");
+    expect(second.out).toContain("This call cost $0.0500.");
+    expect(third.code).toBe(0);
+    expect(third.out).toContain("2 of 2 runs happened, 2 of them before.");
+    expect(third.out).toContain("This call cost $0.0000.");
+    expect(desk.run.requests()).toHaveLength(2);
+  });
+
+  test("REVIEW-FAIL-LOUD: a run that did not happen is not counted, and the next call repeats it", async () => {
+    const desk = await replayDesk(
+      [{ kind: "refusal" }, findings(), findings()],
+      [oldPullRequest("apples").entry, oldPullRequest("pears").entry],
+    );
+
+    const first = await desk.replay("--runs", "1").ended;
+    const second = await desk.replay("--runs", "1").ended;
+
+    expect(first.code).toBe(1);
+    expect(first.err).toContain(
+      "apples, run 1 of 1: did not happen: the model refused",
+    );
+    expect(first.err).toContain("The replay is not complete");
+    expect(first.out).toContain("1 of 2 runs happened.");
+    expect(first.out).toContain("apples: 0 of 1 runs; 1 known bug\n");
+    expect(second.code).toBe(0);
+    expect(second.out).toContain("2 of 2 runs happened, 1 of them before.");
+    expect(desk.results()).toEqual([
+      "apples-1.json",
+      "apples-2.json",
+      "pears-1.json",
+    ]);
+  });
+
+  test("a run on other commits is another run", async () => {
+    const [apples, pears] = [oldPullRequest("apples"), oldPullRequest("pears")];
+    const desk = await replayDesk([findings(), findings()], [apples.entry]);
+
+    await desk.replay("--runs", "1").ended;
+    desk.write([{ ...pears.entry, id: "apples" }]);
+    const { out } = await desk.replay("--runs", "1").ended;
+
+    expect(out).toContain("1 of 1 runs happened.");
+    expect(desk.run.requests()).toHaveLength(2);
+  });
+
+  const damages: readonly (readonly [string, (text: string) => string])[] = [
+    ["it is cut", (text) => text.slice(0, -20)],
+    [
+      "a field is missing",
+      (text) => text.replace(/^ {2}"costKnown"/m, '  "cost"'),
+    ],
+    ["it is of another format", (text) => text.replace(": 1,", ": 2,")],
+  ];
+  test.each(damages)(
+    "a result that cannot be read stops the replay before it costs anything: %s",
+    async (_name, damage) => {
+      const desk = await replayDesk(
+        [findings()],
+        [oldPullRequest("apples").entry],
+      );
+      await desk.replay("--runs", "1").ended;
+      const results = join(desk.folder, "results");
+      const [reviewer = ""] = readdirSync(results);
+      const file = join(results, reviewer, "apples-1.json");
+      const text = readFileSync(file, "utf8");
+      expect(damage(text)).not.toBe(text);
+      writeFileSync(file, damage(text));
+
+      const { code, out, err } = await desk.replay("--runs", "1").ended;
+
+      expect(code).toBe(1);
+      expect(err).toContain("apples-1.json cannot be read");
+      expect(out).toBe("");
+      expect(desk.run.requests()).toHaveLength(1);
+    },
+  );
+});

@@ -2,7 +2,15 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { askModel, type ModelConnection } from "../../src/model/ask.ts";
 import type { RunMeter } from "../../src/model/meter.ts";
 import type { Question } from "../../src/model/question.ts";
-import { fakeModel, meterOf, MODEL, say, TOKEN, type Step } from "./fake.ts";
+import {
+  fakeModel,
+  meterOf,
+  MODEL,
+  say,
+  TOKEN,
+  type Step,
+  wire,
+} from "./fake.ts";
 
 const QUESTION: Question = {
   model: MODEL,
@@ -405,49 +413,4 @@ function json(status: number, body: object): Step {
 
 function problem(status: number, error: object): Step {
   return json(status, { type: "error", error });
-}
-
-/** An answer whose token counts are given as they are, right or wrong. */
-function wire(usage: Readonly<Record<string, unknown>>): Step {
-  const events = [
-    {
-      type: "message_start",
-      message: {
-        id: "msg_1",
-        type: "message",
-        role: "assistant",
-        model: MODEL,
-        content: [],
-        stop_reason: null,
-        usage,
-      },
-    },
-    {
-      type: "content_block_start",
-      index: 0,
-      content_block: { type: "text", text: "" },
-    },
-    {
-      type: "content_block_delta",
-      index: 0,
-      delta: { type: "text_delta", text: "Fine." },
-    },
-    { type: "content_block_stop", index: 0 },
-    {
-      type: "message_delta",
-      delta: { stop_reason: "end_turn" },
-      usage: { output_tokens: 1 },
-    },
-    { type: "message_stop" },
-  ];
-  return {
-    kind: "raw",
-    status: 200,
-    headers: { "content-type": "text/event-stream" },
-    body: events
-      .map(
-        (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
-      )
-      .join(""),
-  };
 }

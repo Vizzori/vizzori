@@ -58,9 +58,22 @@ function systemText({ task }: ReviewerDefinition): string {
   return `${task}\n\n${HOW_TO_ANSWER}`;
 }
 
-/** Names everything a reviewer is told before it sees a change. Another text has another hash. */
-export function instructionsHash(definition: ReviewerDefinition): string {
-  const told = JSON.stringify([systemText(definition), FINDINGS_FORM.schema]);
+/**
+ * Names everything a reviewer is told before it sees a change: its task, the form of its answer, and
+ * its tools. Another word in any of them gives another hash.
+ */
+export function instructionsHash(
+  definition: ReviewerDefinition,
+  head: Snapshot,
+): string {
+  const tools = readOnlyTools(head, () => {}).map(
+    ({ name, description, inputSchema }) => [name, description, inputSchema],
+  );
+  const told = JSON.stringify([
+    systemText(definition),
+    FINDINGS_FORM.schema,
+    tools,
+  ]);
   return createHash("sha256").update(told).digest("hex");
 }
 

@@ -1,0 +1,58 @@
+import type { GitProgram } from "../git/process.ts";
+import { readModelAddress } from "../model/address.ts";
+import type { ModelConnection } from "../model/ask.ts";
+
+/** What the command says, and the exit code it says it with. */
+export interface Answer {
+  readonly code: 0 | 1 | 2;
+  readonly out?: string;
+  readonly err?: string;
+}
+
+/** What the command finds around it when it starts. Nothing else is read from there later. */
+export interface Surroundings {
+  readonly folder: string;
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  /** The home folder of the person. */
+  readonly home: string;
+  readonly cancel: AbortSignal;
+  /** Says something before the answer is there. */
+  readonly tell: (text: string) => void;
+}
+
+export const misunderstood = (problem: string, usage: string): Answer => ({
+  code: 2,
+  err: `${problem}\n\n${usage}`,
+});
+
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const GIT_TIME_LIMIT_MS = 60_000;
+
+export function gitOf({ environment }: Surroundings): GitProgram {
+  return {
+    searchPath: environment["PATH"] ?? "",
+    timeLimitMs: GIT_TIME_LIMIT_MS,
+  };
+}
+
+/** How long we bear with a model. */
+const PATIENCE: Omit<ModelConnection, "address"> = {
+  attempts: 4,
+  firstPauseMs: 3_000,
+  // The provider sends a sign of life every half a minute while the model thinks.
+  silenceLimitMs: 120_000,
+};
+
+export function connectionOf({
+  environment,
+}: Surroundings):
+  | { readonly ok: true; readonly connection: ModelConnection }
+  | { readonly ok: false; readonly problem: string } {
+  const read = readModelAddress(environment);
+  return read.ok
+    ? { ok: true, connection: { ...PATIENCE, address: read.address } }
+    : read;
+}

@@ -40,6 +40,21 @@ export function reportOf(record: RunRecord): {
   }
 }
 
+/** One run among many, on one line, unless the reason of a failure needs more. */
+export function shortReportOf(record: RunRecord): string {
+  const { outcome, findings } = record;
+  const cost = `${priceOf(record)}, ${duration(record.tookMs)}`;
+  switch (outcome.kind) {
+    case "done":
+      return `${count(findings.length, "finding")}, ${cost}`;
+    case "nothing to review":
+      return `${nothingToReview(record)} ${cost}`;
+    case "stopped":
+    case "failed":
+      return `did not happen: ${indent(reasonOf(outcome, record)).trimStart()}\n   ${cost}`;
+  }
+}
+
 /** The one way to say it. The reason may quote a stranger. */
 export function noReview(reason: string): string {
   return `The review did not happen: ${indent(reason).trimStart()}`;
@@ -114,9 +129,14 @@ function named(what: string, paths: readonly string[]): string {
 }
 
 function costs(record: RunRecord, model: string): string {
-  const { microDollars, costKnown, tookMs } = record;
-  const price = `${costKnown ? "" : "at least "}$${dollars(microDollars, 4)}`;
-  return `${oneLine(model)}, ${price}, ${duration(tookMs)}`;
+  return `${oneLine(model)}, ${priceOf(record)}, ${duration(record.tookMs)}`;
+}
+
+export function priceOf({
+  microDollars,
+  costKnown,
+}: Pick<RunRecord, "microDollars" | "costKnown">): string {
+  return `${costKnown ? "" : "at least "}$${dollars(microDollars, 4)}`;
 }
 
 function reasonOf(
@@ -157,7 +177,7 @@ const REASONS: Readonly<
   "something broke": "something broke on the way.",
 };
 
-function indent(text: string): string {
+export function indent(text: string): string {
   return showInvisible(text.replace(/\r\n?/g, "\n"))
     .trim()
     .split("\n")
@@ -168,10 +188,10 @@ function indent(text: string): string {
 const oneLine = (text: string): string =>
   showInvisible(text.replace(/\s+/g, " "));
 
-const count = (number: number, what: string): string =>
+export const count = (number: number, what: string): string =>
   `${number} ${what}${number === 1 ? "" : "s"}`;
 
-const dollars = (microDollars: number, digits: number): string =>
+export const dollars = (microDollars: number, digits: number): string =>
   (microDollars / 1_000_000).toFixed(digits);
 
 export function duration(ms: number): string {

@@ -42,6 +42,18 @@ export interface RunRecord {
   readonly costKnown: boolean;
 }
 
+/** A review that had nothing to look at happened as well. */
+export function happened(kind: Outcome["kind"]): boolean {
+  switch (kind) {
+    case "done":
+    case "nothing to review":
+      return true;
+    case "stopped":
+    case "failed":
+      return false;
+  }
+}
+
 export type Outcome =
   | {
       readonly kind: "done";
