@@ -74,6 +74,25 @@ describe("REVIEW-REPLAY: a known bug is found when two runs of three found it", 
     expect(out).toContain("was found in 1 of 1 pull request ");
   });
 
+  test("a finding that names two places is about a bug in either", async () => {
+    const line = "apples();\n";
+    const desk = await replayDesk(
+      [
+        findings(
+          about("apples", { severity: "low" }),
+          about("apples", { from_line: 2, to_line: 2 }),
+        ),
+        same("yes"),
+      ],
+      [oldPullRequest("apples", 2, [line, line]).entry],
+    );
+
+    const { out } = await desk.replay("--runs", "1").ended;
+
+    expect(out).toContain("bug 1, apples.ts:1: found, in 1 of 1 run\n");
+    expect(out).toContain("Worth fixing: 1 of 1 finding");
+  });
+
   test("a run that did not happen leaves the bug open", async () => {
     const desk = await replayDesk(
       [findings(about("apples")), { kind: "refusal" }, findings(), same("yes")],

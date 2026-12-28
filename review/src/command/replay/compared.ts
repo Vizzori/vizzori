@@ -10,7 +10,8 @@ import {
   tallyFindings,
   type BugState,
 } from "../../replay/compare/tally.ts";
-import { count, indent, whyFailed } from "../report.ts";
+import { indent } from "../finding-text.ts";
+import { count, whyFailed } from "../report.ts";
 
 /** One line for each known bug of a pull request. */
 export function bugLinesOf(

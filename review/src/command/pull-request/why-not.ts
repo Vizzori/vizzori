@@ -1,5 +1,5 @@
 import type { HostProblem } from "../../host/request.ts";
-import { indent } from "../report.ts";
+import { indent } from "../finding-text.ts";
 
 /** Why a code host did not do what we asked, for a person. */
 export function whyNot({ reason, detail }: HostProblem): string {

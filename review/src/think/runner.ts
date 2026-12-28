@@ -56,7 +56,7 @@ export async function runReview(
   const attempts = meter.attempts();
   const { microDollars, costKnown } = meter.spent();
   const record: RunRecord = {
-    format: 3,
+    format: 4,
     startedAt,
     tookMs: Math.round(performance.now() - started),
     repository: head.gitFolder,
@@ -133,7 +133,7 @@ async function review(
       dropped,
       // A review that did not happen shows nothing, whatever was confirmed in it.
       ...(outcome.kind === "done"
-        ? { selection: selectFindings(findings, maxFindings) }
+        ? { selection: selectFindings(findings, { most: maxFindings, change }) }
         : {}),
     };
   } catch (error) {
@@ -174,7 +174,7 @@ function without(
       read,
     },
     findings: [],
-    selection: { shown: [], leftOut: 0 },
+    selection: { shown: [], leftOut: [] },
     dropped: [],
   };
 }

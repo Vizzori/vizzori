@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { keptCode } from "../../code/kept.ts";
+import { CEILINGS } from "../../collect/settings/merge.ts";
 import { readHostAccess, type HostAccess } from "../../host/address.ts";
 import { checkAgain } from "../../publish/check.ts";
 import {
@@ -8,10 +9,23 @@ import {
   writeMessage,
   type Message,
 } from "../../publish/message.ts";
+import {
+  readRecordLine,
+  signerFor,
+  writeRecordLine,
+} from "../../publish/record-line.ts";
+import {
+  compareWithShown,
+  NOTHING_SHOWN,
+  type News,
+  type Result,
+} from "../../publish/shown.ts";
 import { readRecord } from "../../record/read.ts";
+import { happened } from "../../record/record.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { gitOf, messageOf, type Answer, type Surroundings } from "../answer.ts";
-import { count, indent, noReview, publicReportOf } from "../report.ts";
+import { indent, showEarlier } from "../finding-text.ts";
+import { count, noReview, publicReportOf } from "../report.ts";
 import { readRelease, stateFolder } from "../review/conduct.ts";
 import type { MessageSource } from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
@@ -37,19 +51,59 @@ export async function publish(
     const made =
       source.kind === "record"
         ? await fromRecord(source.file, { definition, place }, surroundings)
-        : fromReason(source, definition);
+        : fromReason(source);
     if (!made.ok) return notWritten(made.problem);
-    const { message, warning } = made;
-    const written = await writeMessage(place.messages(key), message, cancel);
+    const { result, settings, warning, beganAt } = made;
+
+    const messages = place.messages(key);
+    const before = await findMessage(messages, cancel);
+    if (!before.ok) return notWritten(whyNot(before));
+    const sign = signerFor(key, place);
+    const known =
+      before.value === undefined
+        ? NOTHING_SHOWN
+        : readRecordLine(before.value.record, sign);
+    const memory = known ?? NOTHING_SHOWN;
+    if (beganAt !== undefined && beganAt < memory.beganAt)
+      return notWritten(
+        "it already holds the result of a review that began later.",
+      );
+    const { news, shown } = compareWithShown(memory.shown, result);
+    const record = writeRecordLine(
+      { beganAt: beganAt ?? memory.beganAt, shown },
+      sign,
+    );
+    if (record === undefined)
+      return notWritten("there are too many findings to remember.");
+
+    const notices = [
+      ...(known === undefined ? [NOT_KNOWN] : []),
+      ...(warning === undefined ? [] : [warning]),
+    ];
+    const message: Message = {
+      reviewer: definition.id,
+      commit: result.commit,
+      settings,
+      record,
+      report: [...notices, ...made.report(news)].map((untrusted) => ({
+        untrusted,
+      })),
+    };
+    const written = await writeMessage(messages, message, cancel);
     if (!written.ok) return notWritten(whyNot(written));
-    const out = `Message: ${written.value}\n`;
-    return warning === undefined
-      ? { code: 0, out }
-      : { code: 1, out, err: `${warning}\n` };
+    return {
+      code: warning === undefined ? 0 : 1,
+      out: `Message: ${written.value}\n`,
+      err: notices.map((notice) => `${notice}\n`).join(""),
+    };
   } catch (error) {
     return notWritten(cancel.aborted ? "it was stopped." : messageOf(error));
   }
 }
+
+/** Nobody can tell who it was, and a new key makes every old signature worthless. */
+const NOT_KNOWN =
+  "What this message showed before is not known: its record was changed or removed, or the key that writes is a new one. So a finding may come as new again.";
 
 /** `vizzori review publish --check`: a review nobody could be told of would cost as much as any other. */
 export async function checkAccess(
@@ -66,26 +120,35 @@ export async function checkAccess(
 type Made =
   | {
       readonly ok: true;
-      readonly message: Message;
+      readonly result: Result;
+      readonly settings: Message["settings"];
+      /** In milliseconds. Not known when there is no record of the review. */
+      readonly beganAt: number | undefined;
       /** For whoever runs vizzori: something is wrong with it. */
       readonly warning: string | undefined;
+      readonly report: (news: News) => readonly string[];
     }
   | { readonly ok: false; readonly problem: string };
 
-function fromReason(
-  source: Extract<MessageSource, { readonly kind: "reason" }>,
-  { id }: ReviewerDefinition,
-): Made {
-  const { commit, settings, reason } = source;
-  const report = [{ untrusted: noReview(reason) }];
-  const message = { reviewer: id, commit, settings, report };
-  return { ok: true, message, warning: undefined };
+function fromReason({
+  commit,
+  settings,
+  reason,
+}: Extract<MessageSource, { readonly kind: "reason" }>): Made {
+  return {
+    ok: true,
+    result: { commit, happened: false, found: [], most: 0 },
+    settings,
+    beganAt: undefined,
+    warning: undefined,
+    report: ({ earlier }) => [noReview(reason), ...showEarlier(earlier)],
+  };
 }
 
 async function fromRecord(
   name: string,
   {
-    definition: { id, kinds },
+    definition: { kinds },
     place,
   }: Pick<HostAccess, "place"> & { readonly definition: ReviewerDefinition },
   surroundings: Surroundings,
@@ -94,8 +157,14 @@ async function fromRecord(
   const stored = readRecord(await readFile(file, "utf8"));
   if (stored === undefined)
     return { ok: false, problem: `${file} is no record that can be read.` };
+  // The record may say what it likes, so what it could do harm with has a limit here.
+  const most = Math.min(stored.settings.maxFindings, CEILINGS.maxFindings);
+  const record = {
+    ...stored,
+    settings: { ...stored.settings, maxFindings: most },
+  };
   const checked = await checkAgain(
-    stored,
+    record,
     {
       code: keptCode(stateFolder(surroundings), place),
       program: gitOf(surroundings),
@@ -104,25 +173,24 @@ async function fromRecord(
     surroundings.cancel,
   );
   if (!checked.ok) return checked;
-  const { record, withheld } = checked;
-  const warning =
-    withheld === 0
-      ? undefined
-      : `${count(withheld, "finding")} did not pass the last check. ${withheld === 1 ? "It is" : "They are"} only in the record.`;
-  const { head, sources } = record;
-  const paragraphs = [
-    ...(warning === undefined ? [] : [warning]),
-    ...publicReportOf(record),
-  ];
+  const { found, withheld } = checked;
+  const { head, sources, startedAt, outcome } = record;
   return {
     ok: true,
-    warning,
-    message: {
-      reviewer: id,
+    result: {
       commit: head,
-      settings: sources.file ?? "the release",
-      report: paragraphs.map((untrusted) => ({ untrusted })),
+      happened: happened(outcome.kind),
+      found,
+      most,
     },
+    settings: sources.file ?? "the release",
+    // A time in the future would keep every later review out.
+    beganAt: Math.min(Date.parse(startedAt), Date.now()),
+    warning:
+      withheld === 0
+        ? undefined
+        : `${count(withheld, "finding")} did not pass the last check. ${withheld === 1 ? "It is" : "They are"} only in the record.`,
+    report: (news) => publicReportOf(record, news),
   };
 }
 

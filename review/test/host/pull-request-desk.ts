@@ -4,6 +4,7 @@ import {
   emptyFolder,
   start,
   type Ended,
+  type Files,
   type Started,
 } from "../command/command.ts";
 import { TOKEN } from "../model/names.ts";
@@ -31,6 +32,10 @@ export interface PullRequestDesk {
   review(...more: string[]): Promise<Ended>;
   /** What vizzori wrote, in the order it was written. */
   messages(): readonly string[];
+  /** The one message there is. */
+  message(): string;
+  /** Another commit in the pull request. Returns its name. */
+  push(files: Files): string;
 }
 
 /** All that the review of a pull request needs: a host with one, and a model that answers by the steps. */
@@ -58,6 +63,10 @@ export async function pullRequestDesk(
       folder,
       environment,
     });
+  const messages = (): readonly string[] =>
+    host.state.comments
+      .filter(({ author }) => author === VIZZORI)
+      .map(({ body }) => body);
   return {
     host,
     run,
@@ -67,9 +76,19 @@ export async function pullRequestDesk(
     environment,
     start: begin,
     review: (...more) => begin(...more).ended,
-    messages: () =>
-      host.state.comments
-        .filter(({ author }) => author === VIZZORI)
-        .map(({ body }) => body),
+    messages,
+    message() {
+      const [message, ...others] = messages();
+      if (message === undefined || others.length > 0)
+        throw new Error(`${messages().length} messages in place of one`);
+      return message;
+    },
+    push(files) {
+      repository.git("switch", "--quiet", "my-branch");
+      repository.write(files);
+      repository.commit();
+      repository.git("switch", "--quiet", "main");
+      return host.push();
+    },
   };
 }

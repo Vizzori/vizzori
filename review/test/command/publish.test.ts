@@ -8,6 +8,7 @@ import {
   type PullRequestDesk,
 } from "../host/pull-request-desk.ts";
 import {
+  branchOf,
   DIVISION,
   findings,
   recordNamedIn,
@@ -53,19 +54,22 @@ const publish = (desk: PullRequestDesk, record: string): Promise<Ended> =>
 
 /** What is in a record, for a test that forges one. */
 interface Forged {
+  startedAt: string;
+  settings: { maxFindings: number };
   head: string;
   format: number;
   findings: {
     finding: { place: { from: number; to: number } };
     verification: object;
   }[];
-  selection: {
-    shown: {
-      kind: string;
-      place: { path: string; from: number; to: number };
-      failure: { untrusted: string };
-    }[];
-  };
+  selection: { shown: ForgedFinding[]; leftOut: ForgedFinding[] };
+}
+
+interface ForgedFinding {
+  kind: string;
+  place: { path: string; from: number; to: number };
+  alsoAt: object[];
+  failure: { untrusted: string };
 }
 
 /** The second of two findings, changed by whoever took over the part that thinks. */
@@ -89,6 +93,22 @@ const forgeries: Readonly<Record<string, (record: Forged) => void>> = {
   "no failure named": ({ selection }) => {
     for (const { place, failure } of selection.shown)
       if (place.from === 1) failure.untrusted = " \n";
+  },
+  "left out, and nobody gave a verdict": (record) => {
+    const { shown, leftOut } = record.selection;
+    leftOut.push(...shown.splice(0, 1));
+    record.findings = record.findings.filter(
+      ({ finding }) => finding.place.from !== 1,
+    );
+  },
+  "one more place that nobody confirmed": ({ selection }) => {
+    for (const { place, alsoAt } of selection.shown)
+      if (place.from === 1) alsoAt.push({ ...place, side: "old" });
+  },
+  // Confirmed as well, but the lines there are others.
+  "one more place of another finding": ({ selection }) => {
+    for (const { place, alsoAt } of selection.shown)
+      if (place.from === 1) alsoAt.push({ ...place, from: 2, to: 2 });
   },
   "never proposed": (record) => {
     record.findings = record.findings.filter(
@@ -193,13 +213,51 @@ describe.each(HOSTS)("%s: the message as a step of its own", (name) => {
   });
 });
 
+test("ARCH-PUBLISH-CHECKS: a forged result shows no more than the release allows, and keeps no later one out", async () => {
+  const lines = Array.from({ length: 12 }, (_, at) => at + 1);
+  const desk = await pullRequestDesk(
+    "GitLab",
+    [
+      findings(
+        ...lines.map((line) => ({
+          ...DIVISION,
+          path: "a.ts",
+          from_line: line,
+          to_line: line,
+        })),
+      ),
+      ...lines.map(() => verdict("confirmed")),
+      findings(),
+    ],
+    branchOf({}, { "a.ts": lines.map((line) => `count(${line});\n`).join("") }),
+  );
+  const { file, text } = recordNamedIn(await reviewOnly(desk));
+  const record: Forged = JSON.parse(text);
+  record.settings.maxFindings = 1_000;
+  record.startedAt = "2999-01-01T00:00:00.000Z";
+  // The same one twice is still one.
+  record.selection.shown.push(...record.selection.shown);
+  writeFileSync(file, JSON.stringify(record));
+
+  expect((await publish(desk, file)).code).toBe(0);
+
+  expect(desk.message()).toContain("10 findings, read 1 of 1 files.");
+  expect(desk.message()).toContain(
+    "2 more were left out, because a review shows at most 10.",
+  );
+
+  expect((await desk.review()).code).toBe(0);
+  expect(desk.message()).toContain("No new findings");
+});
+
 test("REVIEW-FAIL-LOUD: a file that is no record is refused, and writes nothing", async () => {
   const desk = await pullRequestDesk("GitHub", both);
   const { text } = recordNamedIn(await reviewOnly(desk));
   const files: Readonly<Record<string, string>> = {
     "half.json": text.slice(0, 500),
-    "old.json": text.replace('"format": 3', '"format": 2'),
+    "old.json": text.replace('"format": 4', '"format": 3'),
     "kind.json": text.replaceAll('"correctness"', '"style"'),
+    "time.json": text.replace(/"startedAt": "/, '"startedAt": "soon '),
     "file.json": text.replace(
       '"sources": {',
       '"sources": { "file": "@somebody",',

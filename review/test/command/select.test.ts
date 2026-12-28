@@ -21,7 +21,9 @@ const at = (path: string, line: number, more: object = {}): object => ({
 
 /** Two new files, and a second agent that confirms every one of these findings. */
 function confirmed(...list: readonly object[]): Promise<Desk> {
-  const lines = "count();\n".repeat(12);
+  const lines = Array.from({ length: 12 }, (_, at) => `count(${at});\n`).join(
+    "",
+  );
   return deskWith(
     [findings(...list), ...list.map(() => verdict("confirmed"))],
     branchOf({}, { "a.ts": lines, "b.ts": lines }),
@@ -58,12 +60,13 @@ test("REVIEW-BUDGET: of five confirmed findings, the three most severe are shown
   ]);
   const place = (path: string, from: number): object => ({
     place: { path, from },
+    alsoAt: [],
   });
   const { record } = recordNamedIn(ended);
   expect(record).toMatchObject({
     selection: {
       shown: [place("a.ts", 12), place("b.ts", 1), place("a.ts", 2)],
-      leftOut: 2,
+      leftOut: [place("a.ts", 10), place("a.ts", 1)],
     },
     findings: Array.from({ length: 5 }, () => ({
       verification: { kind: "confirmed" },

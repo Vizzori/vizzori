@@ -1,4 +1,9 @@
-import type { Finding, Place } from "../../finding/finding.ts";
+import {
+  placesOf,
+  type Finding,
+  type Place,
+  type Selected,
+} from "../../finding/finding.ts";
 import { showInvisible } from "../../finding/untrusted.ts";
 import { shownPath } from "../../git/path.ts";
 import type { ModelConnection } from "../../model/ask.ts";
@@ -129,7 +134,7 @@ export async function compareRuns(
 
   const compare = async (
     { id, bugs }: ReplayedPullRequest,
-    finding: Finding,
+    finding: Selected,
     run: number,
   ): Promise<Omit<ComparedFinding, "place">> => {
     const name = nameOf(id, finding);
@@ -154,7 +159,7 @@ export async function compareRuns(
         finding: name,
         list: list.map((note) => note.name),
         said,
-        ...decide(finding.place, list, said),
+        ...decide(placesOf(finding), list, said),
       };
       if (list.length > 0) await storeAnswer(file, answer);
     }
@@ -271,13 +276,14 @@ function wordsOf({ problem, failure, consequence }: Finding): string {
 
 /** A finding is about one defect. When it fits two notes, the first one counts: the bugs come first. */
 function decide(
-  place: Place,
+  places: readonly Place[],
   list: readonly Note[],
   said: readonly Said[],
 ): Pick<StoredAnswer, "bug" | "repeats" | "maybe"> {
   const pairs = list.map((note, at) => ({ note, same: said[at]?.same }));
   const certain = pairs.find(
-    ({ note, same }) => same === "yes" && touch(place, note.place),
+    ({ note, same }) =>
+      same === "yes" && places.some((place) => touch(place, note.place)),
   )?.note;
   return {
     bug: certain?.bug ?? null,

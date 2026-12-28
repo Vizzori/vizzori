@@ -15,7 +15,8 @@ import {
   type Surroundings,
 } from "../answer.ts";
 import { USAGE, type ReplayOptions } from "../options.ts";
-import { count, dollars, indent, shortReportOf } from "../report.ts";
+import { indent } from "../finding-text.ts";
+import { count, dollars, shortReportOf } from "../report.ts";
 import { summaryOf, whyIncomplete } from "./summary.ts";
 
 const didNotBegin = (reason: string): Answer => ({

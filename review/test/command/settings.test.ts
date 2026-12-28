@@ -96,7 +96,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     );
     const file = { from: "settings file" };
     expect(recordNamedIn(ended).record).toMatchObject({
-      format: 3,
+      format: 4,
       settings: {
         model: "claude-opus-5-6",
         maxFindings: 1,

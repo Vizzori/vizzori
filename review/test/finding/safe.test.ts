@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SafeText } from "../../src/finding/safe.ts";
+import { SafeText } from "../../src/finding/clean/safe.ts";
 
 /** What a host gets, without the line of ours and the marks around the quotation. */
 function quoted(...texts: readonly string[]): string {

@@ -1,13 +1,11 @@
-import {
-  NEVER_SILENT,
-  type Dropped,
-  type Finding,
-} from "../finding/finding.ts";
+import { NEVER_SILENT, type Dropped } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import { SETTINGS_FILE } from "../collect/settings/file.ts";
 import type { Stop } from "../model/meter.ts";
+import type { Earlier, News } from "../publish/shown.ts";
 import type { Told } from "../record/read.ts";
 import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
+import { indent, showEarlier, showFinding } from "./finding-text.ts";
 
 /**
  * What a person reads about a run. Every number and every label comes from the record. Text of a
@@ -20,7 +18,7 @@ export function reportOf(record: Told): {
   const { kind } = record.outcome;
   return {
     failed: kind === "stopped" || kind === "failed",
-    text: paragraphsOf(record).join("\n\n"),
+    text: paragraphsOf(record, []).join("\n\n"),
   };
 }
 
@@ -28,33 +26,52 @@ export function reportOf(record: Told): {
  * What everybody who sees the pull request may read. What the other side said, or git, can name an
  * account or a folder of this computer, so it is only in the record.
  */
-export function publicReportOf(record: Told): readonly string[] {
+export function publicReportOf(
+  record: Told,
+  { fresh, leftOut, earlier }: News,
+): readonly string[] {
   const { outcome } = record;
-  return outcome.kind === "failed"
-    ? paragraphsOf({ ...record, outcome: { ...outcome, detail: "" } })
-    : paragraphsOf(record);
+  return paragraphsOf(
+    {
+      ...record,
+      outcome: outcome.kind === "failed" ? { ...outcome, detail: "" } : outcome,
+      selection: { shown: fresh, leftOut },
+    },
+    earlier,
+  );
 }
 
 /** Each finding has one of its own. */
-function paragraphsOf(record: Told): readonly string[] {
+function paragraphsOf(
+  record: Told,
+  earlier: readonly Earlier[],
+): readonly string[] {
   const { outcome } = record;
   switch (outcome.kind) {
     case "done":
       return written(
-        headline(record),
-        ...record.selection.shown.map(showFinding),
+        headline(record, earlier.length > 0),
+        ...record.selection.shown.map((finding, at) =>
+          showFinding(finding, at + 1),
+        ),
+        ...showEarlier(earlier, record.selection.shown.length),
         notes(record),
         costs(record, modelsIn(record, outcome.answeredBy)),
       );
     case "nothing to review":
-      return written(nothingToReview(record), notes(record));
+      return written(
+        nothingToReview(record),
+        ...showEarlier(earlier),
+        notes(record),
+      );
     case "off":
-      return [isOff(record)];
+      return [isOff(record), ...showEarlier(earlier)];
     case "stopped":
     case "failed":
       return written(
         noReview(reasonOf(outcome, record)),
         [whatWasProposed(record), ...whatIsNotSilent(record)].join("\n"),
+        ...showEarlier(earlier),
         costs(record, record.settings.model),
       );
   }
@@ -85,16 +102,18 @@ export function noReview(reason: string): string {
   return `The review did not happen: ${indent(reason).trimStart()}`;
 }
 
-function headline(record: Told): string {
+/** With others below that people know already, it says that these are new. */
+function headline(record: Told, others: boolean): string {
   const { findings, selection, files } = record;
   const shown = selection.shown.length;
   const all = files.changed.length + files.leftOut.length;
+  const what = others ? "new finding" : "finding";
   const read = `read ${files.read.length} of ${all} files.`;
   return [
     ...(shown === 0
-      ? [`No findings, ${read}`]
+      ? [`No ${what}s, ${read}`]
       : [
-          `${count(shown, "finding")}, ${read}`,
+          `${count(shown, what)}, ${read}`,
           `A second agent read the code and confirmed ${shown === 1 ? "it" : "each of them"}.`,
         ]),
     ...whatWasLeftOut(record),
@@ -113,9 +132,10 @@ function whatWasLeftOut({
   selection: { leftOut },
   settings: { maxFindings },
 }: Told): readonly string[] {
-  if (leftOut === 0) return [];
+  const { length } = leftOut;
+  if (length === 0) return [];
   return [
-    `${leftOut} more ${were(leftOut)} left out, because a review shows at most ${maxFindings}. ${inTheRecord(leftOut)}`,
+    `${length} more ${were(length)} left out, because a review shows at most ${maxFindings}. ${inTheRecord(length)}`,
   ];
 }
 
@@ -150,7 +170,9 @@ function proposalsOf({ findings, selection }: Told): string {
   ).length;
   return [
     count(selection.shown.length, "finding"),
-    ...(selection.leftOut === 0 ? [] : [`${selection.leftOut} left out`]),
+    ...(selection.leftOut.length === 0
+      ? []
+      : [`${selection.leftOut.length} left out`]),
     ...(others === 0 ? [] : [`${others} not confirmed`]),
   ].join(", ");
 }
@@ -159,20 +181,6 @@ function proposalsOf({ findings, selection }: Told): string {
 function whatWasProposed({ findings }: Told): string {
   if (findings.length === 0) return "";
   return `${count(findings.length, "finding")} ${were(findings.length)} proposed, and ${whyNotVerified(findings).length} not verified.`;
-}
-
-function showFinding(finding: Finding, at: number): string {
-  const { place, kind, severity, confidence } = finding;
-  const lines =
-    place.from === place.to ? place.from : `${place.from}-${place.to}`;
-  const side = place.side === "old" ? " (before the change)" : "";
-  return [
-    `${at + 1}. ${showInvisible(place.path)}:${lines}${side}`,
-    `   ${kind}, severity ${severity}, confidence ${confidence}`,
-    indent(finding.problem.untrusted),
-    indent(`Fails with: ${finding.failure.untrusted}`),
-    indent(`What follows: ${finding.consequence.untrusted}`),
-  ].join("\n");
 }
 
 function isOff({ settings: { id }, sources: { mode } }: Told): string {
@@ -305,14 +313,6 @@ const REASONS: Readonly<Record<Failed["reason"], string>> = {
   "too large": "the change is too large to read.",
   "something broke": "something broke on the way.",
 };
-
-export function indent(text: string): string {
-  return showInvisible(text.replace(/\r\n?/g, "\n"))
-    .trim()
-    .split("\n")
-    .map((line) => `   ${line}`.trimEnd())
-    .join("\n");
-}
 
 const oneLine = (text: string): string =>
   showInvisible(text.replace(/\s+/g, " "));

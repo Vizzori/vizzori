@@ -97,9 +97,8 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     const [message = "", ...others] = desk.messages();
     expect(others).toEqual([]);
     expect(message).toContain(`commit \`${after}\``);
-    expect(message).toContain("No findings, read 1 of 1 files.");
+    expect(message).toContain("No new findings, read 1 of 1 files.");
     expect(message).not.toContain(before);
-    expect(message).not.toContain(DIVISION.problem);
     expect(out).toMatch(/^Message: .*1000$/m);
   });
 
@@ -330,6 +329,5 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     // What the other side said is for whoever pays for it.
     expect(message).not.toContain("4711");
     expect(message).not.toMatch(/no findings/i);
-    expect(message).not.toContain(DIVISION.problem);
   });
 });

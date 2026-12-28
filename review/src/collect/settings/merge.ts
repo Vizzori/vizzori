@@ -11,7 +11,7 @@ import {
 import type { Wanted } from "./file.ts";
 
 /** No repository gets more than this, whatever it asks for. */
-const CEILINGS: {
+export const CEILINGS: {
   readonly maxFindings: number;
   readonly limits: RunLimits;
 } = {

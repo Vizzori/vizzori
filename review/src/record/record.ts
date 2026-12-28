@@ -1,4 +1,9 @@
-import type { Dropped, Finding, Verdict } from "../finding/finding.ts";
+import type {
+  Dropped,
+  Finding,
+  Selected,
+  Verdict,
+} from "../finding/finding.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import type { CommitSha } from "../git/commit.ts";
 import type { Attempt, Stop } from "../model/meter.ts";
@@ -10,7 +15,7 @@ import type { Sources } from "../reviewer/reviewer.ts";
 /** One run of the review. With it, what was said about a change can be checked later. */
 export interface RunRecord {
   /** Another number when a field changes its meaning, because old records stay. */
-  readonly format: 3;
+  readonly format: 4;
   readonly startedAt: string;
   readonly tookMs: number;
   /** The folder of git. */
@@ -57,12 +62,11 @@ export type Verification =
     }
   | { readonly kind: "not verified"; readonly because: WhyNot };
 
-/** What a person got to see. */
+/** What is confirmed, in the order in which it is shown. Each has the words of its repeats in it. */
 export interface Selection {
-  /** Confirmed, and with the words of its repeats in it. */
-  readonly shown: readonly Finding[];
-  /** How many more there were than a review may show. */
-  readonly leftOut: number;
+  readonly shown: readonly Selected[];
+  /** More than a review may show. */
+  readonly leftOut: readonly Selected[];
 }
 
 export function confirmedIn(

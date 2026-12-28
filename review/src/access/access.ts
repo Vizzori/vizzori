@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { inspect } from "node:util";
 
 /** A secret. Printed anywhere, by accident or on purpose, it reads `[key]`. */
@@ -11,6 +12,11 @@ export class Key {
   /** Only for the header of a request. */
   reveal(): string {
     return this.#value;
+  }
+
+  /** Only whoever has the key can make this out of the text. It does not give the key away. */
+  sign(text: string): string {
+    return createHmac("sha256", this.#value).update(text).digest("base64");
   }
 
   /** For text from the other side, which may repeat what it was sent. */

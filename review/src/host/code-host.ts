@@ -1,5 +1,5 @@
 import type { Key } from "../access/access.ts";
-import type { SafeText } from "../finding/safe.ts";
+import type { SafeText } from "../finding/clean/safe.ts";
 import { isCommitSha, type CommitSha } from "../git/commit.ts";
 import type { Check } from "../shape/shape.ts";
 import type { HostAnswer } from "./request.ts";

@@ -24,24 +24,29 @@ export function checkProposal(
   const kind = kinds.find((one) => one === proposal.kind);
   const { failure } = proposal;
   if (kind === undefined) return { ok: false, why: "another kind" };
-  if (!isInDiff(proposal.place, change))
+  if (linesAt(proposal.place, change) === undefined)
     return { ok: false, why: "outside the diff" };
   if (failure === undefined || failure.untrusted.trim() === "")
     return { ok: false, why: "no failure named" };
   return { ok: true, finding: { ...proposal, kind, failure } };
 }
 
-/** Every line of the place is in one piece of the diff. Within a piece no line is missing. */
-function isInDiff({ path, side, from, to }: Place, { files }: Change): boolean {
+/** The text of the lines, or nothing when they are not all in one piece of the diff. */
+export function linesAt(
+  { path, side, from, to }: Place,
+  { files }: Change,
+): readonly string[] | undefined {
   const file = files.find((one) => showInvisible(shownPath(one.path)) === path);
-  return (
-    from <= to &&
-    file !== undefined &&
-    file.hunks.some((hunk) => {
-      const numbers = hunk.map((line) => numberOn(side, line));
-      return numbers.includes(from) && numbers.includes(to);
-    })
-  );
+  for (const hunk of file?.hunks ?? []) {
+    // Within a piece no line is missing, so there are as many as the numbers say.
+    const lines = hunk.filter((line) => {
+      const number = numberOn(side, line);
+      return number !== undefined && from <= number && number <= to;
+    });
+    if (lines.length > 0 && lines.length === to - from + 1)
+      return lines.map(({ text }) => text);
+  }
+  return undefined;
 }
 
 function numberOn(side: Place["side"], line: DiffLine): number | undefined {

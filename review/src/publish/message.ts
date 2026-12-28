@@ -1,4 +1,4 @@
-import { SafeText } from "../finding/safe.ts";
+import { SafeText } from "../finding/clean/safe.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import type { CommitSha } from "../git/commit.ts";
 import type { Messages } from "../host/code-host.ts";
@@ -9,33 +9,41 @@ const MARK = "<!-- vizzori: review -->";
 
 const MAX_PAGES = 100;
 
-/** GitHub takes 65,536 characters. */
-const MAX_REPORT = 60_000;
+/** GitHub takes 65,536 characters. The rest is for the marks around the quotation. */
+const MAX_LENGTH = 64_000;
 
 export interface Message {
   readonly reviewer: string;
   readonly commit: CommitSha;
   /** Where they came from. Nothing when none were read. */
   readonly settings: CommitSha | "the release" | undefined;
+  /** What the message remembers, as a line of its own. */
+  readonly record: string;
   /** Paragraphs. Each may hold words of a model, so each is cleaned for itself. */
   readonly report: readonly UntrustedText[];
 }
 
+export interface Found {
+  readonly id: number;
+  /** The line where our record is, if nobody touched it. */
+  readonly record: string;
+}
+
 /**
- * The number of our message in the pull request, if there is one. Anybody can write our mark into a
- * comment, so it counts only in one that was written with this key.
+ * Our message in the pull request, if there is one. Anybody can write our mark into a comment, so it
+ * counts only in one that was written by the account of this key.
  */
 export function findMessage(
   messages: Messages,
   signal: AbortSignal,
-): Promise<HostAnswer<number | undefined>> {
+): Promise<HostAnswer<Found | undefined>> {
   return patiently(() => lookFor(messages, signal), signal);
 }
 
 async function lookFor(
   messages: Messages,
   signal: AbortSignal,
-): Promise<HostAnswer<number | undefined>> {
+): Promise<HostAnswer<Found | undefined>> {
   const account = await messages.account(signal);
   if (!account.ok) return account;
   for (let number = 1; number <= MAX_PAGES; number++) {
@@ -45,7 +53,11 @@ async function lookFor(
     const ours = comments.find(
       ({ author, body }) => author === account.value && body.startsWith(MARK),
     );
-    if (ours !== undefined) return { ok: true, value: ours.id };
+    if (ours !== undefined) {
+      // Only there: further below somebody else may have written one.
+      const [, record = ""] = ours.body.split(/\r?\n/, 2);
+      return { ok: true, value: { id: ours.id, record } };
+    }
     if (!more) return { ok: true, value: undefined };
   }
   // It may be further on. To write another one would make two.
@@ -68,7 +80,7 @@ export async function writeMessage(
     if (!found.ok) return found;
     return found.value === undefined
       ? messages.write(text, signal)
-      : messages.change(found.value, text, signal);
+      : messages.change(found.value.id, text, signal);
   }, signal);
   return written.ok
     ? { ok: true, value: messages.linkTo(written.value) }
@@ -76,17 +88,21 @@ export async function writeMessage(
 }
 
 /** Outside the quotation stands only what we know ourselves: no word of a model or a stranger. */
-function textOf({ reviewer, commit, settings, report }: Message): SafeText {
+function textOf({
+  reviewer,
+  commit,
+  settings,
+  record,
+  report,
+}: Message): SafeText {
   const heading = [
     "**vizzori**",
     `reviewer \`${reviewer}\``,
     `commit \`${commit}\``,
     ...(settings === undefined ? [] : [`settings of ${whose(settings)}`]),
   ].join(" · ");
-  return SafeText.quoting(report, {
-    above: `${MARK}\n${heading}`,
-    most: MAX_REPORT,
-  });
+  const above = [MARK, record, heading].join("\n");
+  return SafeText.quoting(report, { above, most: MAX_LENGTH - above.length });
 }
 
 function whose(settings: CommitSha | "the release"): string {

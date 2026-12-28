@@ -1,7 +1,13 @@
 import { access } from "node:fs/promises";
 import type { KeptCode } from "../code/kept.ts";
 import { checkProposal } from "../finding/check.ts";
-import type { Finding, Kind } from "../finding/finding.ts";
+import {
+  placesOf,
+  type Finding,
+  type Kind,
+  type Selected,
+} from "../finding/finding.ts";
+import { identityOf } from "../finding/identity.ts";
 import { readChange } from "../git/change/change.ts";
 import type { GitProgram } from "../git/process.ts";
 import { findCommit, openSnapshot } from "../git/snapshot.ts";
@@ -11,11 +17,17 @@ import { confirmedIn } from "../record/record.ts";
 export type LastCheck =
   | {
       readonly ok: true;
-      /** It shows only what passed. */
-      readonly record: Told;
+      /** All that was confirmed and passed, also what is more than a review may show. */
+      readonly found: readonly Identified[];
       readonly withheld: number;
     }
   | { readonly ok: false; readonly problem: string };
+
+/** A finding, and by what it is known again. */
+export interface Identified {
+  readonly identity: string;
+  readonly finding: Selected;
+}
 
 /** What the check goes by. None of it comes from the record. */
 export interface Measure {
@@ -52,23 +64,27 @@ export async function checkAgain(
     return refused(NOT_THE_NEWEST);
 
   const { selection, findings, settings } = record;
-  const { shown } = selection;
-  if (shown.length === 0) return { ok: true, record, withheld: 0 };
+  const all = [...selection.shown, ...selection.leftOut];
+  if (all.length === 0) return { ok: true, found: [], withheld: 0 };
   const from = { base, paths: settings.paths };
   const read = await readChange(snapshot, from, signal);
   if (!read.ok) return refused("the change cannot be read again.");
   const { change } = read;
   const confirmed = new Set(confirmedIn(findings).map(whatItIs));
-  const passed = shown.filter(
-    (finding) =>
-      confirmed.has(whatItIs(finding)) &&
-      checkProposal(finding, { kinds, change }).ok,
-  );
-  return {
-    ok: true,
-    record: { ...record, selection: { ...selection, shown: passed } },
-    withheld: shown.length - passed.length,
-  };
+  const found = all
+    .filter((finding) =>
+      // Each place is a finding of its own, and was confirmed as one.
+      placesOf(finding).every((place) => {
+        const one = { ...finding, place };
+        return (
+          confirmed.has(whatItIs(one)) &&
+          checkProposal(one, { kinds, change }).ok &&
+          identityOf(one, change) === identityOf(finding, change)
+        );
+      }),
+    )
+    .map((finding) => ({ identity: identityOf(finding, change), finding }));
+  return { ok: true, found, withheld: all.length - found.length };
 }
 
 const NOT_THE_NEWEST =

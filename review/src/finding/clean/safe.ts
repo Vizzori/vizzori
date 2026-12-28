@@ -1,5 +1,5 @@
 import { withoutKeys } from "./keys.ts";
-import { showInvisible, type UntrustedText } from "./untrusted.ts";
+import { showInvisible, type UntrustedText } from "../untrusted.ts";
 
 /**
  * Text that may go to a code host. There is one way to make it, so text nobody looked at does not

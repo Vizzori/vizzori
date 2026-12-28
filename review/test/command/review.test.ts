@@ -60,7 +60,7 @@ test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later",
   const { file, text, record } = recordNamedIn(ended);
   const main = repository.git("rev-parse", "main");
   expect(record).toMatchObject({
-    format: 3,
+    format: 4,
     repository: expect.stringContaining(".git"),
     base: main,
     comparedWith: main,

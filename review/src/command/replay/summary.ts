@@ -5,7 +5,8 @@ import type {
 } from "../../replay/replay.ts";
 import type { PastRun } from "../../replay/results.ts";
 import type { Compared } from "../../replay/compare/compare.ts";
-import { count, dollars, indent, numbered, priceOf } from "../report.ts";
+import { indent } from "../finding-text.ts";
+import { count, dollars, numbered, priceOf } from "../report.ts";
 import { bugLinesOf, resultOf, waitingIn, whyNotCompared } from "./compared.ts";
 
 /** What a replay found out so far. All of it is counted from the records. */

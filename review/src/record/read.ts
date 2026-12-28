@@ -5,6 +5,8 @@ import {
   VERDICTS,
   type Dropped,
   type Finding,
+  type Place,
+  type Selected,
 } from "../finding/finding.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import { isCommitSha, type CommitSha } from "../git/commit.ts";
@@ -20,6 +22,7 @@ import {
   TEXT,
   WHOLE_NUMBER,
   type Check,
+  type Shape,
 } from "../shape/shape.ts";
 import type { RunRecord, Verification, WhyNot } from "./record.ts";
 
@@ -27,6 +30,7 @@ import type { RunRecord, Verification, WhyNot } from "./record.ts";
 export type Told = Pick<
   RunRecord,
   | "format"
+  | "startedAt"
   | "base"
   | "head"
   | "outcome"
@@ -59,10 +63,16 @@ const COMMIT: Check<CommitSha> = {
     typeof value === "string" && isCommitSha(value),
 };
 
-const COUNT: Check<number> = {
+export const COUNT: Check<number> = {
   called: "a whole number",
   holds: (value): value is number =>
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+};
+
+const TIME: Check<string> = {
+  called: "a time",
+  holds: (value): value is string =>
+    typeof value === "string" && Number.isFinite(Date.parse(value)),
 };
 
 const YES_OR_NO: Check<boolean> = {
@@ -81,19 +91,28 @@ function nameIn<T extends string>(names: Readonly<Record<T, true>>): Check<T> {
 
 const UNTRUSTED = objectOf<UntrustedText>({ untrusted: TEXT });
 
-const FINDING = objectOf<Finding>({
-  place: objectOf({
-    path: TEXT,
-    side: oneOf(SIDES),
-    from: WHOLE_NUMBER,
-    to: WHOLE_NUMBER,
-  }),
+const PLACE = objectOf<Place>({
+  path: TEXT,
+  side: oneOf(SIDES),
+  from: WHOLE_NUMBER,
+  to: WHOLE_NUMBER,
+});
+
+const FINDING_FIELDS: Shape<Finding> = {
+  place: PLACE,
   kind: oneOf(KINDS),
   severity: oneOf(LEVELS),
   confidence: oneOf(LEVELS),
   problem: UNTRUSTED,
   failure: UNTRUSTED,
   consequence: UNTRUSTED,
+};
+
+const FINDING = objectOf(FINDING_FIELDS);
+
+export const SELECTED = objectOf<Selected>({
+  ...FINDING_FIELDS,
+  alsoAt: listOf(PLACE),
 });
 
 const STOPPED = atLeast<Extract<WhyNot, { readonly kind: "stopped" }>>({
@@ -136,7 +155,8 @@ const VERIFICATION: Check<Verification> = anyOf(
 const NAMES = listOf(TEXT);
 
 const TOLD: Check<Told> = atLeast<Told>({
-  format: { called: "3", holds: (value): value is 3 => value === 3 },
+  format: { called: "4", holds: (value): value is 4 => value === 4 },
+  startedAt: TIME,
   base: COMMIT,
   head: COMMIT,
   settings: atLeast({
@@ -165,7 +185,7 @@ const TOLD: Check<Told> = atLeast<Told>({
   ),
   files: atLeast({ changed: NAMES, leftOut: NAMES, read: NAMES }),
   findings: listOf(atLeast({ finding: FINDING, verification: VERIFICATION })),
-  selection: atLeast({ shown: listOf(FINDING), leftOut: COUNT }),
+  selection: atLeast({ shown: listOf(SELECTED), leftOut: listOf(SELECTED) }),
   dropped: listOf(
     atLeast({
       why: oneOf(["another kind", "outside the diff", "no failure named"]),

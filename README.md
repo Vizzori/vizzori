@@ -88,6 +88,17 @@ each of them is given. It is no wall: on one computer, a program of the same per
   `password`, long random words. This is a net and no proof: a password of plain words with no name beside it
   stays. Sometimes it cuts too much, such as the full name of a commit. The record has the whole text.
 
+**After another push** the message does not repeat itself. What people saw before stands below what is new, once,
+with the commit it was first shown for and whether this review found it again. It takes no place of a new
+finding, and nobody claims that it was fixed. What you see in the terminal is about this one review.
+
+A finding is known again by its file, its kind and the text of its lines without spaces. So it may move, and
+come in other words. When its lines are written anew, or the model points at one line more, it is a new one.
+
+What was shown lies in the message itself, in a line that the page does not show. The line is signed with the
+key that writes. Somebody who changes or removes it cannot hide a finding by that: the next review says that it
+does not know what was shown before, and shows all it finds. The same happens after you change that key.
+
 Both steps can be called alone. The first one needs no key that writes, and the second one asks no model:
 
 ```bash

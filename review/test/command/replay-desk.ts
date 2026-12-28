@@ -31,9 +31,13 @@ export interface Old {
 
 export const SECRET = "The answer the reviewer must not see.";
 
-/** It adds a file with so many lines, and its bug is on the first one. */
-export function oldPullRequest(id: string, lines = 1): Old {
-  const repository = branchOf({}, { [`${id}.ts`]: `${id}();\n`.repeat(lines) });
+/** It adds a file with so many lines, of which no two are the same. Its bug is on the first one. */
+export function oldPullRequest(
+  id: string,
+  lines = 1,
+  text = Array.from({ length: lines }, (_, at) => `${id}(${at || ""});\n`),
+): Old {
+  const repository = branchOf({}, { [`${id}.ts`]: text.join("") });
   return {
     id,
     repository,

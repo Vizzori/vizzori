@@ -48,6 +48,17 @@ export interface Finding extends Claim {
   readonly failure: UntrustedText;
 }
 
+/** A finding as people see it, once for each defect. */
+export interface Selected extends Finding {
+  /** Other places in the file where the same lines are, with the same finding about them. */
+  readonly alsoAt: readonly Place[];
+}
+
+export const placesOf = ({ place, alsoAt }: Selected): readonly Place[] => [
+  place,
+  ...alsoAt,
+];
+
 /** The most severe first and, within a severity, in the order of files and lines. */
 export function byRank(one: Finding, other: Finding): number {
   return (
