@@ -73,6 +73,8 @@ export interface ModelFailure {
 export type FailureReason =
   /** Silence, a broken connection, or a server in trouble, as often as we may ask. */
   | "no answer"
+  /** It gets too many requests, and we may wait no longer. The next question would be refused as well. */
+  | "asked too often"
   | "budget spent"
   | "pass closed"
   | "request refused"

@@ -111,6 +111,21 @@ changed, deleted or moved. A test that is only added sets no mark. The review it
 A file is known by its path alone. So the mark does not notice a `package.json` that starts other tests, and it
 can be wrong about a file that only has such a name. When the files cannot be read, the message says so.
 
+**When the code host or the model gets too many requests,** the command says so, waits as long as it was told and
+goes on. It waits for a code host up to five minutes, and for the model as long as the review has left. A longer
+pause ends it, with exit code 1. A review that was done by then is printed, and the second command below writes
+its message later without another review.
+
+A program that starts this one with a channel (`fork` of Node.js) gets the pause as a message in the moment it
+begins, to start nothing else in the meantime:
+
+```json
+{ "kind": "pause", "asks": "the code host", "until": 1798470000000 }
+```
+
+`asks` is `the code host` or `the model`, and `until` is in milliseconds since 1970. When git is refused while it
+fetches the code, nobody hears of a pause: the command ends.
+
 Both steps can be called alone. The first one needs no key that writes, and the second one asks no model:
 
 ```bash

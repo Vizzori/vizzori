@@ -1,7 +1,12 @@
 import { collect, type NotCollected } from "../../collect/collect.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import { readHostAccess } from "../../host/address.ts";
-import { gitOf, type Answer, type Surroundings } from "../answer.ts";
+import {
+  gitOf,
+  patienceOf,
+  type Answer,
+  type Surroundings,
+} from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
 import {
   answerAbout,
@@ -24,7 +29,7 @@ export function reviewWithoutMessage(
   options: ReviewOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
-  const { environment, cancel, tell } = surroundings;
+  const { environment, tell } = surroundings;
   const handOn = (source: MessageSource): void => surroundings.handOn(source);
   return orWhyNot(async () => {
     const ready = await readTools(surroundings);
@@ -39,7 +44,7 @@ export function reviewWithoutMessage(
       host.access,
       { state: stateFolder(surroundings), program: gitOf(surroundings) },
       definition,
-      cancel,
+      patienceOf(surroundings),
     );
     if (!collected.ok) return didNotHappen(whyNotCollected(collected.why));
     const { head, base, settings } = collected;

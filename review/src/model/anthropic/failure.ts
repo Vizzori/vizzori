@@ -1,12 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Key } from "../../access/access.ts";
+import { readRetryAfter } from "../../pause/pause.ts";
 import { failed, type ModelFailure } from "../question.ts";
 
 /** It may work in a moment. */
 export interface TryAgain {
   readonly kind: "try again";
-  /** The other side asked for at least this pause. */
-  readonly askedPauseMs: number;
+  /** The other side gets too many requests, and wants at least this pause. */
+  readonly askedPauseMs: number | undefined;
   readonly detail: string;
 }
 
@@ -29,16 +30,17 @@ export function failureOf(error: unknown, key: Key): ModelFailure | TryAgain {
     error instanceof Anthropic.APIConnectionError
   ) {
     // The connection broke or fell silent, or what came was not an answer of a model.
-    return { kind: "try again", askedPauseMs: 0, detail };
+    return { kind: "try again", askedPauseMs: undefined, detail };
   }
   const status = error.status ?? STATUS_OF.get(error.type) ?? 500;
   if (status === 402 || isSpentByAnotherName(error))
     return failed("budget spent", detail);
   if (status === 401 || status === 403) return failed("pass closed", detail);
   if (status !== 429 && status < 500) return failed("request refused", detail);
+  const asked = readRetryAfter(error.headers);
   return {
     kind: "try again",
-    askedPauseMs: pauseAskedBy(error.headers),
+    askedPauseMs: status === 429 ? (asked ?? 0) : asked,
     detail,
   };
 }
@@ -63,15 +65,6 @@ function isSpentByAnotherName({
       apiMessage ?? "",
     )
   );
-}
-
-/** `Retry-After` holds seconds or a date. */
-function pauseAskedBy(headers: Headers | undefined): number {
-  const asked = headers?.get("retry-after") ?? "";
-  const ms = /^\d+$/.test(asked)
-    ? Number(asked) * 1_000
-    : Date.parse(asked) - Date.now();
-  return Number.isNaN(ms) ? 0 : Math.max(0, ms);
 }
 
 const MAX_DETAIL = 300;

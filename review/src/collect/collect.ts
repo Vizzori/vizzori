@@ -10,7 +10,7 @@ import {
   type Snapshot,
 } from "../git/snapshot.ts";
 import type { PullRequestPlace } from "../host/code-host.ts";
-import { patiently, type HostProblem } from "../host/request.ts";
+import { patiently, type HostProblem, type Patience } from "../host/request.ts";
 import type { ReviewerDefinition } from "../reviewer/definition.ts";
 import { readSettings, type SettingsRead } from "./settings/read.ts";
 
@@ -38,9 +38,10 @@ export async function collect(
   { place, key }: { readonly place: PullRequestPlace; readonly key: Key },
   { state, program }: { readonly state: string; readonly program: GitProgram },
   definition: ReviewerDefinition,
-  signal: AbortSignal,
+  patience: Patience,
 ): Promise<Collected> {
-  const read = await patiently(() => place.read(key, signal), signal);
+  const { signal } = patience;
+  const read = await patiently(() => place.read(key, signal), patience);
   if (!read.ok) return missing({ kind: "not read", problem: read });
   const { open, head, baseBranch, mainBranch } = read.value;
   if (!open) return missing({ kind: "not open" });

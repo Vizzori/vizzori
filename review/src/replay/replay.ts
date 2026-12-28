@@ -41,7 +41,14 @@ export interface ReplayedPullRequest {
 
 /** Why no further run began, or no further question. */
 export type ReplayStop =
-  | { readonly kind: "cancelled" | "budget" | "money spent" | "pass closed" }
+  | {
+      readonly kind:
+        | "cancelled"
+        | "budget"
+        | "money spent"
+        | "pass closed"
+        | "asked too often";
+    }
   | {
       readonly kind: "no record" | "no comparison";
       readonly problem: string;
@@ -144,5 +151,6 @@ export function stopAfter(outcome: Outcome): ReplayStop | undefined {
   if (outcome.kind !== "failed") return undefined;
   if (outcome.reason === "budget spent") return { kind: "money spent" };
   if (outcome.reason === "pass closed") return { kind: "pass closed" };
+  if (outcome.reason === "asked too often") return { kind: "asked too often" };
   return undefined;
 }

@@ -1,6 +1,8 @@
 import type { GitProgram } from "../git/process.ts";
+import type { Patience } from "../host/request.ts";
 import { readModelAddress } from "../model/address.ts";
 import type { ModelConnection } from "../model/ask.ts";
+import type { OnPause } from "../pause/pause.ts";
 
 /** What the command says, and the exit code it says it with. */
 export interface Answer {
@@ -18,6 +20,8 @@ export interface Surroundings {
   readonly cancel: AbortSignal;
   /** Says something before the answer is there. */
   readonly tell: (text: string) => void;
+  /** Tells whoever started this process that somebody has to be left alone. */
+  readonly onPause: OnPause;
   /** The file this program was started with, to start it once more for a step. */
   readonly program: string;
   /** Leaves something for the process that started this one, if one of ours did. */
@@ -42,8 +46,13 @@ export function gitOf({ environment }: Surroundings): GitProgram {
   };
 }
 
+export const patienceOf = ({ cancel, onPause }: Surroundings): Patience => ({
+  signal: cancel,
+  onPause,
+});
+
 /** How long we bear with a model. */
-const PATIENCE: Omit<ModelConnection, "address"> = {
+const PATIENCE: Omit<ModelConnection, "address" | "onPause"> = {
   attempts: 4,
   firstPauseMs: 3_000,
   // The provider sends a sign of life every half a minute while the model thinks.
@@ -52,11 +61,12 @@ const PATIENCE: Omit<ModelConnection, "address"> = {
 
 export function connectionOf({
   environment,
+  onPause,
 }: Surroundings):
   | { readonly ok: true; readonly connection: ModelConnection }
   | { readonly ok: false; readonly problem: string } {
   const read = readModelAddress(environment);
   return read.ok
-    ? { ok: true, connection: { ...PATIENCE, address: read.address } }
+    ? { ok: true, connection: { ...PATIENCE, onPause, address: read.address } }
     : read;
 }

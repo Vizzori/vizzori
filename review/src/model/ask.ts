@@ -1,4 +1,5 @@
 import { setTimeout as wait } from "node:timers/promises";
+import { pauseFor, type OnPause } from "../pause/pause.ts";
 import type { ModelAddress } from "./address.ts";
 import { send } from "./anthropic/send.ts";
 import type { RunMeter, Stop } from "./meter.ts";
@@ -18,6 +19,7 @@ export interface ModelConnection {
   readonly firstPauseMs: number;
   /** A connection on which nothing arrives for this long is broken. */
   readonly silenceLimitMs: number;
+  readonly onPause: OnPause;
 }
 
 export type Reply =
@@ -68,17 +70,20 @@ export async function askModel(
       case "stopped":
         return { kind: "stopped", by: meter.stop() ?? "cancelled" };
       case "try again":
-        if (attempt >= connection.attempts)
-          return failed("no answer", end.detail);
     }
 
+    const { askedPauseMs } = end;
     waitedMs = Math.max(
-      end.askedPauseMs,
+      askedPauseMs ?? 0,
       connection.firstPauseMs * 2 ** (attempt - 1),
     );
+    if (askedPauseMs !== undefined)
+      connection.onPause(pauseFor("the model", waitedMs));
+    const why = askedPauseMs === undefined ? "no answer" : "asked too often";
+    if (attempt >= connection.attempts) return failed(why, end.detail);
     if (waitedMs >= meter.timeLeftMs()) {
       return failed(
-        "no answer",
+        why,
         `${end.detail}; the pause of ${waitedMs} ms is longer than the run has left`,
       );
     }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { askModel, type ModelConnection } from "../../src/model/ask.ts";
 import type { RunMeter } from "../../src/model/meter.ts";
+import type { Pause } from "../../src/pause/pause.ts";
 import type { Question } from "../../src/model/question.ts";
 import { fakeModel, meterOf, say, type Step } from "./fake.ts";
 import { MODEL, TOKEN } from "./names.ts";
@@ -107,7 +108,7 @@ describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
 
     expect(await ask(connection)).toMatchObject({
       kind: "failed",
-      reason: "no answer",
+      reason: "asked too often",
     });
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(run.requests()).toHaveLength(1);
@@ -125,9 +126,36 @@ describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
 
     expect(await ask(connection)).toMatchObject({
       kind: "failed",
-      reason: "no answer",
+      reason: "asked too often",
     });
     expect(run.requests()).toHaveLength(1);
+  });
+
+  test("ARCH-PAUSE-PASSED-ON: whoever starts agents hears of every pause the model asks for", async () => {
+    const heard: Pause[] = [];
+    const { connection } = await fakeModel(
+      [
+        { kind: "error", status: 500 },
+        { kind: "error", status: 529 },
+        { kind: "error", status: 429, retryAfterSeconds: 1 },
+        { kind: "error", status: 429 },
+      ],
+      { attempts: 4, onPause: (pause) => void heard.push(pause) },
+    );
+    const began = Date.now();
+
+    expect(await ask(connection)).toMatchObject({
+      kind: "failed",
+      reason: "asked too often",
+    });
+
+    // A server in trouble is no pause it asked for. The last one counts although nobody waits for it.
+    expect(heard).toEqual([
+      { kind: "pause", asks: "the model", until: expect.any(Number) },
+      { kind: "pause", asks: "the model", until: expect.any(Number) },
+    ]);
+    expect(heard[0]?.until).toBeGreaterThanOrEqual(began + 1_000);
+    expect(heard[1]?.until).toBeGreaterThan(heard[0]?.until ?? 0);
   });
 
   test("cancelling a run ends its pause", async () => {

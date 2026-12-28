@@ -26,7 +26,13 @@ import {
 import { readRecord } from "../../record/read.ts";
 import { happened } from "../../record/record.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
-import { gitOf, messageOf, type Answer, type Surroundings } from "../answer.ts";
+import {
+  gitOf,
+  messageOf,
+  patienceOf,
+  type Answer,
+  type Surroundings,
+} from "../answer.ts";
 import { indent, showEarlier } from "../finding-text.ts";
 import { count, noReview, publicReportOf } from "../report.ts";
 import { readRelease, stateFolder } from "../review/conduct.ts";
@@ -44,6 +50,7 @@ export async function publish(
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { environment, cancel } = surroundings;
+  const patience = patienceOf(surroundings);
   try {
     const release = await readRelease();
     if (!release.ok) return release.answer;
@@ -64,7 +71,7 @@ export async function publish(
     );
 
     const messages = place.messages(key);
-    const before = await findMessage(messages, cancel);
+    const before = await findMessage(messages, patience);
     if (!before.ok) return notWritten(whyNot(before));
     const sign = signerFor(key, place);
     const known =
@@ -101,7 +108,7 @@ export async function publish(
         ...made.report(news),
       ].map((untrusted) => ({ untrusted })),
     };
-    const written = await writeMessage(messages, message, cancel);
+    const written = await writeMessage(messages, message, patience);
     if (!written.ok) return notWritten(whyNot(written));
     return {
       code: warning === undefined ? 0 : 1,
@@ -120,12 +127,15 @@ const NOT_KNOWN =
 /** `vizzori review publish --check`: a review nobody could be told of would cost as much as any other. */
 export async function checkAccess(
   link: string,
-  { environment, cancel }: Surroundings,
+  surroundings: Surroundings,
 ): Promise<Answer> {
-  const host = readHostAccess(environment, link, "write");
+  const host = readHostAccess(surroundings.environment, link, "write");
   if (!host.ok) return { code: 1, err: `${host.problem}\n` };
   const { place, key } = host.access;
-  const found = await findMessage(place.messages(key), cancel);
+  const found = await findMessage(
+    place.messages(key),
+    patienceOf(surroundings),
+  );
   return found.ok ? { code: 0 } : { code: 1, err: `${whyNot(found)}\n` };
 }
 

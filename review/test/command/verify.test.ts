@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import type { StubStep } from "../model/stub.ts";
+import { PAUSE_OF_AN_HOUR, type StubStep } from "../model/stub.ts";
 import {
   branchOf,
   deskWith,
@@ -317,17 +317,30 @@ describe("REVIEW-LIMITS: the second agent spends from the limits of the review",
     expect(desk.run.requests()).toHaveLength(1);
   });
 
-  const closed: readonly (readonly [string, 402 | 403, string])[] = [
-    ["the money is spent", 402, "the money for the model is spent."],
-    ["the pass is closed", 403, "the other side did not accept the token."],
+  const closed: readonly (readonly [string, StubStep, string])[] = [
+    [
+      "the money is spent",
+      { kind: "error", status: 402 },
+      "the money for the model is spent.",
+    ],
+    [
+      "the pass is closed",
+      { kind: "error", status: 403 },
+      "the other side did not accept the token.",
+    ],
+    [
+      "ARCH-PAUSE-PASSED-ON: the model asks for a pause longer than the run",
+      PAUSE_OF_AN_HOUR,
+      "the model gets too many requests.",
+    ],
   ];
   test.each(closed)(
     "%s: not one more request is sent",
-    async (_name, status, why) => {
+    async (_name, step, why) => {
       const desk = await deskWith([
         findings(DIVISION, OTHER, THIRD),
         verdict("confirmed"),
-        { kind: "error", status },
+        step,
         verdict("confirmed"),
       ]);
 

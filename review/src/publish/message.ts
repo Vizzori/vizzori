@@ -2,7 +2,7 @@ import { SafeText } from "../finding/clean/safe.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import type { CommitSha } from "../git/commit.ts";
 import type { Messages } from "../host/code-host.ts";
-import { patiently, type HostAnswer } from "../host/request.ts";
+import { patiently, type HostAnswer, type Patience } from "../host/request.ts";
 import { linkLine, type Linked } from "./links.ts";
 
 /** By this we know our message again. Nobody sees it on the page. */
@@ -40,9 +40,9 @@ export interface Found {
  */
 export function findMessage(
   messages: Messages,
-  signal: AbortSignal,
+  patience: Patience,
 ): Promise<HostAnswer<Found | undefined>> {
-  return patiently(() => lookFor(messages, signal), signal);
+  return patiently(() => lookFor(messages, patience.signal), patience);
 }
 
 async function lookFor(
@@ -77,8 +77,9 @@ async function lookFor(
 export async function writeMessage(
   messages: Messages,
   message: Message,
-  signal: AbortSignal,
+  patience: Patience,
 ): Promise<HostAnswer<string>> {
+  const { signal } = patience;
   const text = textOf(message);
   const written = await patiently(async () => {
     const found = await lookFor(messages, signal);
@@ -86,7 +87,7 @@ export async function writeMessage(
     return found.value === undefined
       ? messages.write(text, signal)
       : messages.change(found.value.id, text, signal);
-  }, signal);
+  }, patience);
   return written.ok
     ? { ok: true, value: messages.linkTo(written.value) }
     : written;

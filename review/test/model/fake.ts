@@ -34,6 +34,7 @@ export async function fakeModel(
       attempts: 3,
       firstPauseMs: 10,
       silenceLimitMs: 5_000,
+      onPause: () => undefined,
       ...patience,
     },
   };

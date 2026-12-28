@@ -36,7 +36,7 @@ const REVIEWS: Step = {
 };
 const PUBLISHES: Step = {
   gets: ["VIZZORI_HOST_WRITE_TOKEN"],
-  timeLimitMs: 10 * 60_000,
+  timeLimitMs: 30 * 60_000,
 };
 
 /**
@@ -63,6 +63,7 @@ export function reviewPullRequest(
         environment: only([...FOR_EVERY_STEP, ...gets], environment),
         timeLimitMs: limit,
         tell: hear,
+        onPause: surroundings.onPause,
       },
       cancel,
     );

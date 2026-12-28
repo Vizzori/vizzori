@@ -2,6 +2,7 @@ import { NEVER_SILENT, type Dropped } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import { SETTINGS_FILE } from "../collect/settings/file.ts";
 import type { Stop } from "../model/meter.ts";
+import type { Pause } from "../pause/pause.ts";
 import type { Earlier, News } from "../publish/memory/shown.ts";
 import type { Told } from "../record/read.ts";
 import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
@@ -302,6 +303,7 @@ function stopped(by: Stop, { settings: { limits } }: Told): string {
 
 const REASONS: Readonly<Record<Failed["reason"], string>> = {
   "no answer": "the model did not answer.",
+  "asked too often": "the model gets too many requests.",
   "budget spent": "the money for the model is spent.",
   "pass closed": "the other side did not accept the token.",
   "request refused": "the other side refused the request.",
@@ -313,6 +315,10 @@ const REASONS: Readonly<Record<Failed["reason"], string>> = {
   "too large": "the change is too large to read.",
   "something broke": "something broke on the way.",
 };
+
+/** For a person who waits for the command. */
+export const aboutPause = ({ asks, until }: Pause): string =>
+  `${asks === "the model" ? "The model" : "The code host"} gets too many requests. It needs a pause of ${duration(until - Date.now())}.\n`;
 
 const oneLine = (text: string): string =>
   showInvisible(text.replace(/\s+/g, " "));

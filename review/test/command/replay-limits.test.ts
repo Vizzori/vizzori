@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { wire, type StubStep } from "../model/stub.ts";
+import { PAUSE_OF_AN_HOUR, wire, type StubStep } from "../model/stub.ts";
 import { findings } from "./command.ts";
 import { oldPullRequest, replayDesk } from "./replay-desk.ts";
 
@@ -54,6 +54,11 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
   const closed: readonly (readonly [string, StubStep, string])[] = [
     ["the money is spent", { kind: "error", status: 402 }, "money"],
     ["the pass is closed", { kind: "error", status: 403 }, "token"],
+    [
+      "ARCH-PAUSE-PASSED-ON: the model asks for a pause longer than a run",
+      PAUSE_OF_AN_HOUR,
+      "the model gets too many requests",
+    ],
   ];
   test.each(closed)(
     "%s: the next pull request is not tried",

@@ -126,6 +126,7 @@ const FAILED = atLeast<Failed>({
   kind: oneOf(["failed"]),
   reason: nameIn<Failed["reason"]>({
     "no answer": true,
+    "asked too often": true,
     "budget spent": true,
     "pass closed": true,
     "request refused": true,

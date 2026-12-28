@@ -112,6 +112,8 @@ function reasonOf(stop: ReplayStop, budget: number): string {
       return "the money for the model is spent.";
     case "pass closed":
       return "the other side did not accept the token.";
+    case "asked too often":
+      return "the model gets too many requests, and needs a pause.";
     case "no record":
       return `its record cannot be stored.\n${indent(stop.problem)}\n`;
     case "no comparison":

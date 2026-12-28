@@ -32,18 +32,22 @@ export function start(
   where: {
     readonly folder: string;
     readonly environment?: Readonly<Record<string, string>>;
+    /** Starts it as another program of ours would, with a channel to that one. */
+    readonly hear?: (message: unknown) => void;
   },
 ): Started {
+  const { hear } = where;
   const child = spawn(process.execPath, [CLI, ...args], {
     cwd: where.folder,
     env: { PATH: process.env["PATH"] ?? "", ...where.environment },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", ...(hear ? ["ipc" as const] : [])],
     timeout: 20_000,
   });
+  if (hear) child.on("message", hear);
   let out = "";
   let err = "";
-  child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));
-  child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString("utf8")));
+  child.stdout?.on("data", (chunk: Buffer) => (out += chunk.toString("utf8")));
+  child.stderr?.on("data", (chunk: Buffer) => (err += chunk.toString("utf8")));
   return {
     process: child,
     ended: new Promise((resolve) => {

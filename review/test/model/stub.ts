@@ -51,6 +51,14 @@ export type StubStep =
     }
   | { readonly kind: "nothing"; readonly then: "silence" | "cut" };
 
+/** Too many requests, and longer to wait than a review may take. */
+export const PAUSE_OF_AN_HOUR: Raw = {
+  kind: "raw",
+  status: 429,
+  headers: { "content-type": "application/json", "retry-after": "3600" },
+  body: '{"type":"error","error":{"type":"rate_limit_error","message":"Slow down."}}',
+};
+
 export interface Asked {
   readonly headers: IncomingHttpHeaders;
   readonly body: unknown;

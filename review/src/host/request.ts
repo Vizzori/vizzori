@@ -1,5 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 import type { Key } from "../access/access.ts";
+import { pauseFor, readRetryAfter, type OnPause } from "../pause/pause.ts";
 import {
   atLeast,
   parseJson,
@@ -9,9 +10,16 @@ import {
 
 const TIME_LIMIT_MS = 30_000;
 const PAUSES_MS = [1_000, 3_000];
+/** For a host that gets too many requests, and does not say how long to wait. GitHub wants a minute. */
+const UNKNOWN_PAUSE_MS = 60_000;
+const MIN_PAUSE_MS = 1_000;
+/** All pauses together that a host may ask for before we give up. */
+const LONGEST_WAIT_MS = 5 * 60_000;
 const MAX_DETAIL = 500;
 
-export interface HostProblem {
+export type HostProblem = Refusal | AskedTooOften;
+
+interface Refusal {
   readonly ok: false;
   readonly reason:
     | "no answer"
@@ -24,6 +32,13 @@ export interface HostProblem {
     | "stopped";
   /** What the other side said, for a person. */
   readonly detail: string;
+}
+
+interface AskedTooOften {
+  readonly ok: false;
+  readonly reason: "asked too often";
+  readonly detail: string;
+  readonly pauseMs: number;
 }
 
 export type HostAnswer<T> =
@@ -54,13 +69,12 @@ export async function ask<T>(
   expected: Check<T>,
   signal: AbortSignal,
 ): Promise<HostAnswer<{ readonly said: T; readonly more: boolean }>> {
-  const failed = (
-    reason: HostProblem["reason"],
-    detail: string,
-  ): HostProblem => ({
+  const shown = (detail: string): string =>
+    key.hideIn(detail).slice(0, MAX_DETAIL);
+  const failed = (reason: Refusal["reason"], detail: string): Refusal => ({
     ok: false,
     reason,
-    detail: key.hideIn(detail).slice(0, MAX_DETAIL),
+    detail: shown(detail),
   });
   try {
     const response = await fetch(`${url}${path}`, {
@@ -75,8 +89,18 @@ export async function ask<T>(
       signal: AbortSignal.any([signal, AbortSignal.timeout(TIME_LIMIT_MS)]),
     });
     const text = await response.text();
-    if (!response.ok)
-      return failed(reasonOf(response.status), `${response.status} ${text}`);
+    if (!response.ok) {
+      const detail = `${response.status} ${text}`;
+      const pauseMs = pauseAskedBy(response, text);
+      return pauseMs === undefined
+        ? failed(reasonOf(response.status), detail)
+        : {
+            ok: false,
+            reason: "asked too often",
+            detail: shown(detail),
+            pauseMs,
+          };
+    }
     const said = parseJson(text);
     if (!expected.holds(said))
       return failed("answer unreadable", `not ${expected.called}`);
@@ -105,7 +129,31 @@ export async function askForId(
   return answer.ok ? { ok: true, value: answer.value.said.id } : answer;
 }
 
-function reasonOf(status: number): HostProblem["reason"] {
+/**
+ * How long the host wants to be left alone, if this is what it says. GitLab answers with 429. GitHub
+ * takes 403 as well, which else means that the token may not do this.
+ *
+ * Sources, read on 2026-12-28:
+ * https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
+ * https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/
+ */
+function pauseAskedBy(
+  { status, headers }: Response,
+  text: string,
+): number | undefined {
+  if (status !== 403 && status !== 429 && status < 500) return undefined;
+  const asked = readRetryAfter(headers);
+  if (asked !== undefined) return asked;
+  if (status >= 500) return undefined;
+  const reset = Number(headers.get("x-ratelimit-reset"));
+  if (headers.get("x-ratelimit-remaining") === "0" && reset > 0)
+    return Math.max(0, reset * 1_000 - Date.now());
+  return status === 429 || /rate limit/i.test(text)
+    ? UNKNOWN_PAUSE_MS
+    : undefined;
+}
+
+function reasonOf(status: number): Refusal["reason"] {
   if (status >= 500) return "no answer";
   if (status < 400) return "moved";
   switch (status) {
@@ -120,17 +168,38 @@ function reasonOf(status: number): HostProblem["reason"] {
   }
 }
 
-/** Does the work again when no answer came. It must be work that may be done twice. */
+/** What ends the waiting for a host, and who hears of it. */
+export interface Patience {
+  readonly signal: AbortSignal;
+  readonly onPause: OnPause;
+}
+
+/**
+ * Does the work again when no answer came, or after the pause the host wants. It must be work that
+ * may be done twice.
+ */
 export async function patiently<T>(
   work: () => Promise<HostAnswer<T>>,
-  signal: AbortSignal,
+  { signal, onPause }: Patience,
 ): Promise<HostAnswer<T>> {
-  for (const pause of PAUSES_MS) {
+  const pauses = PAUSES_MS.values();
+  let askedMs = 0;
+  let waitedMs = 0;
+  for (;;) {
     const answer = await work();
-    if (answer.ok || answer.reason !== "no answer") return answer;
+    if (answer.ok) return answer;
+    let pause: number | undefined;
+    if (answer.reason === "no answer") pause = pauses.next().value;
+    if (answer.reason === "asked too often") {
+      // Whoever is refused once more came too early, whatever it was told.
+      askedMs = Math.max(answer.pauseMs, askedMs * 2, MIN_PAUSE_MS);
+      onPause(pauseFor("the code host", askedMs));
+      waitedMs += askedMs;
+      if (waitedMs <= LONGEST_WAIT_MS) pause = askedMs;
+    }
+    if (pause === undefined) return answer;
     await wait(pause, undefined, { signal }).catch(() => {
       // Only a stop ends the pause early, and the next request says so.
     });
   }
-  return work();
 }

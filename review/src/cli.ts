@@ -2,6 +2,7 @@
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { answerTo } from "./command/command.ts";
+import { aboutPause } from "./command/report.ts";
 
 const stop = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -23,6 +24,11 @@ const {
   home: homedir(),
   cancel: stop.signal,
   tell: (text) => process.stderr.write(text),
+  // It is said once, by the process a person started. A program that started us decides itself.
+  onPause: (pause) => {
+    if (process.connected) process.send?.(pause);
+    else process.stderr.write(aboutPause(pause));
+  },
   program: fileURLToPath(import.meta.url),
   handOn: (result) => process.send?.(result),
 });

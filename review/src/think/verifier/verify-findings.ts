@@ -11,7 +11,7 @@ import { verifyFinding, type VerifierInput } from "./verifier.ts";
 
 /**
  * Takes every finding to the second agent, in the order it gets them. One after the other, because
- * once the money is gone nothing more may be sent.
+ * once the money is gone, or the model asks for a pause, nothing more may be sent.
  */
 export async function verifyFindings(
   connection: ModelConnection,
@@ -51,6 +51,7 @@ const notVerified = (because: WhyNot): Verification => ({
 function endsAll(why: WhyNot): boolean {
   return (
     why.kind === "stopped" ||
+    why.reason === "asked too often" ||
     why.reason === "budget spent" ||
     why.reason === "pass closed"
   );

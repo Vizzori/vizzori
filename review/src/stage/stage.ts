@@ -1,5 +1,6 @@
 import { fork } from "node:child_process";
 import type { Environment } from "../access/access.ts";
+import { PAUSE, type OnPause, type Pause } from "../pause/pause.ts";
 
 const MAX_OUTPUT = 4_000_000;
 
@@ -17,6 +18,8 @@ export interface Stage {
   readonly timeLimitMs: number;
   /** Hears at once what the stage says beside its answer. */
   readonly tell: (text: string) => void;
+  /** Hears at once when the stage has to leave somebody alone. */
+  readonly onPause: OnPause;
 }
 
 export interface StageEnd {
@@ -32,7 +35,7 @@ export interface StageEnd {
  * so far must not get lost.
  */
 export function runStage(
-  { program, args, folder, environment, timeLimitMs, tell }: Stage,
+  { program, args, folder, environment, timeLimitMs, tell, onPause }: Stage,
   signal: AbortSignal,
 ): Promise<StageEnd> {
   signal.throwIfAborted();
@@ -64,7 +67,10 @@ export function runStage(
       tell(text);
       limited();
     });
-    child.on("message", (message) => (handedOn = message));
+    child.on("message", (message) => {
+      if (PAUSE.holds(message)) onPause(believed(message));
+      else handedOn = message;
+    });
     child.on("error", reject);
     child.on("close", (code, killedBy) => {
       end.removeEventListener("abort", stop);
@@ -72,4 +78,14 @@ export function runStage(
       else resolve({ code, out, err, handedOn });
     });
   });
+}
+
+const LONGEST_PAUSE_MS = 60 * 60_000;
+
+/**
+ * Whoever took over a stage could stop everybody else with a pause that never ends. After an hour
+ * somebody asks again, and is told if it is still too early.
+ */
+function believed({ kind, asks, until }: Pause): Pause {
+  return { kind, asks, until: Math.min(until, Date.now() + LONGEST_PAUSE_MS) };
 }
