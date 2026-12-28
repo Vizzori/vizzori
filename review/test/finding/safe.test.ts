@@ -164,9 +164,10 @@ test("a text made to be slow is not slow", () => {
   ].map((piece) => `${piece.repeat(Math.ceil(size / piece.length))}(`);
 
   const slow = texts.filter((text) => {
-    const before = performance.now();
+    // The work and not the clock: that one goes on while other programs have the processor.
+    const before = process.cpuUsage();
     quoted(text);
-    return performance.now() - before > 1_500;
+    return process.cpuUsage(before).user > 1_500_000;
   });
 
   expect(slow.map((text) => text.slice(0, 30))).toEqual([]);
