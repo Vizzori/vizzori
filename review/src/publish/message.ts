@@ -17,6 +17,8 @@ export interface Message {
   readonly commit: CommitSha;
   /** Where they came from. Nothing when none were read. */
   readonly settings: CommitSha | "the release" | undefined;
+  /** Whether the pull request changes what would have caught a mistake in it. */
+  readonly changedCheck: boolean;
   /** What the message remembers, as a line of its own. */
   readonly record: string;
   /** Paragraphs. Each may hold words of a model, so each is cleaned for itself. */
@@ -92,6 +94,7 @@ function textOf({
   reviewer,
   commit,
   settings,
+  changedCheck,
   record,
   report,
 }: Message): SafeText {
@@ -100,6 +103,7 @@ function textOf({
     `reviewer \`${reviewer}\``,
     `commit \`${commit}\``,
     ...(settings === undefined ? [] : [`settings of ${whose(settings)}`]),
+    ...(changedCheck ? ["**changed the check**"] : []),
   ].join(" · ");
   const above = [MARK, record, heading].join("\n");
   return SafeText.quoting(report, { above, most: MAX_LENGTH - above.length });

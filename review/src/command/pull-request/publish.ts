@@ -3,12 +3,15 @@ import { resolve } from "node:path";
 import { keptCode } from "../../code/kept.ts";
 import { CEILINGS } from "../../collect/settings/merge.ts";
 import { readHostAccess, type HostAccess } from "../../host/address.ts";
+import type { PullRequestPlace } from "../../host/code-host.ts";
 import { checkAgain } from "../../publish/check.ts";
+import type { CodePlace } from "../../publish/fetched.ts";
 import {
   findMessage,
   writeMessage,
   type Message,
 } from "../../publish/message.ts";
+import { readOwnCheck } from "../../publish/own-check/mark.ts";
 import {
   readRecordLine,
   signerFor,
@@ -54,6 +57,11 @@ export async function publish(
         : fromReason(source);
     if (!made.ok) return notWritten(made.problem);
     const { result, settings, warning, beganAt } = made;
+    const ownCheck = await readOwnCheck(
+      result.commit,
+      codeOf(place, surroundings),
+      cancel,
+    );
 
     const messages = place.messages(key);
     const before = await findMessage(messages, cancel);
@@ -84,10 +92,13 @@ export async function publish(
       reviewer: definition.id,
       commit: result.commit,
       settings,
+      changedCheck: ownCheck.changed,
       record,
-      report: [...notices, ...made.report(news)].map((untrusted) => ({
-        untrusted,
-      })),
+      report: [
+        ...notices,
+        ...(ownCheck.words === undefined ? [] : [ownCheck.words]),
+        ...made.report(news),
+      ].map((untrusted) => ({ untrusted })),
     };
     const written = await writeMessage(messages, message, cancel);
     if (!written.ok) return notWritten(whyNot(written));
@@ -165,11 +176,7 @@ async function fromRecord(
   };
   const checked = await checkAgain(
     record,
-    {
-      code: keptCode(stateFolder(surroundings), place),
-      program: gitOf(surroundings),
-      kinds,
-    },
+    { ...codeOf(place, surroundings), kinds },
     surroundings.cancel,
   );
   if (!checked.ok) return checked;
@@ -193,6 +200,14 @@ async function fromRecord(
     report: (news) => publicReportOf(record, news),
   };
 }
+
+const codeOf = (
+  place: PullRequestPlace,
+  surroundings: Surroundings,
+): CodePlace => ({
+  code: keptCode(stateFolder(surroundings), place),
+  program: gitOf(surroundings),
+});
 
 const notWritten = (problem: string): Answer => ({
   code: 1,

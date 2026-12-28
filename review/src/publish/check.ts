@@ -1,5 +1,3 @@
-import { access } from "node:fs/promises";
-import type { KeptCode } from "../code/kept.ts";
 import { checkProposal } from "../finding/check.ts";
 import {
   placesOf,
@@ -9,10 +7,9 @@ import {
 } from "../finding/finding.ts";
 import { identityOf } from "../finding/identity.ts";
 import { readChange } from "../git/change/change.ts";
-import type { GitProgram } from "../git/process.ts";
-import { findCommit, openSnapshot } from "../git/snapshot.ts";
 import type { Told } from "../record/read.ts";
 import { confirmedIn } from "../record/record.ts";
+import { openFetched, type CodePlace } from "./fetched.ts";
 
 export type LastCheck =
   | {
@@ -30,9 +27,7 @@ export interface Identified {
 }
 
 /** What the check goes by. None of it comes from the record. */
-export interface Measure {
-  readonly code: KeptCode;
-  readonly program: GitProgram;
+export interface Measure extends CodePlace {
   /** What the reviewer may report. */
   readonly kinds: readonly Kind[];
 }
@@ -44,31 +39,20 @@ export interface Measure {
  */
 export async function checkAgain(
   record: Told,
-  { code, program, kinds }: Measure,
+  { kinds, ...place }: Measure,
   signal: AbortSignal,
 ): Promise<LastCheck> {
-  const isThere = await access(code.folder).then(
-    () => true,
-    () => false,
-  );
-  if (!isThere) return refused("the code was not fetched on this computer.");
-  const where = { folder: code.folder, program };
-  const opened = await openSnapshot(where, record.head, signal);
-  if (!opened.ok) return refused(NOT_THE_NEWEST);
-  const { snapshot } = opened;
-  const [head, base] = await Promise.all([
-    findCommit(snapshot, code.head, signal),
-    findCommit(snapshot, code.base, signal),
-  ]);
-  if (head !== record.head || base === undefined)
-    return refused(NOT_THE_NEWEST);
+  const opened = await openFetched(record.head, place, signal);
+  if (!opened.ok) return opened;
+  const { snapshot, base } = opened.fetched;
 
   const { selection, findings, settings } = record;
   const all = [...selection.shown, ...selection.leftOut];
   if (all.length === 0) return { ok: true, found: [], withheld: 0 };
   const from = { base, paths: settings.paths };
   const read = await readChange(snapshot, from, signal);
-  if (!read.ok) return refused("the change cannot be read again.");
+  if (!read.ok)
+    return { ok: false, problem: "the change cannot be read again." };
   const { change } = read;
   const confirmed = new Set(confirmedIn(findings).map(whatItIs));
   const found = all
@@ -86,11 +70,6 @@ export async function checkAgain(
     .map((finding) => ({ identity: identityOf(finding, change), finding }));
   return { ok: true, found, withheld: all.length - found.length };
 }
-
-const NOT_THE_NEWEST =
-  "the record is not about the newest commit that was fetched.";
-
-const refused = (problem: string): LastCheck => ({ ok: false, problem });
 
 /** The words may differ: what is shown can hold those of a repeat as well. */
 function whatItIs({ kind, place }: Finding): string {

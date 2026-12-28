@@ -206,7 +206,7 @@ describe.each(HOSTS)("%s: the message as a step of its own", (name) => {
 
       expect(code).toBe(1);
       expect(err).toContain(
-        "The message was not written: the record is not about the newest commit that was fetched.",
+        "The message was not written: the newest commit that was fetched is another one.",
       );
     }
     expect(desk.messages()).toEqual([]);

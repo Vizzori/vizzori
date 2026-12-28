@@ -1,7 +1,7 @@
 import { isCommitSha, type CommitSha } from "../commit.ts";
 import { GitFailure } from "../process.ts";
 import { askGit, outputOf, type Snapshot } from "../snapshot.ts";
-import { parseDiff, parseNames } from "./parse-diff.ts";
+import { parseDiff, parseList } from "./parse-diff.ts";
 
 /** What a branch did since it left the main one. */
 export interface Change {
@@ -12,12 +12,15 @@ export interface Change {
   readonly leftOut: readonly string[];
 }
 
-export interface ChangedFile {
+export interface ListedFile {
   /** Where the file is after the change, or where it was if the change deletes it. */
   readonly path: string;
   readonly status: "added" | "changed" | "deleted" | "moved";
   /** Where a moved file was. */
   readonly before?: string;
+}
+
+export interface ChangedFile extends ListedFile {
   readonly binary: boolean;
   /** Pieces of the file in which something changed. Within one, no line is missing. */
   readonly hunks: readonly (readonly DiffLine[])[];
@@ -35,11 +38,15 @@ export type DiffLine =
   | { readonly kind: "added"; readonly new: number; readonly text: string };
 
 export type ReadChange =
-  | { readonly ok: true; readonly change: Change }
-  | {
-      readonly ok: false;
-      readonly reason: "no common commit" | "too large";
-    };
+  { readonly ok: true; readonly change: Change } | NotRead;
+
+export type ListChanged =
+  { readonly ok: true; readonly files: readonly ListedFile[] } | NotRead;
+
+interface NotRead {
+  readonly ok: false;
+  readonly reason: "no common commit" | "too large";
+}
 
 const MAX_DIFF_BYTES = 20_000_000;
 
@@ -54,19 +61,79 @@ export async function readChange(
   from: { readonly base: CommitSha; readonly paths: readonly string[] },
   signal: AbortSignal,
 ): Promise<ReadChange> {
-  const common = await askGit(
-    head,
-    ["merge-base", from.base, head.commit],
-    signal,
-  );
-  if (common.kind === "ended" && common.exit === 1)
-    return { ok: false, reason: "no common commit" };
+  const base = await commonCommit(head, from.base, signal);
+  if (base === undefined) return { ok: false, reason: "no common commit" };
+  const [diff, names] = await Promise.all([
+    compare(
+      head,
+      base,
+      {
+        options: [
+          "--patch",
+          // As many lines around a change as a code host shows: a finding may point at them.
+          "--unified=3",
+          "--no-ext-diff",
+          "--no-textconv",
+        ],
+        paths: from.paths.map(pathspec),
+      },
+      signal,
+    ),
+    compare(head, base, NAMES_OF_ALL, signal),
+  ]);
+  if (diff === undefined || names === undefined)
+    return { ok: false, reason: "too large" };
+  const files = parseDiff(diff);
+  const covered = new Set(files.map(({ path }) => path));
+  const leftOut = parseList(names)
+    .map(({ path }) => path)
+    .filter((path) => !covered.has(path));
+  return { ok: true, change: { base, files, leftOut } };
+}
+
+/** The same without the lines, and for all the files there are. */
+export async function listChanged(
+  head: Snapshot,
+  main: CommitSha,
+  signal: AbortSignal,
+): Promise<ListChanged> {
+  const base = await commonCommit(head, main, signal);
+  if (base === undefined) return { ok: false, reason: "no common commit" };
+  const names = await compare(head, base, NAMES_OF_ALL, signal);
+  return names === undefined
+    ? { ok: false, reason: "too large" }
+    : { ok: true, files: parseList(names) };
+}
+
+async function commonCommit(
+  head: Snapshot,
+  main: CommitSha,
+  signal: AbortSignal,
+): Promise<CommitSha | undefined> {
+  const common = await askGit(head, ["merge-base", main, head.commit], signal);
+  if (common.kind === "ended" && common.exit === 1) return undefined;
   const base = outputOf(common).out.toString("utf8").trim();
   if (!isCommitSha(base))
     throw new GitFailure("git failed", "a commit that cannot be read");
+  return base;
+}
 
-  const compare = (options: readonly string[], paths: readonly string[]) =>
-    askGit(
+interface Asked {
+  readonly options: readonly string[];
+  readonly paths: readonly string[];
+}
+
+const NAMES_OF_ALL: Asked = { options: [], paths: [] };
+
+/** Nothing when git has more to say than anybody wants to read. */
+async function compare(
+  head: Snapshot,
+  base: CommitSha,
+  { options, paths }: Asked,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  const { out, cut } = outputOf(
+    await askGit(
       head,
       [
         // Everywhere else a path is only a path. Here it is a pattern, and git knows how to match it.
@@ -84,29 +151,9 @@ export async function readChange(
       ],
       signal,
       MAX_DIFF_BYTES,
-    );
-  const [diff, names] = await Promise.all([
-    compare(
-      [
-        "--patch",
-        // As many lines around a change as a code host shows: a finding may point at them.
-        "--unified=3",
-        "--no-ext-diff",
-        "--no-textconv",
-      ],
-      from.paths.map(pathspec),
     ),
-    compare([], []),
-  ]);
-  const { out, cut } = outputOf(diff);
-  const all = outputOf(names);
-  if (cut || all.cut) return { ok: false, reason: "too large" };
-  const files = parseDiff(out.toString("utf8"));
-  const covered = new Set(files.map(({ path }) => path));
-  const leftOut = parseNames(all.out.toString("utf8")).filter(
-    (path) => !covered.has(path),
   );
-  return { ok: true, change: { base, files, leftOut } };
+  return cut ? undefined : out.toString("utf8");
 }
 
 function pathspec(pattern: string): string {

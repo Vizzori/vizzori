@@ -1,5 +1,5 @@
 import { GitFailure } from "../process.ts";
-import type { ChangedFile, DiffLine } from "./change.ts";
+import type { ChangedFile, DiffLine, ListedFile } from "./change.ts";
 
 /**
  * Reads what `git diff-tree -z --raw --patch` writes: first a list of files with exact names, then
@@ -23,11 +23,11 @@ export function parseDiff(out: string): readonly ChangedFile[] {
 }
 
 /** Reads the list alone, as git writes it without `--patch`. */
-export function parseNames(out: string): readonly string[] {
-  return readList(out).files.map(({ path }) => path);
+export function parseList(out: string): readonly ListedFile[] {
+  return readList(out).files;
 }
 
-type Listed = Omit<ChangedFile, "binary" | "hunks"> & {
+type Listed = ListedFile & {
   /** A file that became a link is deleted and written again: two diffs. */
   readonly diffs: 1 | 2;
 };
