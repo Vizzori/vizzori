@@ -1,15 +1,17 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import type { Key } from "../access/access.ts";
-import type { UntrustedText } from "../finding/untrusted.ts";
-import { COMMIT, type PullRequestPlace } from "../host/code-host.ts";
-import { COUNT, SELECTED } from "../record/read.ts";
+import type { Key } from "../../access/access.ts";
+import type { UntrustedText } from "../../finding/untrusted.ts";
+import { COMMIT, type PullRequestPlace } from "../../host/code-host.ts";
+import { COUNT, SELECTED } from "../../record/read.ts";
 import {
   listOf,
   objectOf,
+  orNull,
   parseJson,
   TEXT,
   type Check,
-} from "../shape/shape.ts";
+} from "../../shape/shape.ts";
+import { LINK } from "../links.ts";
 import type { Memory, Shown } from "./shown.ts";
 
 /** Nobody sees it on the page. There is no `-` in it, so nothing ends it too early. */
@@ -18,7 +20,10 @@ const LINE = /^<!-- vizzori: shown ([\w+/=]+) ([\w+/=]+) -->$/;
 /** About half of what a host takes. The other half is for people. */
 const MAX_LENGTH = 30_000;
 
-/** How much of each text is kept. The next one is tried when all of it together is too long. */
+/**
+ * How much of each text is kept. The next one is tried when all of it together is too long. With the
+ * last words go the links.
+ */
 const MAX_TEXT = [2_000, 500, 100, 0];
 
 /** Proves that a line was written with our key, for this pull request. */
@@ -40,7 +45,7 @@ export function writeRecordLine(
   for (const most of MAX_TEXT) {
     const shown = memory.shown.map((one) => shortened(one, most));
     const text = deflateRawSync(
-      JSON.stringify({ format: 1, ...memory, shown }),
+      JSON.stringify({ format: 2, ...memory, shown }),
     ).toString("base64");
     if (text.length <= MAX_LENGTH)
       return `<!-- vizzori: shown ${text} ${sign(text)} -->`;
@@ -71,6 +76,7 @@ function shortened(shown: Shown, most: number): Shown {
   });
   return {
     ...shown,
+    links: most === 0 ? [] : shown.links,
     finding: {
       ...finding,
       problem: text(finding.problem),
@@ -80,8 +86,8 @@ function shortened(shown: Shown, most: number): Shown {
   };
 }
 
-const MEMORY: Check<Memory> = objectOf<Memory & { readonly format: 1 }>({
-  format: { called: "1", holds: (value): value is 1 => value === 1 },
+const MEMORY: Check<Memory> = objectOf<Memory & { readonly format: 2 }>({
+  format: { called: "2", holds: (value): value is 2 => value === 2 },
   beganAt: COUNT,
   shown: listOf(
     objectOf<Shown>({
@@ -89,6 +95,7 @@ const MEMORY: Check<Memory> = objectOf<Memory & { readonly format: 1 }>({
       first: COMMIT,
       last: COMMIT,
       finding: SELECTED,
+      links: listOf(orNull(LINK)),
     }),
   ),
 });

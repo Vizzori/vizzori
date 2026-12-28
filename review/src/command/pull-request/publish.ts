@@ -16,13 +16,13 @@ import {
   readRecordLine,
   signerFor,
   writeRecordLine,
-} from "../../publish/record-line.ts";
+} from "../../publish/memory/record-line.ts";
 import {
   compareWithShown,
   NOTHING_SHOWN,
   type News,
   type Result,
-} from "../../publish/shown.ts";
+} from "../../publish/memory/shown.ts";
 import { readRecord } from "../../record/read.ts";
 import { happened } from "../../record/record.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
@@ -94,6 +94,7 @@ export async function publish(
       settings,
       changedCheck: ownCheck.changed,
       record,
+      linked: [...news.fresh, ...news.earlier],
       report: [
         ...notices,
         ...(ownCheck.words === undefined ? [] : [ownCheck.words]),
@@ -176,7 +177,11 @@ async function fromRecord(
   };
   const checked = await checkAgain(
     record,
-    { ...codeOf(place, surroundings), kinds },
+    {
+      ...codeOf(place, surroundings),
+      kinds,
+      linkToLines: place.linkToLines,
+    },
     surroundings.cancel,
   );
   if (!checked.ok) return checked;
@@ -187,7 +192,8 @@ async function fromRecord(
     result: {
       commit: head,
       happened: happened(outcome.kind),
-      found,
+      // Only such a report shows any. What nobody sees must not count as shown.
+      found: outcome.kind === "done" ? found : [],
       most,
     },
     settings: sources.file ?? "the release",

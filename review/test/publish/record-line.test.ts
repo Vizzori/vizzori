@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import {
   readRecordLine,
   writeRecordLine,
-} from "../../src/publish/record-line.ts";
-import type { Memory } from "../../src/publish/shown.ts";
+} from "../../src/publish/memory/record-line.ts";
+import type { Memory } from "../../src/publish/memory/shown.ts";
 import { isCommitSha, type CommitSha } from "../../src/git/commit.ts";
 import { createHash } from "node:crypto";
 
@@ -16,6 +16,9 @@ function commit(number: number): CommitSha {
   if (!isCommitSha(name)) throw new Error("no name of a commit");
   return name;
 }
+
+const linkTo = (at: number): string =>
+  `https://host.example/shop/till/blob/${commit(at + 1)}/src/${at}.ts#L1`;
 
 /** Findings that have nothing in common, so that they take as much room as they can. */
 function memoryOf(findings: number, words: number): Memory {
@@ -37,6 +40,7 @@ function memoryOf(findings: number, words: number): Memory {
         identity: hash(`finding ${at}`).slice(0, 32),
         first: commit(at),
         last: commit(at + 1),
+        links: [linkTo(at)],
         finding: {
           place,
           alsoAt: [],
@@ -70,6 +74,8 @@ test("ARCH-FINDING-IDENTITY: however many there are, words go and no finding doe
     expect(read?.shown.map(({ identity }) => identity)).toEqual(
       memory.shown.map(({ identity }) => identity),
     );
+    // Links go together with the last words: without both, the finding is still known.
+    expect(read?.shown[0]?.links).toEqual(findings === 150 ? [] : [linkTo(0)]);
     // As many words as there is room for.
     expect(read?.shown[0]?.finding.problem.untrusted).toMatch(
       findings === 150 ? /^…$/ : /^\w{7} .*…$/,
@@ -92,4 +98,21 @@ test("REVIEW-MESSAGE: a line with another signature is not read", () => {
     "",
   ])
     expect(readRecordLine(one, sign)).toBeUndefined();
+});
+
+test("REVIEW-UNTRUSTED: what is no plain address does not come back as a link", () => {
+  const [one] = memoryOf(1, 5).shown;
+  if (one === undefined) throw new Error("nothing to change");
+  for (const link of [
+    "javascript:alert(1)",
+    "https://host.example/a b",
+    "https://host.example/) @somebody",
+    "/logout",
+  ]) {
+    const line = writeRecordLine(
+      { beganAt: 1, shown: [{ ...one, links: [link] }] },
+      sign,
+    );
+    expect(readRecordLine(line ?? "", sign)).toBeUndefined();
+  }
 });

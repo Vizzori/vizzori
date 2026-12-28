@@ -3,6 +3,7 @@ import type { UntrustedText } from "../finding/untrusted.ts";
 import type { CommitSha } from "../git/commit.ts";
 import type { Messages } from "../host/code-host.ts";
 import { patiently, type HostAnswer } from "../host/request.ts";
+import { linkLine, type Linked } from "./links.ts";
 
 /** By this we know our message again. Nobody sees it on the page. */
 const MARK = "<!-- vizzori: review -->";
@@ -21,6 +22,8 @@ export interface Message {
   readonly changedCheck: boolean;
   /** What the message remembers, as a line of its own. */
   readonly record: string;
+  /** In the order in which the report numbers them. */
+  readonly linked: readonly Linked[];
   /** Paragraphs. Each may hold words of a model, so each is cleaned for itself. */
   readonly report: readonly UntrustedText[];
 }
@@ -96,6 +99,7 @@ function textOf({
   settings,
   changedCheck,
   record,
+  linked,
   report,
 }: Message): SafeText {
   const heading = [
@@ -105,7 +109,13 @@ function textOf({
     ...(settings === undefined ? [] : [`settings of ${whose(settings)}`]),
     ...(changedCheck ? ["**changed the check**"] : []),
   ].join(" · ");
-  const above = [MARK, record, heading].join("\n");
+  const links = linkLine(linked);
+  const above = [
+    MARK,
+    record,
+    heading,
+    ...(links === undefined ? [] : ["", links]),
+  ].join("\n");
   return SafeText.quoting(report, { above, most: MAX_LENGTH - above.length });
 }
 

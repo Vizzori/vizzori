@@ -3,6 +3,7 @@ import { atLeast, listOf, orNull, TEXT, WHOLE_NUMBER } from "../shape/shape.ts";
 import {
   BRANCH,
   COMMIT,
+  pathInLink,
   type FindPullRequest,
   type Messages,
 } from "./code-host.ts";
@@ -62,6 +63,8 @@ export const onGitHub: FindPullRequest = (host, path) => {
       ...messagesOf({ project, number }, apiFor(key)),
       linkTo: (id) => `${host}/${project}/pull/${number}#issuecomment-${id}`,
     }),
+    linkToLines: ({ commit, path: file, from, to }) =>
+      `${host}/${project}/blob/${commit}/${pathInLink(file)}#L${from}${from === to ? "" : `-L${to}`}`,
   };
 };
 

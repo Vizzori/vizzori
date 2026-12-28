@@ -98,7 +98,9 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     expect(others).toEqual([]);
     expect(message).toContain(`commit \`${after}\``);
     expect(message).toContain("No new findings, read 1 of 1 files.");
-    expect(message).not.toContain(before);
+    // Only the link of the earlier finding leads there: that is where its lines are.
+    expect(message).not.toContain(`commit \`${before}\``);
+    expect(message.split(before)).toHaveLength(2);
     expect(out).toMatch(/^Message: .*1000$/m);
   });
 

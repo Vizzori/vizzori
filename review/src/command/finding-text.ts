@@ -1,6 +1,6 @@
 import { placesOf, type Place, type Selected } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
-import type { Earlier } from "../publish/shown.ts";
+import type { Earlier } from "../publish/memory/shown.ts";
 
 /** What people know already, below what is new. The numbers go on. */
 export function showEarlier(

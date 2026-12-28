@@ -88,6 +88,10 @@ each of them is given. It is no wall: on one computer, a program of the same per
   `password`, long random words. This is a net and no proof: a password of plain words with no name beside it
   stays. Sometimes it cuts too much, such as the full name of a commit. The record has the whole text.
 
+**Above the quotation** one line leads to the code: the number of each finding, and a link to its lines in the
+commit that was reviewed. Removed lines are shown in the commit where the branch began. It says `(no link)` when
+the name of the file looks like a key or could lead elsewhere, and when there are too many links for one message.
+
 **After another push** the message does not repeat itself. What people saw before stands below what is new, once,
 with the commit it was first shown for and whether this review found it again. It takes no place of a new
 finding, and nobody claims that it was fixed. What you see in the terminal is about this one review.

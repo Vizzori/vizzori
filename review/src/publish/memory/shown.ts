@@ -1,17 +1,17 @@
-import { withoutKeys } from "../finding/clean/keys.ts";
-import type { Place, Selected } from "../finding/finding.ts";
-import { showInvisible, type UntrustedText } from "../finding/untrusted.ts";
-import type { CommitSha } from "../git/commit.ts";
-import type { Identified } from "./check.ts";
+import { withoutKeys } from "../../finding/clean/keys.ts";
+import type { Place, Selected } from "../../finding/finding.ts";
+import { showInvisible, type UntrustedText } from "../../finding/untrusted.ts";
+import type { CommitSha } from "../../git/commit.ts";
+import type { Identified } from "../check.ts";
+import type { Linked } from "../links.ts";
 
 /** A finding that people have seen in the pull request. */
-export interface Shown {
+export interface Shown extends Linked {
   readonly identity: string;
   /** The commit it was first shown for. */
   readonly first: CommitSha;
-  /** The last commit it was found in. Its lines have their numbers there. */
+  /** The last commit it was found in. Its lines have their numbers there, and its links lead there. */
   readonly last: CommitSha;
-  readonly finding: Selected;
 }
 
 /** What the message remembers. It lies in the message itself, and nowhere else. */
@@ -31,7 +31,7 @@ export interface Earlier extends Shown {
 
 /** A result, seen by somebody who knows what was shown before. */
 export interface News {
-  readonly fresh: readonly Selected[];
+  readonly fresh: readonly Identified[];
   /** New as well, and more than a review may show. */
   readonly leftOut: readonly Selected[];
   readonly earlier: readonly Earlier[];
@@ -55,39 +55,40 @@ export function compareWithShown(
   shown: readonly Shown[],
   { commit, happened, found, most }: Result,
 ): { readonly news: News; readonly shown: readonly Shown[] } {
-  const now = new Map(
-    found.map(({ identity, finding }) => [identity, finding]),
-  );
+  const now = new Map(found.map((one) => [one.identity, one]));
   const earlier = shown.map((one): Earlier => {
-    const finding = now.get(one.identity);
+    const same = now.get(one.identity);
     // As it is now: its first words may speak of lines that are not there any more.
-    return finding === undefined
+    return same === undefined
       ? { ...one, again: happened ? false : undefined }
-      : { ...one, last: commit, finding: keepable(finding), again: true };
+      : { ...one, ...keepable(same), last: commit, again: true };
   });
   for (const { identity } of shown) now.delete(identity);
-  const others = [...now];
+  const others = [...now.values()];
   const fresh = others.slice(0, most);
   return {
     news: {
-      fresh: fresh.map(([, finding]) => finding),
-      leftOut: others.slice(most).map(([, finding]) => finding),
+      fresh,
+      leftOut: others.slice(most).map(({ finding }) => finding),
       earlier,
     },
     shown: [
       ...earlier.map(({ again: _again, ...one }) => one),
-      ...fresh.map(([identity, finding]) => ({
-        identity,
+      ...fresh.map((one) => ({
+        ...keepable(one),
         first: commit,
         last: commit,
-        finding: keepable(finding),
       })),
     ],
   };
 }
 
 /** Everybody who sees the pull request can read the record, so no key may lie in it. */
-function keepable(finding: Selected): Selected {
+function keepable({ finding, ...one }: Identified): Identified {
+  return { ...one, finding: withoutAnyKey(finding) };
+}
+
+function withoutAnyKey(finding: Selected): Selected {
   const { place, alsoAt, problem, failure, consequence } = finding;
   const text = ({ untrusted }: UntrustedText): UntrustedText => ({
     untrusted: clean(untrusted),

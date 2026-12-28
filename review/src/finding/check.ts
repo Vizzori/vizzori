@@ -1,4 +1,4 @@
-import type { Change, DiffLine } from "../git/change/change.ts";
+import type { Change, ChangedFile, DiffLine } from "../git/change/change.ts";
 import { shownPath } from "../git/path.ts";
 import type { Dropped, Finding, Kind, Place, Proposal } from "./finding.ts";
 import { showInvisible } from "./untrusted.ts";
@@ -24,27 +24,30 @@ export function checkProposal(
   const kind = kinds.find((one) => one === proposal.kind);
   const { failure } = proposal;
   if (kind === undefined) return { ok: false, why: "another kind" };
-  if (linesAt(proposal.place, change) === undefined)
+  if (linesOf(proposal.place, change) === undefined)
     return { ok: false, why: "outside the diff" };
   if (failure === undefined || failure.untrusted.trim() === "")
     return { ok: false, why: "no failure named" };
   return { ok: true, finding: { ...proposal, kind, failure } };
 }
 
-/** The text of the lines, or nothing when they are not all in one piece of the diff. */
-export function linesAt(
+/** The file and the text of the lines. Nothing when they are not all in one piece of the diff. */
+export function linesOf(
   { path, side, from, to }: Place,
   { files }: Change,
-): readonly string[] | undefined {
+):
+  | { readonly file: ChangedFile; readonly texts: readonly string[] }
+  | undefined {
   const file = files.find((one) => showInvisible(shownPath(one.path)) === path);
-  for (const hunk of file?.hunks ?? []) {
+  if (file === undefined) return undefined;
+  for (const hunk of file.hunks) {
     // Within a piece no line is missing, so there are as many as the numbers say.
     const lines = hunk.filter((line) => {
       const number = numberOn(side, line);
       return number !== undefined && from <= number && number <= to;
     });
     if (lines.length > 0 && lines.length === to - from + 1)
-      return lines.map(({ text }) => text);
+      return { file, texts: lines.map(({ text }) => text) };
   }
   return undefined;
 }

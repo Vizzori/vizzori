@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Change } from "../git/change/change.ts";
-import { linesAt } from "./check.ts";
+import { linesOf } from "./check.ts";
 import type { Finding } from "./finding.ts";
 
 /**
@@ -9,7 +9,9 @@ import type { Finding } from "./finding.ts";
  * words, and it goes when somebody writes the lines anew.
  */
 export function identityOf({ kind, place }: Finding, change: Change): string {
-  const text = (linesAt(place, change) ?? []).join("").replace(/\s+/g, "");
+  const text = (linesOf(place, change)?.texts ?? [])
+    .join("")
+    .replace(/\s+/g, "");
   return createHash("sha256")
     .update(JSON.stringify([place.path, kind, text]))
     .digest("hex")

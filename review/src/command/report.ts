@@ -2,7 +2,7 @@ import { NEVER_SILENT, type Dropped } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import { SETTINGS_FILE } from "../collect/settings/file.ts";
 import type { Stop } from "../model/meter.ts";
-import type { Earlier, News } from "../publish/shown.ts";
+import type { Earlier, News } from "../publish/memory/shown.ts";
 import type { Told } from "../record/read.ts";
 import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
 import { indent, showEarlier, showFinding } from "./finding-text.ts";
@@ -35,7 +35,7 @@ export function publicReportOf(
     {
       ...record,
       outcome: outcome.kind === "failed" ? { ...outcome, detail: "" } : outcome,
-      selection: { shown: fresh, leftOut },
+      selection: { shown: fresh.map(({ finding }) => finding), leftOut },
     },
     earlier,
   );

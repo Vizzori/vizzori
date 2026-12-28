@@ -1,15 +1,11 @@
 import { checkProposal } from "../finding/check.ts";
-import {
-  placesOf,
-  type Finding,
-  type Kind,
-  type Selected,
-} from "../finding/finding.ts";
+import { placesOf, type Finding, type Kind } from "../finding/finding.ts";
 import { identityOf } from "../finding/identity.ts";
 import { readChange } from "../git/change/change.ts";
 import type { Told } from "../record/read.ts";
 import { confirmedIn } from "../record/record.ts";
 import { openFetched, type CodePlace } from "./fetched.ts";
+import { linksOf, type Linked, type Lookup } from "./links.ts";
 
 export type LastCheck =
   | {
@@ -21,15 +17,15 @@ export type LastCheck =
   | { readonly ok: false; readonly problem: string };
 
 /** A finding, and by what it is known again. */
-export interface Identified {
+export interface Identified extends Linked {
   readonly identity: string;
-  readonly finding: Selected;
 }
 
 /** What the check goes by. None of it comes from the record. */
 export interface Measure extends CodePlace {
   /** What the reviewer may report. */
   readonly kinds: readonly Kind[];
+  readonly linkToLines: Lookup["linkToLines"];
 }
 
 /**
@@ -39,7 +35,7 @@ export interface Measure extends CodePlace {
  */
 export async function checkAgain(
   record: Told,
-  { kinds, ...place }: Measure,
+  { kinds, linkToLines, ...place }: Measure,
   signal: AbortSignal,
 ): Promise<LastCheck> {
   const opened = await openFetched(record.head, place, signal);
@@ -67,7 +63,11 @@ export async function checkAgain(
         );
       }),
     )
-    .map((finding) => ({ identity: identityOf(finding, change), finding }));
+    .map((finding) => ({
+      identity: identityOf(finding, change),
+      finding,
+      links: linksOf(finding, { head: record.head, change, linkToLines }),
+    }));
   return { ok: true, found, withheld: all.length - found.length };
 }
 

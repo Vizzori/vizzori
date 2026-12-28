@@ -3,6 +3,7 @@ import { atLeast, listOf, TEXT, WHOLE_NUMBER } from "../shape/shape.ts";
 import {
   BRANCH,
   COMMIT,
+  pathInLink,
   type FindPullRequest,
   type Messages,
 } from "./code-host.ts";
@@ -67,6 +68,8 @@ export const onGitLab: FindPullRequest = (host, path) => {
       linkTo: (id) =>
         `${host}/${project}/-/merge_requests/${number}#note_${id}`,
     }),
+    linkToLines: ({ commit, path: file, from, to }) =>
+      `${host}/${project}/-/blob/${commit}/${pathInLink(file)}#L${from}${from === to ? "" : `-${to}`}`,
   };
 };
 

@@ -45,6 +45,31 @@ export interface PullRequestPlace {
     signal: AbortSignal,
   ) => Promise<HostAnswer<PullRequest>>;
   readonly messages: (key: Key) => Messages;
+  /** A page with the code. By the commit: after the next push the branch has other lines. */
+  readonly linkToLines: (lines: Lines) => string;
+}
+
+export interface Lines {
+  readonly commit: CommitSha;
+  readonly path: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Files that both hosts show as a page for people, which has no lines, unless they are asked not to. */
+const SHOWN_AS_PAGE =
+  /\.(?:md|mdx|markdown|mdown|mkdn|textile|rdoc|org|creole|mediawiki|wiki|rst|asciidoc|adoc|asc|pod|ipynb|csv|tsv|svg|geojson|topojson)$/i;
+
+/** The path as a part of a link. Whoever chose the name of a file cannot say anything with it there. */
+export function pathInLink(path: string): string {
+  const encoded = encodeURIComponent(path)
+    .replaceAll("%2F", "/")
+    // The rest of what means something in Markdown, and what `encodeURIComponent` leaves.
+    .replace(
+      /[!'()*~]/g,
+      (one) => `%${one.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+  return SHOWN_AS_PAGE.test(path) ? `${encoded}?plain=1` : encoded;
 }
 
 /** All that is ever written to a host. There is no way to approve or to merge in it, on purpose. */
