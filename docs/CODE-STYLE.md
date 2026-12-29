@@ -22,6 +22,10 @@ kind of data, another phase (read, compute, write). Name each half after its sub
 
 Values that are always passed together are one value with a name.
 
+When you split a file, carry each comment with the line it explains, and correct what it says about its
+neighbours. A move is a move: `git mv`, in a commit that does nothing else, so that
+`git log --follow` still reaches the history.
+
 ## Names
 
 - Names come from the requirements: finding, verdict, run record, pass, round. One thing has one
@@ -38,6 +42,8 @@ Values that are always passed together are one value with a name.
 - **What was checked says so in its type.** `CommitSha` and `RepoPath` are not `string`. Each has one
   function that checks it, written as a type predicate (`value is CommitSha`), so nothing needs a cast.
   The linter forbids casts everywhere; `as const` is allowed.
+- **A type predicate proves all it claims.** One that checks one field and promises five is a cast with
+  extra steps, and the linter does not see it.
 - **Variants, not optional fields.** Fields that are only ever set together are one variant of a
   union. A review that did not happen has a reason and no findings, so it is another variant, not an
   empty list.
@@ -54,6 +60,8 @@ Values that are always passed together are one value with a name.
 - **Callers look at a code, never at the text of a message.** The text will be reworded.
 - An empty `catch` has a comment that says which absence it means. If you cannot write that sentence,
   you are swallowing something.
+- **Read inside the `try` that handles the read.** One line above it, the failure gets out as something
+  nobody planned for.
 - Only the command decides the exit code and prints. The code below it returns values.
 
 ## Waiting
@@ -62,17 +70,22 @@ Values that are always passed together are one value with a name.
   An `AbortSignal` goes all the way down, because a new push must stop a run at once.
 - Independent waits run together, up to a named number. Where the order matters, a comment says why.
 - No promise is left without somebody who sees how it ended.
+- `async` that waits for nothing is no `async`.
 
 ## Modules
 
 - **No import cycles, and no `index.ts` that re-exports.** A re-export hides who really uses what.
 - Export only what another module uses.
+- **When the helper you need lives in a module far heavier than itself, move the helper.** Do not import
+  the weight: most import cycles loam had began like that.
 - **No state at module level.** Many reviews run in one process, and none may see another's data.
   What belongs to a run is made for the run and passed on.
 - **No interface with one implementation, no framework, no container for dependencies.** Plain
   functions and types. The one for a code host came together with the second host.
 - Extract shared code at the third copy, not at the second. If the shared function needs a `boolean`
   to do the work of both, they are two functions.
+- **A repeated literal is worse than repeated code:** one copy gets the fix, and the others look right.
+- Code on two sides of a border, such as GitHub and GitLab, stays apart even when it looks alike.
 - A new dependency is a decision: the pull request says what it is for and why Node.js or ten lines of
   our own do not do.
 
@@ -111,11 +124,15 @@ These follow from the review's requirements
 - No test reaches a real model or holds a real key. Measuring on real pull requests is
   `vizzori review replay`, not a test.
 - Never skip or weaken a test to get green. If the requirement changed, the pull request says which.
+- A move or a split changes no behaviour. A defect found on the way is fixed apart, with its own test.
 
 ## Comments
 
 Names say what, comments say **why**: the failure a line prevents, the way that does not work. When
 the behaviour moves, correct the comment. A comment that repeats the code goes.
+
+A comment that names another module makes a claim. A false one is worse than none: it is how the next
+reader stops looking.
 
 ## What holds these rules
 
