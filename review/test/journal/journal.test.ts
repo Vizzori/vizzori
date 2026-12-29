@@ -18,26 +18,30 @@ interface Core {
   readonly journal: Journal;
   /** What it waited for, each time once. */
   readonly waited: readonly string[];
+  /** Why the database did not go on, by the code it gave, each time. */
+  readonly causes: readonly (string | undefined)[];
   readonly gone: AbortController;
 }
 
 /** A core that can lead. It is gone when the test is over. */
-async function coreOn(address: Key): Promise<Core> {
+async function coreOn(address: Key, pauseMs = 20): Promise<Core> {
   const waited: string[] = [];
+  const causes: (string | undefined)[] = [];
   const gone = new AbortController();
   const shift = await beginShift({
     address,
-    pauseMs: 20,
+    pauseMs,
     signal: gone.signal,
-    hear: (what) => {
+    hear: (what, cause) => {
       if (waited.at(-1) !== what) waited.push(what);
+      if (what === "the database") causes.push(cause);
     },
   });
   onTestFinished(async () => {
     gone.abort();
     await shift.end();
   });
-  return { shift, journal: journalOf(shift), waited, gone };
+  return { shift, journal: journalOf(shift), waited, causes, gone };
 }
 
 const PLANNED: Entry = {
@@ -231,7 +235,67 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
       { task: 1, number: 2, kind: "planned" },
       { task: 1, number: 3, kind: "closed" },
     ]);
-    expect(waited).toEqual([]);
+    // The operator hears of it, although it went on at once.
+    expect(waited).toEqual(["the database"]);
+  });
+
+  test("ARCH-CORE-DATABASE: a full disk is asked again after a pause each time, and the operator hears why", async () => {
+    const { core } = await makeDatabase();
+    const { shift, gone, causes } = await coreOn(core, 200);
+    let tries = 0;
+    const asked = shift.do((database) => {
+      tries += 1;
+      return database.run(
+        "do $$ begin raise exception 'full' using errcode = '53100'; end $$",
+      );
+    });
+    const stopped = asked.catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    gone.abort();
+    expect(await stopped).toHaveProperty("name", "AbortError");
+    expect(tries).toBeGreaterThan(1);
+    expect(tries).toBeLessThanOrEqual(6);
+    expect(new Set(causes)).toEqual(new Set(["53100"]));
+    expect(causes).toHaveLength(tries);
+  });
+
+  test("ARCH-CORE-DATABASE: a statement that takes too long is refused, and not asked for again", async () => {
+    const { core } = await makeDatabase();
+    const { shift, causes } = await coreOn(core);
+    const slow = shift.do(async (database) => {
+      await database.run("set local statement_timeout = 50");
+      await database.run("select pg_sleep(5)");
+    });
+    await expect(slow).rejects.toMatchObject({ code: "57014" });
+    expect(causes).toEqual([]);
+  });
+
+  test("ARCH-CORE-DATABASE: a database that only reads for a while is waited for", async () => {
+    const { core } = await makeDatabase();
+    const { shift, causes } = await coreOn(core);
+    let tries = 0;
+    await shift.do(async (database) => {
+      tries += 1;
+      if (tries === 1) await database.run("set transaction read only");
+      await database.ask("insert into core.tasks (work) values ('one')");
+    });
+    expect(tries).toBe(2);
+    expect(causes).toEqual(["25006"]);
+  });
+
+  test("ARCH-CORE-DATABASE: when nobody is there, the operator hears the code and no address", async () => {
+    const { core } = await makeDatabase();
+    const wire = await wireTo(core.reveal());
+    const { shift, journal, gone, causes } = await coreOn(
+      through(core, wire.port),
+    );
+    wire.close();
+    const asked = journal.begin(WORK, PLAYED_TERMS).catch(() => {});
+    await expect.poll(() => causes).toContain("ECONNREFUSED");
+    gone.abort();
+    await asked;
+    await shift.end();
+    expect(causes.filter((cause) => cause?.includes("."))).toEqual([]);
   });
 
   test("ARCH-CORE-DATABASE: whoever waits can be stopped", async () => {

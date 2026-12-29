@@ -6,6 +6,8 @@ export interface Wire {
   /** Everything that goes through breaks, and nobody gets through any more. */
   cut(): void;
   mend(): void;
+  /** Nobody listens there any more, and that stays so. */
+  close(): void;
   /**
    * The next time Postgres says that it has kept something, the wire breaks before anybody hears it.
    */
@@ -52,14 +54,16 @@ export async function wireTo(address: string): Promise<Wire> {
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
   });
-  onTestFinished(() => {
+  const close = (): void => {
     cut();
     server.close();
-  });
+  };
+  onTestFinished(close);
   return {
     port: portOf(server.address()),
     cut,
     mend: () => (whole = true),
+    close,
     loseTheNextAnswer: () => (loses = true),
   };
 }

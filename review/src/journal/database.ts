@@ -3,7 +3,24 @@ import { Client, DatabaseError } from "pg";
 import type { Key } from "../access/access.ts";
 
 /** Postgres did not answer, or broke off. What it was asked for may be done all the same. */
-export class NoAnswer extends Error {}
+export class NoAnswer extends Error {
+  /** Of Postgres or of the network, such as 53100 or ECONNREFUSED. Never an address. */
+  readonly code: string | undefined;
+
+  constructor(cause: unknown) {
+    super("the database does not answer", { cause });
+    this.code = codeOf(cause);
+  }
+}
+
+/** The text of such an error may name the address, so only a code gets out. */
+function codeOf(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !("code" in error)) return undefined;
+  const { code } = error;
+  return typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)
+    ? code
+    : undefined;
+}
 
 /** One connection to Postgres. Once it gave no answer, it gives none any more. */
 export interface Database {
@@ -17,13 +34,16 @@ export interface Database {
 
 const CONNECT_MS = 5_000;
 const ANSWER_MS = 10_000;
+/** Postgres gives up first and says so. Silence for longer than this is a broken connection. */
+const SILENCE_MS = 12_000;
 const CLOSE_MS = 1_000;
 
 /**
- * Postgres is at work, but not for us now: the connection broke, it has no room, or it is going down
- * or coming up. Every other refusal stays the same however often it is asked for.
+ * Postgres is at work, but not for us now: the connection broke, it has no room, it is going down or
+ * coming up, or it only reads because another server is taking over. Every other refusal stays the
+ * same however often it is asked for, and so does a statement that takes too long (57014).
  */
-const PASSES = /^(?:08|53|57)/;
+const PASSES = /^(?:08|53|57(?!014)|25006$)/;
 
 export async function connect(address: Key): Promise<Database> {
   // The client would name the whole address in its error, and the password with it.
@@ -33,7 +53,7 @@ export async function connect(address: Key): Promise<Database> {
     connectionString: address.reveal(),
     application_name: "vizzori",
     connectionTimeoutMillis: CONNECT_MS,
-    query_timeout: ANSWER_MS,
+    query_timeout: SILENCE_MS,
     statement_timeout: ANSWER_MS,
     keepAlive: true,
   });
@@ -45,7 +65,7 @@ export async function connect(address: Key): Promise<Database> {
     } catch (error) {
       if (error instanceof DatabaseError && !PASSES.test(error.code ?? ""))
         throw error;
-      throw new NoAnswer("the database does not answer", { cause: error });
+      throw new NoAnswer(error);
     }
   };
   const run = async (script: string): Promise<void> => {

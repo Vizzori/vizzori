@@ -22,8 +22,14 @@ export interface Place {
   readonly pauseMs: number;
   /** Ends every wait. */
   readonly signal: AbortSignal;
-  /** Hears each time that nothing can go on, and what it waits for. */
-  readonly hear: (waitsFor: "the database" | "another core") => void;
+  /**
+   * Hears each time that nothing can go on, and what it waits for. For the database also the code of
+   * the reason, when there is one.
+   */
+  readonly hear: (
+    waitsFor: "the database" | "another core",
+    code?: string,
+  ) => void;
 }
 
 /** Any number of ours. The core that leads holds it, and loses it together with its connection. */
@@ -46,7 +52,11 @@ export async function beginShift(place: Place): Promise<Shift> {
       } catch (error) {
         if (!(error instanceof NoAnswer)) throw error;
         await database.close();
+        place.hear("the database", error.code);
         ({ database, number } = await takeOver(place, number));
+        // Connecting may work where writing does not, as with a full disk. The right to lead is held
+        // meanwhile, so that a short break does not hand every task to another core.
+        await wait(place.pauseMs, undefined, { signal: place.signal });
       }
     }
   };
@@ -92,7 +102,7 @@ async function takeOver(
     } catch (error) {
       await database?.close();
       if (!(error instanceof NoAnswer)) throw error;
-      hear("the database");
+      hear("the database", error.code);
       await wait(pauseMs, undefined, { signal });
     }
   }
