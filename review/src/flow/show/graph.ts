@@ -121,7 +121,9 @@ function endingOf(outcome: Outcome | undefined): string {
       return `${verdict}${status}, ${cause}${about === undefined ? "" : ` (${about})`}`;
     }
     case "cancelled":
-      return "stopped";
+      return outcome.stop === "not confirmed"
+        ? "nobody knows whether it still works"
+        : "stopped";
     case "lost":
       return "nobody knows how it ended";
   }

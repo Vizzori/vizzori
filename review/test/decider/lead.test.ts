@@ -18,6 +18,7 @@ import {
   type Stopped,
   type Terms,
 } from "../../src/flow/journal.ts";
+import { drawGraph } from "../../src/flow/show/graph.ts";
 import { ENTRY, OUTCOME } from "../../src/journal/entries.ts";
 import { checkDoor } from "./door-checks.ts";
 import { standIn, type Behaviour, type StandIn } from "./stand-in.ts";
@@ -481,8 +482,15 @@ test.each<[string, Parameters<typeof breaking>[0]]>([
     expect(contentsOf(journal)).toMatchObject({
       end: "partial",
       shown: ["f1"],
+      gaps: [
+        { branch: "look.naming", why: "nobody knows whether it still works" },
+      ],
       runs: { naming: 1 },
     });
+    expect(drawGraph(journal)).toContain(
+      "look.naming/1: nobody knows whether it still works, price unknown, $0.50 counted",
+    );
+    expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
   },
 );
 

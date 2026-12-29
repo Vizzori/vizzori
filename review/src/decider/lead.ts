@@ -122,7 +122,11 @@ const LATE = { status: "failed", cause: "limit", about: "time" } as const;
  * Nobody confirmed that it was stopped, so it may still work and spend. This is the only end that no
  * rule can follow with a repeat: two must not do the same work.
  */
-const OUT_OF_REACH: Outcome = { status: "cancelled", microDollars: undefined };
+const OUT_OF_REACH: Outcome = {
+  status: "cancelled",
+  stop: "not confirmed",
+  microDollars: undefined,
+};
 
 /**
  * Whatever happens, a run has an end. The clock is ours: one that hangs cannot be asked, and neither

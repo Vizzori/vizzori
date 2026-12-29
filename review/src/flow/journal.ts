@@ -65,7 +65,11 @@ export type Outcome =
       readonly cause: Cause;
       readonly about?: string;
     })
-  | (Spent & { readonly status: "cancelled" })
+  | (Spent & {
+      readonly status: "cancelled";
+      /** Nobody answered when it was told to stop, so it may still work and spend. */
+      readonly stop?: "not confirmed";
+    })
   /** Nobody can say any more what became of it, for example after a restart. */
   | (Spent & { readonly status: "lost" });
 

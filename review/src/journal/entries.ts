@@ -132,6 +132,7 @@ const OUTCOMES: {
   }),
   cancelled: objectOf<Ended<"cancelled">>({
     status: oneOf(["cancelled"]),
+    stop: maybe(oneOf(["not confirmed"])),
     ...SPENT,
   }),
   lost: objectOf<Ended<"lost">>({ status: oneOf(["lost"]), ...SPENT }),

@@ -96,7 +96,9 @@ function gapIn(outcome: Outcome | undefined): string | undefined {
         ? outcome.cause
         : `${outcome.cause}: ${outcome.about}`;
     case "cancelled":
-      return "stopped";
+      return outcome.stop === "not confirmed"
+        ? "nobody knows whether it still works"
+        : "stopped";
     case "lost":
       return "nobody knows how it ended";
   }

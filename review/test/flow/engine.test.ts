@@ -137,6 +137,24 @@ test("ARCH-CORE-MONEY: a price nobody knows counts as the whole limit", () => {
   expect(runsIn(played(looking(), parts, { a: [ok()] }))).toContain("look.b/1");
 });
 
+test("ARCH-CORE-MONEY: the whole limit of a run that nobody could stop counts as spent", () => {
+  const lost: Outcome = {
+    status: "cancelled",
+    stop: "not confirmed",
+    microDollars: undefined,
+  };
+  const left = (all: number) =>
+    runsIn(
+      played(
+        looking(),
+        { ...terms(["a", "b"], all), atOnce: 1 },
+        { a: [lost] },
+      ),
+    );
+  expect(left(199)).toEqual(["look.a/1", "tell/1"]);
+  expect(left(200)).toEqual(["look.a/1", "look.b/1", "tell/1"]);
+});
+
 test("CORE-BUDGET: a step cannot use what a later one keeps", () => {
   const [look, tell] = looking().steps;
   if (!look || !tell) throw new Error("two steps");
