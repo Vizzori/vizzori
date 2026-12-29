@@ -5,7 +5,7 @@ import {
   playCase,
   type CaseName,
 } from "../../src/decider/review/cases.ts";
-import { REVIEW } from "../../src/decider/review/flow.ts";
+import { REVIEW, REVIEWERS } from "../../src/decider/review/flow.ts";
 import { nameOf, type Entry } from "../../src/flow/journal.ts";
 import { drawGraph } from "../../src/flow/show/graph.ts";
 
@@ -215,6 +215,13 @@ test.each([
     expect(played.message).toMatchObject(message);
   },
 );
+
+test("CORE-REVIEWER-SET: a review without reviewers does not say that all is well", () => {
+  const terms = { ...PLAYED_TERMS, lists: { [REVIEWERS]: [] } };
+  const { journal, message } = playCase(CASES["all-well"], { terms });
+  expect(runsIn(journal)).toBe("collect/1 message/1");
+  expect(message).toMatchObject({ end: "failed", shown: [], runs: {} });
+});
 
 test("CORE-GRAPH: two reviewers report the same, and it is verified once and leads to both", () => {
   const same = (by: string) => ({

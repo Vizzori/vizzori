@@ -161,6 +161,28 @@ test("ARCH-CORE-MONEY: nothing starts without a limit", () => {
   );
 });
 
+test("ARCH-CORE-ENGINE: a list that the terms do not have is refused", () => {
+  expect(() => next(looking(), begun({ ...terms(["a"]), lists: {} }))).toThrow(
+    "no list parts",
+  );
+});
+
+test("CORE-TASK: with nobody to look, the task did not end well, and what is always done is done", () => {
+  const journal = played(looking(), terms([]));
+  expect(runsIn(journal)).toEqual(["tell/1"]);
+  expect(endIn(journal)).toBe("failed");
+});
+
+test("CORE-TASK: with nothing found there is nothing to check, and that is well", () => {
+  const [look, tell] = looking().steps;
+  if (!look || !tell) throw new Error("two steps");
+  const check = { id: "check", by: "agent", each: { step: "look" } } as const;
+  const flow = { ...looking(), steps: [look, check, tell] };
+  const journal = played(flow, terms(["a"]));
+  expect(runsIn(journal)).toEqual(["look.a/1", "tell/1"]);
+  expect(endIn(journal)).toBe("ok");
+});
+
 test("ARCH-CORE-ENGINE: the place in a list only moves forward", () => {
   const rules = [{ when: "broke", do: ["repeat", "repeat", "fail"] }] as const;
   const journal = played(looking(rules), terms(["a"]), {

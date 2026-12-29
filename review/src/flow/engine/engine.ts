@@ -120,7 +120,10 @@ function inStep(
     const ends = branches.map(({ branch }) =>
       branch.state === "over" ? branch.end : undefined,
     );
-    return ends.includes(undefined) ? "waits" : endOfStep(ends);
+    if (ends.includes(undefined)) return "waits";
+    // Nothing found is nothing to check. But where the settings name nobody, nothing was done.
+    const nobody = ends.length === 0 && step.each && "list" in step.each;
+    return nobody ? "failed" : endOfStep(ends);
   }
   const { item, branch } = first;
   const from = originOf(branch.after, flow.steps.slice(0, at), journal);
@@ -205,6 +208,13 @@ function limitOf(run: Omit<Run, "number">, { limits }: Terms): Limit {
   return limit;
 }
 
+/** A list nobody gave is a mistake of the caller, and not one with nothing in it. */
+function listOf(name: string, { lists }: Terms): readonly Item[] {
+  const list = lists[name];
+  if (list === undefined) throw new Error(`no list ${name}`);
+  return list;
+}
+
 /** The equal parts of a step. A step without any is one part without a name. */
 function partsOf(
   { each }: Step,
@@ -213,9 +223,7 @@ function partsOf(
 ): readonly (Item | undefined)[] {
   if (each === undefined) return [undefined];
   const items =
-    "list" in each
-      ? (terms.lists[each.list] ?? [])
-      : handedBy(each.step, journal);
+    "list" in each ? listOf(each.list, terms) : handedBy(each.step, journal);
   // Two of one name would be one branch that is led twice.
   return [...new Map(items.map((item) => [item.item, item])).values()];
 }
