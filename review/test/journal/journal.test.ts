@@ -267,6 +267,46 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     expect(causes).toHaveLength(tries);
   });
 
+  test("ARCH-CORE-DATABASE: while Postgres refuses for a while, a core that waits does not get the lead", async () => {
+    const { core } = await makeDatabase();
+    const first = await coreOn(core);
+    let began = false;
+    const second = coreOn(core, 1).then((one) => {
+      began = true;
+      return one;
+    });
+    let tries = 0;
+    const servers = new Set<unknown>();
+    await first.shift.do(async (database) => {
+      tries += 1;
+      const [row] = await database.ask("select pg_backend_pid() as own");
+      servers.add(JSON.stringify(row));
+      if (tries === 5) return;
+      const code = tries % 2 === 0 ? "53100" : "25006";
+      await database.run(
+        `do $$ begin raise exception 'not now' using errcode = '${code}'; end $$`,
+      );
+    });
+    expect(began).toBe(false);
+    expect(first.causes).toEqual(["25006", "53100", "25006", "53100"]);
+    expect(servers.size).toBe(1);
+    await first.shift.end();
+    await second;
+  });
+
+  test("ARCH-CORE-DATABASE: a server that goes on only reading is left for the one that took over", async () => {
+    const { core } = await makeDatabase();
+    const { shift } = await coreOn(core, 1);
+    const servers = new Set<unknown>();
+    await shift.do(async (database) => {
+      const [row] = await database.ask("select pg_backend_pid() as own");
+      servers.add(JSON.stringify(row));
+      if (servers.size === 1) await database.run("set transaction read only");
+      await database.ask("insert into core.tasks (work) values ('one')");
+    });
+    expect(servers.size).toBe(2);
+  });
+
   test("ARCH-CORE-DATABASE: a write that waited too long for a lock is asked for again", async () => {
     const { owner, core } = await makeDatabase();
     const { shift, journal, causes } = await coreOn(core);

@@ -13,6 +13,9 @@ export class NoAnswer extends Error {
   }
 }
 
+/** Postgres answered: not now. The connection is whole, and what it holds it goes on holding. */
+export class NotNow extends NoAnswer {}
+
 /** The text of such an error may name the address, so only a code gets out. */
 function codeOf(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined;
@@ -45,6 +48,10 @@ const CLOSE_MS = 1_000;
  * other refusal stays the same however often it is asked for.
  */
 const PASSES = /^(?:08|53|57|25006$)/;
+/** Those of them after which the connection still works. The others end it. */
+const STAYS = /^(?:53|57014$|25006$)/;
+/** Postgres only reads. */
+export const ONLY_READS = "25006";
 
 export async function connect(address: Key): Promise<Database> {
   // The client would name the whole address in its error, and the password with it.
@@ -64,9 +71,10 @@ export async function connect(address: Key): Promise<Database> {
     try {
       return await answer;
     } catch (error) {
-      if (error instanceof DatabaseError && !PASSES.test(error.code ?? ""))
-        throw error;
-      throw new NoAnswer(error);
+      if (!(error instanceof DatabaseError)) throw new NoAnswer(error);
+      const { code = "" } = error;
+      if (STAYS.test(code)) throw new NotNow(error);
+      throw PASSES.test(code) ? new NoAnswer(error) : error;
     }
   };
   const run = async (script: string): Promise<void> => {
@@ -102,8 +110,13 @@ export async function connect(address: Key): Promise<Database> {
         await run("commit");
         return done;
       } catch (error) {
-        // Without an answer Postgres takes it back by itself.
-        await run("rollback").catch(() => {});
+        try {
+          await run("rollback");
+        } catch (left) {
+          // Without a connection Postgres takes it back by itself. One that is still in the middle of
+          // it must not be used again.
+          if (error instanceof NotNow) throw new NoAnswer(left);
+        }
         throw error;
       }
     },

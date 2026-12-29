@@ -1,7 +1,13 @@
 import { setTimeout as wait } from "node:timers/promises";
 import type { Key } from "../access/access.ts";
 import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
-import { connect, NoAnswer, type Database } from "./database.ts";
+import {
+  connect,
+  NoAnswer,
+  NotNow,
+  ONLY_READS,
+  type Database,
+} from "./database.ts";
 
 /** Another core has led since. What this one remembers of its tasks is old, so it has to begin anew. */
 export class Replaced extends Error {}
@@ -35,6 +41,12 @@ export interface Place {
 /** Any number of ours. The core that leads holds it, and loses it together with its connection. */
 const LEADS = 7_301_002;
 
+/**
+ * So often a server that only reads is asked again. After that another one may have taken over, and
+ * the right to lead that the old one gave is worth nothing there.
+ */
+const READS_AT_MOST = 5;
+
 const NUMBERED = objectOf({ number: WHOLE_NUMBER });
 
 /** Waits until no other core leads. */
@@ -45,17 +57,21 @@ export async function beginShift(place: Place): Promise<Shift> {
   const untilDone = async <T>(
     work: (database: Database) => Promise<T>,
   ): Promise<T> => {
-    for (;;) {
+    for (let onlyRead = 0; ;) {
       try {
         // It goes the way that holds the right to lead, so without the right nothing is written.
         return await database.whole(() => work(database));
       } catch (error) {
         if (!(error instanceof NoAnswer)) throw error;
-        await database.close();
         place.hear("the database", error.code);
-        ({ database, number } = await takeOver(place, number));
-        // Connecting may work where writing does not, as with a full disk. The right to lead is held
-        // meanwhile, so that a short break does not hand every task to another core.
+        if (error.code === ONLY_READS) onlyRead += 1;
+        // The right to lead goes with the connection, so one that still works is kept. Otherwise a
+        // core that waits would get every task because a disk was full for a moment.
+        if (!(error instanceof NotNow) || onlyRead === READS_AT_MOST) {
+          onlyRead = 0;
+          await database.close();
+          ({ database, number } = await takeOver(place, number));
+        }
         await wait(place.pauseMs, undefined, { signal: place.signal });
       }
     }
