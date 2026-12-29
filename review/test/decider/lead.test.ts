@@ -201,8 +201,8 @@ test("CORE-STOP: a person stops a review, and its message is still written", asy
 test.each<[string, Stopped, object]>([
   ["goes on when a person stops the review", ANN, { status: "ok" }],
   [
-    "is stopped for a newer commit",
-    { by: "a newer commit" },
+    "is stopped for a newer task",
+    { by: "a newer task" },
     { status: "cancelled" },
   ],
 ])("CORE-STOP: a message that is being written %s", async (_, stopped, end) => {

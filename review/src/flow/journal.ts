@@ -65,7 +65,7 @@ export type Outcome =
 export type Because = "flow" | "restart" | When;
 
 export type Stopped =
-  | { readonly by: "a newer commit" }
+  | { readonly by: "a newer task" }
   | { readonly by: "a person"; readonly name: string };
 
 export type End = "ok" | "partial" | "failed" | "stopped";

@@ -130,7 +130,7 @@ export function standInFor(told: Case): Played {
               (entry) =>
                 entry.kind === "planned" && nameOf(entry.run) === newerCommitAt,
             )
-              ? { by: "a newer commit" }
+              ? { by: "a newer task" }
               : undefined,
         }),
   };

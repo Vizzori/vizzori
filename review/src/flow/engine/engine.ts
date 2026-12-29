@@ -155,12 +155,12 @@ function stopIn(journal: readonly Entry[]): Stopped | undefined {
   return undefined;
 }
 
-/** A person who stopped it still gets a message. For a commit that is not the last, nobody waits. */
+/** A person who stopped it still gets a message. What a newer task replaced, nobody waits for. */
 function whyNot(
   { always = false }: Step,
   so: { readonly failed: boolean; readonly stopped: Stopped | undefined },
 ): NotStarted["why"] | undefined {
-  if (so.stopped?.by === "a newer commit") return "stopped";
+  if (so.stopped?.by === "a newer task") return "stopped";
   if (always) return undefined;
   if (so.stopped) return "stopped";
   return so.failed ? "a step before it failed" : undefined;

@@ -143,7 +143,7 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
       break;
     }
     if (dice(30) === 0) {
-      const stopped = { by: "a newer commit" } as const;
+      const stopped = { by: "a newer task" } as const;
       journal.push(...next(flow, journal, { kind: "stop", stopped }));
     }
     const run = oneOf(dice, underWay(journal));
