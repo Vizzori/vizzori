@@ -19,6 +19,15 @@ const PATH = process.env["PATH"] ?? "";
 
 export const GIT: GitProgram = { searchPath: PATH, timeLimitMs: 20_000 };
 
+const WINDOWS = process.platform === "win32";
+
+/**
+ * A repository from another system holds names a file cannot have on Windows, and links, which need
+ * a right there. The review reads what git stores, so there such a file is only put into git.
+ */
+const fitsOnWindows = (path: string): boolean =>
+  !/[<>:"|?*\n]|[ .](?:\/|$)/.test(path);
+
 /** A real git repository in a temporary folder. It is gone when the test ends. */
 export interface TestRepository {
   readonly folder: string;
@@ -32,9 +41,10 @@ export interface TestRepository {
 export function makeRepository(): TestRepository {
   const folder = mkdtempSync(join(tmpdir(), "vizzori-repo-"));
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
-  const git = (...args: string[]): string =>
+  const run = (args: readonly string[], input: string | Buffer = ""): string =>
     execFileSync("git", args, {
       cwd: folder,
+      input,
       encoding: "utf8",
       timeout: 20_000,
       env: {
@@ -47,18 +57,30 @@ export function makeRepository(): TestRepository {
         GIT_COMMITTER_EMAIL: "test@example.com",
       },
     }).trim();
+  const git = (...args: string[]): string => run(args);
+  const onlyInGit = new Map<
+    string,
+    { mode: string; content: string | Buffer }
+  >();
   git("init", "--quiet", "--initial-branch=main");
+  // Only git for Windows knows it. Without it a path there ends at 260 characters.
+  git("config", "core.longPaths", "true");
   return {
     folder,
     git,
     write(files) {
       for (const [path, content] of Object.entries(files)) {
+        if (WINDOWS && !fitsOnWindows(path)) {
+          onlyInGit.set(path, { mode: "100644", content });
+          continue;
+        }
         mkdirSync(dirname(join(folder, path)), { recursive: true });
         writeFileSync(join(folder, path), content);
       }
     },
     link(path, target) {
-      symlinkSync(target, join(folder, path));
+      if (WINDOWS) onlyInGit.set(path, { mode: "120000", content: target });
+      else symlinkSync(target, join(folder, path));
     },
     submodule(path) {
       mkdirSync(join(folder, path));
@@ -71,6 +93,12 @@ export function makeRepository(): TestRepository {
     },
     commit() {
       git("add", "--all");
+      for (const [path, { mode, content }] of onlyInGit) {
+        const object = run(["hash-object", "-w", "--stdin"], content);
+        const entry = `${mode},${object},${path}`;
+        const anyName = ["-c", "core.protectNTFS=false"];
+        git(...anyName, "update-index", "--add", "--cacheinfo", entry);
+      }
       git("commit", "--quiet", "--allow-empty", "--message=test");
       const sha = git("rev-parse", "HEAD");
       if (!isCommitSha(sha)) throw new Error(`git named a commit ${sha}`);
