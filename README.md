@@ -61,6 +61,10 @@ node <this repository>/review/src/cli.ts review --base main --head my-branch
 Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
 second agent said about each finding and why, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
 
+A record that ends in `.unfinished` is from a review that still runs, or was killed. Then what it cost is not known. On Windows
+that is so also for a pull request, when its command is killed, such as in the Task Manager: the review ends with
+it. On other systems the review notices that, stops and still writes its record. Ctrl+C is no such end.
+
 ## Review a pull request
 
 **Not for a real one yet.** Both hosts were only stand-ins in our tests.

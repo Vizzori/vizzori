@@ -68,6 +68,8 @@ export interface Stub {
   readonly url: string;
   /** What was asked so far, in order. */
   requests(): readonly Asked[];
+  /** How many requests are open: somebody still waits for the answer. */
+  waiting(): number;
   /** How many steps nobody has asked for yet. */
   stepsLeft(): number;
 }
@@ -84,7 +86,10 @@ export async function startStub(
   aside: (body: string) => StubStep | undefined = () => undefined,
 ): Promise<Stub> {
   const asked: Asked[] = [];
+  let open = 0;
   const server = createServer((request, response) => {
+    open += 1;
+    response.on("close", () => (open -= 1));
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
@@ -113,6 +118,7 @@ export async function startStub(
   return {
     url: `http://127.0.0.1:${address.port}`,
     requests: () => [...asked],
+    waiting: () => open,
     stepsLeft: () => Math.max(0, steps.length - asked.length),
   };
 }
