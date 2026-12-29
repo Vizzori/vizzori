@@ -6,6 +6,7 @@ import {
   standInFor,
   type CaseName,
 } from "../../src/decider/review/cases.ts";
+import { contentsOf } from "../../src/decider/review/contents.ts";
 import { REVIEW, REVIEWERS } from "../../src/decider/review/flow.ts";
 import { nameOf, type Entry, type Terms } from "../../src/flow/journal.ts";
 import { play } from "../../src/flow/play.ts";
@@ -161,6 +162,26 @@ test.each(Object.entries(EXPECTED))(
     expect(played.message).toMatchObject(message);
   },
 );
+
+test("CORE-TRY: a run is known by its name, also where each reading of the journal makes it anew", () => {
+  const told = CASES["person-stops-after-security"];
+  const whole = playCase(told).journal;
+  const fresh = (entry: Entry): Entry =>
+    entry.kind === "planned"
+      ? {
+          ...entry,
+          get run() {
+            return { ...entry.run };
+          },
+        }
+      : entry;
+  const stopped = whole.findIndex(({ kind }) => kind === "stopped");
+  const begun = whole.slice(0, stopped + 1).map(fresh);
+  const { answer } = standInFor(told);
+  expect(contentsOf(play(REVIEW, begun, { answer })).gaps).toEqual(
+    contentsOf(whole).gaps,
+  );
+});
 
 test("CORE-TRY: before and after a change of a rule", () => {
   const steps = REVIEW.steps.map((step) =>

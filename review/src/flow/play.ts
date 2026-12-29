@@ -1,6 +1,12 @@
 import { haltedBy, next, stopIn, underWay } from "./engine/engine.ts";
 import type { Flow } from "./flow.ts";
-import type { Entry, Outcome, Run, Stopped } from "./journal.ts";
+import {
+  nameOf,
+  type Entry,
+  type Outcome,
+  type Run,
+  type Stopped,
+} from "./journal.ts";
 
 /** What takes the place of agents, programs and the world outside while a task is played. */
 export interface Played {
@@ -27,8 +33,8 @@ export function play(
     const [run] = underWay(journal);
     if (run === undefined) return journal;
     const stopped = stopIn(journal);
-    const halted = stopped ? haltedBy(stopped, flow, journal) : [];
-    const outcome = halted.includes(run)
+    const halted = stopped ? haltedBy(stopped, flow, journal).map(nameOf) : [];
+    const outcome = halted.includes(nameOf(run))
       ? ({ status: "cancelled", microDollars: undefined } as const)
       : answer(run, journal);
     journal.push(...next(flow, journal, { kind: "ended", run, outcome }));
