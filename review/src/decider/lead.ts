@@ -159,10 +159,9 @@ async function endOfRun(
   const time = AbortSignal.timeout(limit.timeMs);
   const first = await before(AbortSignal.any([halt, time]), over);
   const byItself = first.came && first.value === "over";
-  const broke = first.came && first.value === "broke";
   const why = halt.aborted
     ? ({ status: "cancelled" } as const)
-    : broke
+    : first.came
       ? BROKE
       : LATE;
   if (!byItself) {
@@ -171,12 +170,12 @@ async function endOfRun(
       return { ...why, microDollars };
   }
   const result = await answerTo(() => door.result(name), graceMs);
-  if (!result.came) {
-    if (!byItself) return { ...why, microDollars };
-    return (await isStopped()) ? { ...BROKE, microDollars } : OUT_OF_REACH;
-  }
+  if (!result.came)
+    return byItself && !(await isStopped())
+      ? OUT_OF_REACH
+      : { ...why, microDollars };
   const outcome = readable(result.value, fits);
-  // Whoever does the work knows that it was stopped, and we know why.
+  // Whoever does the work knows that it was stopped, and we know why: by us, or by nobody here.
   return outcome.status === "cancelled"
     ? { ...why, microDollars: outcome.microDollars }
     : outcome;

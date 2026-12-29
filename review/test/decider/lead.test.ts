@@ -326,6 +326,22 @@ test.each([
   },
 );
 
+test("ARCH-CORE-MONEY: a run that was cancelled by nobody here broke, and its time was not up", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    unlike: ({ name }) =>
+      name === NAMING ? { status: "cancelled", microDollars: 3 } : undefined,
+  });
+  const journal = await task.led.ended;
+  expect(journal).toContainEqual({
+    kind: "ended",
+    run: { step: "look", item: "naming", number: 1 },
+    outcome: { status: "failed", cause: "broke", microDollars: 3 },
+  });
+  expect(reasonsIn(journal)).toContain(
+    "look.naming/2 from look.naming/1 because broke",
+  );
+});
+
 test("CORE-TASK: when it cannot even be started, the others go on", async () => {
   const task = reviewOf(CASES["all-well"], {
     unlike: ({ run }) => (run.item === "naming" ? "breaks" : undefined),
