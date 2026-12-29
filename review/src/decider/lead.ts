@@ -116,6 +116,7 @@ interface Followed {
 }
 
 const BROKE = { status: "failed", cause: "broke" } as const;
+const LOST = { status: "lost" } as const;
 const LATE = { status: "failed", cause: "limit", about: "time" } as const;
 
 /**
@@ -176,10 +177,11 @@ async function endOfRun(
       ? OUT_OF_REACH
       : { ...why, microDollars };
   const outcome = readable(result.value, fits);
-  // Whoever does the work knows that it was stopped, and we know why: by us, or by nobody here.
-  return outcome.status === "cancelled"
-    ? { ...why, microDollars: outcome.microDollars }
-    : outcome;
+  if (outcome.status !== "cancelled") return outcome;
+  // Whoever does the work knows that it was stopped, and we know why. When it was not us, it was
+  // interrupted, for example because its machine was shut down.
+  const ended = byItself && why === BROKE ? LOST : why;
+  return { ...ended, microDollars: outcome.microDollars };
 }
 
 /**

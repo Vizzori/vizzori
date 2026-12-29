@@ -363,7 +363,7 @@ test.each([
   },
 );
 
-test("ARCH-CORE-MONEY: a run that was cancelled by nobody here broke, and its time was not up", async () => {
+test("ARCH-CORE-RESTART: a run that was cancelled by nobody here was interrupted, and what it cost counts", async () => {
   const task = reviewOf(CASES["all-well"], {
     unlike: ({ name }) =>
       name === NAMING ? { status: "cancelled", microDollars: 3 } : undefined,
@@ -372,10 +372,10 @@ test("ARCH-CORE-MONEY: a run that was cancelled by nobody here broke, and its ti
   expect(journal).toContainEqual({
     kind: "ended",
     run: { step: "look", item: "naming", number: 1 },
-    outcome: { status: "failed", cause: "broke", microDollars: 3 },
+    outcome: { status: "lost", microDollars: 3 },
   });
   expect(reasonsIn(journal)).toContain(
-    "look.naming/2 from look.naming/1 because broke",
+    "look.naming/2 from look.naming/1 because restart",
   );
 });
 
