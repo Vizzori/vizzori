@@ -40,10 +40,11 @@ const CLOSE_MS = 1_000;
 
 /**
  * Postgres is at work, but not for us now: the connection broke, it has no room, it is going down or
- * coming up, or it only reads because another server is taking over. Every other refusal stays the
- * same however often it is asked for, and so does a statement that takes too long (57014).
+ * coming up, or it only reads because another server is taking over. A statement that waited too long
+ * (57014) is among them: ours are short, so somebody holds a lock or the disk stands still. Every
+ * other refusal stays the same however often it is asked for.
  */
-const PASSES = /^(?:08|53|57(?!014)|25006$)/;
+const PASSES = /^(?:08|53|57|25006$)/;
 
 export async function connect(address: Key): Promise<Database> {
   // The client would name the whole address in its error, and the password with it.

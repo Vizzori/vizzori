@@ -267,15 +267,30 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     expect(causes).toHaveLength(tries);
   });
 
-  test("ARCH-CORE-DATABASE: a statement that takes too long is refused, and not asked for again", async () => {
-    const { core } = await makeDatabase();
-    const { shift, causes } = await coreOn(core);
-    const slow = shift.do(async (database) => {
-      await database.run("set local statement_timeout = 50");
-      await database.run("select pg_sleep(5)");
-    });
-    await expect(slow).rejects.toMatchObject({ code: "57014" });
-    expect(causes).toEqual([]);
+  test("ARCH-CORE-DATABASE: a write that waited too long for a lock is asked for again", async () => {
+    const { owner, core } = await makeDatabase();
+    const { shift, journal, causes } = await coreOn(core);
+    await journal.begin(WORK, PLAYED_TERMS);
+    let stalled = Promise.resolve();
+    await using(owner, (database) =>
+      database.whole(async () => {
+        await database.run("lock table core.entries in exclusive mode");
+        stalled = shift.do(async (own) => {
+          if (causes.length === 0)
+            await own.run("set local statement_timeout = 50");
+          await own.ask(
+            "insert into core.entries (task, number, entry) values (1, 2, $1)",
+            [PLANNED],
+          );
+        });
+        // A refusal is seen below, after the lock is gone.
+        stalled.catch(() => {});
+        await expect.poll(() => causes).toContain("57014");
+      }),
+    );
+    await stalled;
+    const [open] = await journal.open();
+    expect(open?.entries.slice(1)).toEqual([PLANNED]);
   });
 
   test("ARCH-CORE-DATABASE: a database that only reads for a while is waited for", async () => {
