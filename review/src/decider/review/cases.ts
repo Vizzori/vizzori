@@ -1,0 +1,176 @@
+import type { Flow } from "../../flow/flow.ts";
+import {
+  branchOf,
+  nameOf,
+  type Entry,
+  type Outcome,
+  type Run,
+  type Terms,
+} from "../../flow/journal.ts";
+import { play, type Played } from "../../flow/play.ts";
+import { contentsOf, type Contents } from "./contents.ts";
+import { REVIEW, REVIEWERS } from "./flow.ts";
+import { selectIn, sortIn } from "./programs.ts";
+
+/** How agents answer in a story that is told before it happens. */
+export interface Case {
+  /**
+   * By the name of a branch, or of a step for all of its branches: the ends of its runs, in their
+   * order. When more is asked than is here, the last one comes again.
+   */
+  readonly ends: Readonly<Record<string, readonly Outcome[]>>;
+  /** In place of the money of the task. */
+  readonly microDollars?: number;
+  /** A newer commit is there as soon as this run is planned. */
+  readonly newerCommitAt?: string;
+}
+
+const LOOKED = { status: "ok", microDollars: 400_000 } as const;
+const JUDGED = { status: "ok", microDollars: 100_000 } as const;
+
+const found = (by: string, item: string, about = "correctness") => ({
+  ...LOOKED,
+  handed: [{ item, about, from: [`look.${by}/1`] }],
+});
+
+const NOTHING: Outcome = LOOKED;
+const SILENT: Outcome = {
+  status: "failed",
+  cause: "broke",
+  microDollars: undefined,
+};
+const BUG = { "look.bugs": [found("bugs", "f1")] };
+const UNSURE = { ...JUDGED, verdict: "unsure" } as const;
+
+/** They come with the release, and the tests of the core lead a task through each of them. */
+export const CASES = {
+  "all-well": { ends: BUG },
+  "verifier-unsure": { ends: { ...BUG, verify: [UNSURE] } },
+  "security-unsure": {
+    ends: {
+      "look.bugs": [found("bugs", "f1", "security")],
+      verify: [UNSURE],
+    },
+  },
+  "file-missing": {
+    ends: { ...BUG, verify: [{ ...UNSURE, missing: ["file"] }] },
+  },
+  "previous-version-missing": {
+    ends: {
+      "look.bugs": [{ ...found("bugs", "f1"), missing: ["previous-version"] }],
+    },
+  },
+  "whole-repository-needed": {
+    ends: { "look.bugs": [{ ...NOTHING, missing: ["whole-repository"] }] },
+  },
+  "reviewer-silent": { ends: { ...BUG, "look.naming": [SILENT] } },
+  "no-reviewer-answers": { ends: { look: [SILENT] } },
+  "session-too-long": {
+    ends: {
+      "look.bugs": [
+        {
+          ...found("bugs", "f1"),
+          status: "partial",
+          cause: "limit",
+          about: "session",
+        },
+      ],
+    },
+  },
+  "money-ends": {
+    ends: {
+      "look.bugs": [
+        {
+          ...LOOKED,
+          handed: ["f1", "f2", "f3"].map((item) => ({
+            item,
+            about: "correctness",
+            from: ["look.bugs/1"],
+          })),
+        },
+      ],
+      verify: [{ ...JUDGED, microDollars: 300_000, verdict: "confirmed" }],
+    },
+    microDollars: 1_500_000,
+  },
+  "newer-commit": { ends: BUG, newerCommitAt: "look.naming/1" },
+} as const satisfies Readonly<Record<string, Case>>;
+
+export type CaseName = keyof typeof CASES;
+
+/** Two reviewers, and limits of about the size a review has. */
+export const PLAYED_TERMS: Terms = {
+  task: "played",
+  flow: { name: REVIEW.name, version: REVIEW.version },
+  microDollars: 4_000_000,
+  atOnce: 4,
+  lists: { [REVIEWERS]: [{ item: "bugs" }, { item: "naming" }] },
+  limits: {
+    collect: { microDollars: 0, timeMs: 120_000 },
+    look: { microDollars: 500_000, timeMs: 600_000 },
+    sort: { microDollars: 0, timeMs: 60_000 },
+    verify: { microDollars: 300_000, timeMs: 300_000 },
+    select: { microDollars: 0, timeMs: 60_000 },
+    message: { microDollars: 0, timeMs: 120_000 },
+  },
+};
+
+const FINDINGS_SHOWN = 5;
+
+/** What stands in for agents and programs. The two that only count do here what they always do. */
+export function standInFor(told: Case): Played {
+  const { newerCommitAt } = told;
+  return {
+    answer: (run, journal) => endIn(told, run, journal),
+    ...(newerCommitAt === undefined
+      ? {}
+      : {
+          stop: (journal) =>
+            journal.some(
+              (entry) =>
+                entry.kind === "planned" && nameOf(entry.run) === newerCommitAt,
+            )
+              ? { by: "a newer commit" }
+              : undefined,
+        }),
+  };
+}
+
+function endIn({ ends }: Case, run: Run, journal: readonly Entry[]): Outcome {
+  if (run.step === "sort") return sortIn(journal);
+  if (run.step === "select") return selectIn(journal, FINDINGS_SHOWN);
+  const told = ends[branchOf(run)] ?? ends[run.step] ?? [];
+  const byItself: Outcome =
+    run.step === "verify"
+      ? { ...JUDGED, verdict: "confirmed" }
+      : run.step === "look"
+        ? NOTHING
+        : { status: "ok", microDollars: 0 };
+  return told[run.number - 1] ?? told.at(-1) ?? byItself;
+}
+
+export interface PlayedCase {
+  /** So that nobody takes it for a task. */
+  readonly played: true;
+  readonly journal: readonly Entry[];
+  readonly message: Contents;
+}
+
+/** What the core would do. Nothing is written and nobody is asked. */
+export function playCase(
+  told: Case,
+  { flow = REVIEW, terms = PLAYED_TERMS }: { flow?: Flow; terms?: Terms } = {},
+): PlayedCase {
+  const journal = play(flow, begunBy(told, terms), standInFor(told));
+  return { played: true, journal, message: contentsOf(journal) };
+}
+
+export const begunBy = (
+  { microDollars }: Case,
+  terms: Terms,
+): readonly Entry[] => [
+  {
+    kind: "begun",
+    terms: { ...terms, microDollars: microDollars ?? terms.microDollars },
+  },
+];

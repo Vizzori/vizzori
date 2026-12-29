@@ -1,0 +1,161 @@
+import { endOf, termsOf } from "../engine/engine.ts";
+import {
+  branchOf,
+  nameOf,
+  type Entry,
+  type Limit,
+  type NotStarted,
+  type Outcome,
+} from "../journal.ts";
+
+type Planned = Extract<Entry, { kind: "planned" }>;
+
+interface Node {
+  /** The first line says what it is, the others what is to be known about it. */
+  readonly lines: readonly string[];
+  readonly name: string | undefined;
+  readonly from: readonly string[];
+}
+
+/**
+ * The journal, drawn as a tree. A run that grew out of several stands under the last of them and
+ * names them all.
+ */
+export function drawGraph(journal: readonly Entry[]): string {
+  const nodes = journal.flatMap((entry): Node[] => {
+    if (entry.kind === "planned") return [nodeOf(entry, journal)];
+    return entry.kind === "not started" ? [nodeOfNone(entry)] : [];
+  });
+  const roots = nodes.filter(({ from }) => from.length === 0);
+  return [
+    headline(journal),
+    ...roots.flatMap((root) => draw(root, nodes, { first: "", rest: "" })),
+    "",
+  ].join("\n");
+}
+
+function draw(
+  { name, lines, from }: Node,
+  nodes: readonly Node[],
+  indent: { readonly first: string; readonly rest: string },
+): readonly string[] {
+  const [first = "", ...more] = lines;
+  const grown = nodes.filter(
+    (node) => name !== undefined && node.from.at(-1) === name,
+  );
+  const origin = from.length > 1 ? `, from ${from.join(", ")}` : "";
+  const side = grown.length > 0 ? "|  " : "   ";
+  return [
+    `${indent.first}${first}${origin}`,
+    ...more.map((line) => `${indent.rest}${side}${line}`),
+    ...grown.flatMap((node, at) =>
+      draw(node, nodes, {
+        first: `${indent.rest}+- `,
+        rest: `${indent.rest}${at === grown.length - 1 ? "   " : "|  "}`,
+      }),
+    ),
+  ];
+}
+
+function headline(journal: readonly Entry[]): string {
+  const { task, flow, microDollars } = termsOf(journal);
+  let end = "under way";
+  let by = "";
+  let counted = 0;
+  for (const entry of journal) {
+    if (entry.kind === "planned")
+      counted += countedFor(endOf(entry.run, journal), entry.limit);
+    if (entry.kind === "stopped") {
+      const { stopped } = entry;
+      by = ` by ${stopped.by === "a person" ? stopped.name : stopped.by}`;
+    }
+    if (entry.kind === "closed") ({ end } = entry);
+  }
+  return `${task}, ${flow.name} ${flow.version}: ${end}${by}, ${dollars(counted)} of ${dollars(microDollars)}`;
+}
+
+const countedFor = (outcome: Outcome | undefined, limit: Limit): number =>
+  outcome?.microDollars ?? limit.microDollars;
+
+function nodeOf(
+  { run, from, because, limit }: Planned,
+  journal: readonly Entry[],
+): Node {
+  const name = nameOf(run);
+  const outcome = endOf(run, journal);
+  const why = because === "flow" ? "" : ` because of ${because}`;
+  const lines = [
+    `${name}${why}: ${endingOf(outcome)}${priceOf(outcome, limit)}`,
+    ...detailsOf(outcome, name),
+  ];
+  for (const entry of journal) {
+    if (entry.kind === "reacted" && nameOf(entry.run) === name) {
+      const { when, about, rule, place } = entry;
+      const what = about === undefined ? when : `${when} (${about})`;
+      lines.push(`${what} -> ${entry.do}, place ${place + 1}, by ${rule}`);
+    }
+    if (entry.kind === "too late" && nameOf(entry.run) === name)
+      lines.push("its result came too late and was refused");
+  }
+  return { name, from, lines };
+}
+
+const nodeOfNone = ({ step, item, from, why }: NotStarted): Node => ({
+  name: undefined,
+  from,
+  lines: [`${branchOf({ step, item })}: not started, ${why}`],
+});
+
+function endingOf(outcome: Outcome | undefined): string {
+  if (outcome === undefined) return "under way";
+  switch (outcome.status) {
+    case "ok":
+      return outcome.verdict ?? "ok";
+    case "partial":
+    case "failed": {
+      const { status, cause, about } = outcome;
+      const verdict =
+        outcome.status === "partial" && outcome.verdict !== undefined
+          ? `${outcome.verdict}, `
+          : "";
+      return `${verdict}${status}, ${cause}${about === undefined ? "" : ` (${about})`}`;
+    }
+    case "cancelled":
+      return "stopped";
+    case "lost":
+      return "nobody knows how it ended";
+  }
+}
+
+/** A program costs nothing, and says nothing about it. */
+function priceOf(outcome: Outcome | undefined, limit: Limit): string {
+  if (limit.microDollars === 0) return "";
+  const most = dollars(limit.microDollars);
+  if (outcome === undefined) return `, at most ${most}`;
+  return outcome.microDollars === undefined
+    ? `, price unknown, ${most} counted`
+    : `, ${dollars(outcome.microDollars)} of ${most}`;
+}
+
+function detailsOf(
+  outcome: Outcome | undefined,
+  name: string,
+): readonly string[] {
+  if (outcome?.status !== "ok" && outcome?.status !== "partial") return [];
+  const { handed = [], left = [], numbers = {} } = outcome;
+  const counts = Object.entries(numbers);
+  return [
+    ...(counts.length === 0
+      ? []
+      : [counts.map(([what, count]) => `${what} ${count}`).join(", ")]),
+    ...handed.map(({ item, from }) =>
+      from.every((one) => one === name)
+        ? `hands on ${item}`
+        : `hands on ${item}, from ${from.join(", ")}`,
+    ),
+    ...left.map(({ item, why }) => `leaves out ${item}: ${why}`),
+  ];
+}
+
+const dollars = (microDollars: number): string =>
+  `$${(microDollars / 1_000_000).toFixed(2)}`;
