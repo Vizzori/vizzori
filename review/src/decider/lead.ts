@@ -22,6 +22,8 @@ export interface Work {
   readonly door: Door;
   /** Keeps what was decided. Nothing is started before this is done. */
   readonly write: (entries: readonly Entry[]) => Promise<void>;
+  /** Whether the journal takes this end of a run. */
+  readonly fits: (value: unknown) => value is Outcome;
   /** Hears the name of a run at each sign of life from it. */
   readonly alive: (name: string) => void;
   /**
@@ -42,7 +44,7 @@ export interface Led {
  * decides; here it is written down, and only then done.
  */
 export function lead(work: Work, begun: readonly Entry[]): Led {
-  const { flow, door, write, alive, graceMs } = work;
+  const { flow, door, write, fits, alive, graceMs } = work;
   const { task } = termsOf(begun);
   const journal = [...begun];
   const halts = new Map<string, { step: string; halt: AbortController }>();
@@ -53,7 +55,7 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
     const halt = new AbortController();
     halts.set(name, { step: run.step, halt });
     const told = { name, order, limit, halt: halt.signal, alive, graceMs };
-    void endOfRun(door, told).then((outcome) => {
+    void endOfRun(door, { ...told, fits }).then((outcome) => {
       halts.delete(name);
       happened.add({ kind: "ended", run, outcome });
     });
@@ -114,6 +116,7 @@ interface Followed {
   readonly order: Order | undefined;
   readonly limit: Limit;
   readonly halt: AbortSignal;
+  readonly fits: Work["fits"];
   readonly alive: (name: string) => void;
   readonly graceMs: number;
 }
@@ -133,7 +136,7 @@ const OUT_OF_REACH: Outcome = { status: "cancelled", microDollars: undefined };
  */
 async function endOfRun(
   door: Door,
-  { name, order, limit, halt, alive, graceMs }: Followed,
+  { name, order, limit, halt, fits, alive, graceMs }: Followed,
 ): Promise<Outcome> {
   const microDollars = undefined;
   const isStopped = async (): Promise<boolean> =>
@@ -174,10 +177,28 @@ async function endOfRun(
     if (!byItself) return { ...why, microDollars };
     return (await isStopped()) ? { ...BROKE, microDollars } : OUT_OF_REACH;
   }
+  const outcome = readable(result.value, fits);
   // Whoever does the work knows that it was stopped, and we know why.
-  return result.value.status === "cancelled"
-    ? { ...why, microDollars: result.value.microDollars }
-    : result.value;
+  return outcome.status === "cancelled"
+    ? { ...why, microDollars: outcome.microDollars }
+    : outcome;
+}
+
+/**
+ * One result that the journal does not take is the failure of one run, and not the end of the task.
+ * Its price counts when that alone is good.
+ */
+function readable(value: unknown, fits: Work["fits"]): Outcome {
+  if (fits(value)) return value;
+  const fields = new Map<string, unknown>(
+    typeof value === "object" && value !== null ? Object.entries(value) : [],
+  );
+  const price = { status: "lost", microDollars: fields.get("microDollars") };
+  return {
+    status: "failed",
+    cause: "unreadable",
+    microDollars: fits(price) ? price.microDollars : undefined,
+  };
 }
 
 /** How often one question goes through the door before it counts as not answered. */

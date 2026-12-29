@@ -18,6 +18,7 @@ import {
   type Stopped,
   type Terms,
 } from "../../src/flow/journal.ts";
+import { ENTRY, OUTCOME } from "../../src/journal/entries.ts";
 import { checkDoor } from "./door-checks.ts";
 import { standIn, type Behaviour, type StandIn } from "./stand-in.ts";
 
@@ -81,6 +82,7 @@ function reviewOf(
         const stopped = stop?.(journal);
         if (stopped) led.stop(stopped);
       },
+      fits: (value) => OUTCOME.holds(value),
       alive: (name) => alive.push(name),
       graceMs: 20,
     },
@@ -178,8 +180,17 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
   );
   if (entry?.kind !== "planned") throw new Error("it was planned");
   await door.start({ ...entry, name: "played/look.naming/1" });
-  const work = { flow: REVIEW, door, graceMs: 20, alive: () => {} };
-  const journal = await lead({ ...work, write: async () => {} }, begun).ended;
+  const journal = await lead(
+    {
+      flow: REVIEW,
+      door,
+      write: async () => {},
+      fits: (value) => OUTCOME.holds(value),
+      alive: () => {},
+      graceMs: 20,
+    },
+    begun,
+  ).ended;
   expect(calls.filter((call) => call.includes("look"))).toEqual([
     "start played/look.naming/1",
   ]);
@@ -420,6 +431,44 @@ test.each<[string, Parameters<typeof breaking>[0]]>([
       shown: ["f1"],
       runs: { naming: 1 },
     });
+  },
+);
+
+test.each<[string, unknown, number | undefined]>([
+  ["a part of a millionth", { status: "ok", microDollars: 1234.5 }, undefined],
+  [
+    "the name of a file",
+    {
+      status: "ok",
+      microDollars: 9,
+      handed: [{ item: "src/pay.ts", from: [] }],
+    },
+    9,
+  ],
+  ["a field nobody knows", { status: "ok", microDollars: 9, next: "me" }, 9],
+  ["a sentence", "I found nothing", undefined],
+  ["nothing", undefined, undefined],
+])(
+  "CORE-TASK: one result that the journal does not take, with %s in it, is unreadable and the others count",
+  async (_, given, microDollars) => {
+    const task = reviewOf(CASES["all-well"], {
+      way: (door) => ({
+        ...door,
+        result: async (name) => (name === NAMING ? given : door.result(name)),
+      }),
+    });
+    const journal = await task.led.ended;
+    expect(journal).toContainEqual({
+      kind: "ended",
+      run: { step: "look", item: "naming", number: 1 },
+      outcome: { status: "failed", cause: "unreadable", microDollars },
+    });
+    expect(contentsOf(journal)).toMatchObject({
+      end: "partial",
+      shown: ["f1"],
+      gaps: [{ branch: "look.naming", why: "unreadable" }],
+    });
+    expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
   },
 );
 

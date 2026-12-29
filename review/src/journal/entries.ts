@@ -130,6 +130,9 @@ const OUTCOMES: {
   lost: objectOf<Ended<"lost">>({ status: oneOf(["lost"]), ...SPENT }),
 };
 
+/** How a run ended, as whoever did the work says it. */
+export const OUTCOME: Check<Outcome> = variantOf<Outcome>("status", OUTCOMES);
+
 const TERMS = objectOf<Terms>({
   task: NAME,
   flow: objectOf({ name: NAME, version: WHOLE_NUMBER }),
@@ -158,7 +161,7 @@ const ENTRIES: {
   ended: objectOf<OfKind<"ended">>({
     kind: oneOf(["ended"]),
     run: RUN,
-    outcome: variantOf<Outcome>("status", OUTCOMES),
+    outcome: OUTCOME,
   }),
   reacted: objectOf<OfKind<"reacted">>({
     kind: oneOf(["reacted"]),

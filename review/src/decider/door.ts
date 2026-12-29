@@ -1,4 +1,4 @@
-import type { Limit, Outcome, Run } from "../flow/journal.ts";
+import type { Limit, Run } from "../flow/journal.ts";
 
 /** What a run is started with. */
 export interface Order {
@@ -29,6 +29,6 @@ export interface Door {
    */
   stop(name: string): Promise<void>;
   state(name: string): Promise<State>;
-  /** Only when it has ended. */
-  result(name: string): Promise<Outcome>;
+  /** How it ended, once it has. It comes from outside, so it counts only after a check. */
+  result(name: string): Promise<unknown>;
 }
