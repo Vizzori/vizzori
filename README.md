@@ -65,6 +65,9 @@ A record that ends in `.unfinished` is from a review that still runs, or was kil
 that is so also for a pull request, when its command is killed, such as in the Task Manager: the review ends with
 it. On other systems the review notices that, stops and still writes its record. Ctrl+C is no such end.
 
+On Windows nobody else can read the records and the fetched code only because the folder lies in your profile. If
+you set `XDG_STATE_HOME` to a folder directly on a drive, other accounts can read and change what is in it.
+
 ## Review a pull request
 
 **Not for a real one yet.** Both hosts were only stand-ins in our tests.
