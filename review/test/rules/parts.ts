@@ -26,6 +26,7 @@ export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
     "think",
   ],
   finding: ["git"],
+  flow: [],
   git: ["access"],
   host: ["access", "finding", "git", "pause", "shape"],
   model: ["access", "pause"],

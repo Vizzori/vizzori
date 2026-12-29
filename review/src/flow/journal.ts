@@ -1,0 +1,132 @@
+import type { Cause, Item, Missing, Reaction, Verdict, When } from "./flow.ts";
+
+/** One start of one agent or program: the step, which of its equal parts, and the number. */
+export interface Run {
+  readonly step: string;
+  readonly item: string | undefined;
+  readonly number: number;
+}
+
+/** A run by its name: `verify.f1/2`. */
+export function nameOf({ step, item, number }: Run): string {
+  return `${branchOf({ step, item })}/${number}`;
+}
+
+export function branchOf({ step, item }: Omit<Run, "number">): string {
+  return item === undefined ? step : `${step}.${item}`;
+}
+
+/** Something a step hands on, and the runs that found it. */
+export interface Handed extends Item {
+  readonly from: readonly string[];
+}
+
+/** Something a step does not hand on, and why. */
+export interface LeftOut {
+  readonly item: string;
+  readonly why: string;
+}
+
+/** Money is in millionths of a dollar. */
+export interface Spent {
+  /** Undefined when nobody can say. Then the whole limit counts. */
+  readonly microDollars: number | undefined;
+}
+
+interface Came extends Spent {
+  /** What the agent says it was missing. */
+  readonly missing?: readonly Missing[];
+  /** Only from an agent that judges. */
+  readonly verdict?: Verdict;
+  readonly handed?: readonly Handed[];
+  readonly left?: readonly LeftOut[];
+  /** What a program did, in a few numbers. */
+  readonly numbers?: Readonly<Record<string, number>>;
+}
+
+/** How a run ended. Text of an agent, code and names of files are not here but in its record. */
+export type Outcome =
+  | (Came & { readonly status: "ok" })
+  | (Came & {
+      readonly status: "partial";
+      readonly cause: Cause;
+      readonly about?: string;
+    })
+  | (Spent & {
+      readonly status: "failed";
+      readonly cause: Cause;
+      readonly about?: string;
+    })
+  | (Spent & { readonly status: "cancelled" })
+  /** Nobody can say any more what became of it, for example after a restart. */
+  | (Spent & { readonly status: "lost" });
+
+/** Its turn in the flow, a restart, or the fact that the run before it ended with. */
+export type Because = "flow" | "restart" | When;
+
+export type Stopped =
+  | { readonly by: "a newer commit" }
+  | { readonly by: "a person"; readonly name: string };
+
+export type End = "ok" | "partial" | "failed" | "stopped";
+
+/** The most one run may use. */
+export interface Limit {
+  readonly microDollars: number;
+  readonly timeMs: number;
+}
+
+/** Who wrote a rule: the flow, or nobody, and then it is what the core does by itself. */
+export type Level = "flow" | "default";
+
+/** What a task begins with. It does not change while the task goes on. */
+export interface Terms {
+  readonly task: string;
+  readonly flow: { readonly name: string; readonly version: number };
+  readonly microDollars: number;
+  /** How many runs go on at the same time. */
+  readonly atOnce: number;
+  /** By the name of a branch, such as `look.bugs`, or of a step, for all of its branches. */
+  readonly limits: Readonly<Record<string, Limit>>;
+  /** The lists of the settings, by name, in the order in which they are paid. */
+  readonly lists: Readonly<Record<string, readonly Item[]>>;
+}
+
+export interface NotStarted {
+  readonly kind: "not started";
+  readonly step: string;
+  /** Without it: the whole step. */
+  readonly item: string | undefined;
+  readonly from: readonly string[];
+  readonly why: "no money" | "a step before it failed" | "stopped";
+}
+
+/** What was decided and what came out, in this order. Entries are only added. */
+export type Entry =
+  | { readonly kind: "begun"; readonly terms: Terms }
+  /** Written before the run is started. */
+  | {
+      readonly kind: "planned";
+      readonly run: Run;
+      /** The runs it grew out of, by name. */
+      readonly from: readonly string[];
+      readonly because: Because;
+      /** Its money is set aside from that of the task until the run ends. */
+      readonly limit: Limit;
+    }
+  | { readonly kind: "ended"; readonly run: Run; readonly outcome: Outcome }
+  /** What follows the answer of a run, by which place in which rule. */
+  | {
+      readonly kind: "reacted";
+      readonly run: Run;
+      readonly when: When;
+      readonly about: string | undefined;
+      readonly rule: Level;
+      readonly place: number;
+      readonly do: Reaction;
+    }
+  | NotStarted
+  /** A result of a run that another one has replaced. It counts for nothing. */
+  | { readonly kind: "too late"; readonly run: Run }
+  | { readonly kind: "stopped"; readonly stopped: Stopped }
+  | { readonly kind: "closed"; readonly end: End };

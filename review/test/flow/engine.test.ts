@@ -1,0 +1,291 @@
+import { expect, test } from "vitest";
+import { next, underWay } from "../../src/flow/engine/engine.ts";
+import type { Flow, Rule } from "../../src/flow/flow.ts";
+import {
+  nameOf,
+  type Entry,
+  type Outcome,
+  type Terms,
+} from "../../src/flow/journal.ts";
+import { play } from "../../src/flow/play.ts";
+
+const LIMIT = { microDollars: 100, timeMs: 1_000 };
+
+/** One step that looks, with its parts and its rules, and one that tells about it. */
+function looking(rules: readonly Rule[] = []): Flow {
+  return {
+    name: "small",
+    version: 1,
+    steps: [
+      { id: "look", by: "agent", each: { list: "parts" }, judges: true, rules },
+      { id: "tell", by: "publish", always: true },
+    ],
+  };
+}
+
+const terms = (parts: readonly string[], microDollars = 1_000): Terms => ({
+  task: "T1",
+  flow: { name: "small", version: 1 },
+  microDollars,
+  atOnce: 4,
+  lists: { parts: parts.map((item) => ({ item, about: `kind of ${item}` })) },
+  limits: { look: LIMIT, tell: { microDollars: 0, timeMs: 1_000 } },
+});
+
+const begun = (given: Terms): readonly Entry[] => [
+  { kind: "begun", terms: given },
+];
+
+const ok = (more: object = {}): Outcome => ({
+  status: "ok",
+  microDollars: 10,
+  ...more,
+});
+const failed = (cause: "broke" | "limit" | "refused"): Outcome => ({
+  status: "failed",
+  cause,
+  microDollars: 10,
+});
+
+/** Leads a task in which each branch answers from its own list, and the last answer comes again. */
+function played(
+  flow: Flow,
+  given: Terms,
+  ends: Readonly<Record<string, readonly Outcome[]>> = {},
+): readonly Entry[] {
+  return play(flow, begun(given), {
+    answer: ({ item = "", number }) =>
+      ends[item]?.[number - 1] ?? ends[item]?.at(-1) ?? ok(),
+  });
+}
+
+const runsIn = (journal: readonly Entry[]): readonly string[] =>
+  journal.flatMap((entry) =>
+    entry.kind === "planned" ? [nameOf(entry.run)] : [],
+  );
+
+const reactionsIn = (journal: readonly Entry[]): readonly string[] =>
+  journal.flatMap((entry) =>
+    entry.kind === "reacted"
+      ? [`${nameOf(entry.run)} ${entry.when} ${entry.do} ${entry.rule}`]
+      : [],
+  );
+
+const endIn = (journal: readonly Entry[]): string | undefined =>
+  journal.flatMap((entry) => (entry.kind === "closed" ? [entry.end] : []))[0];
+
+test("CORE-TASK: the equal parts of a step start together, up to the configured number", () => {
+  const given = { ...terms(["a", "b", "c"]), atOnce: 2 };
+  const first = next(looking(), begun(given));
+  expect(runsIn(first)).toEqual(["look.a/1", "look.b/1"]);
+});
+
+test("CORE-TASK: one that fails does not stop the others", () => {
+  const journal = played(looking(), terms(["a", "b", "c"]), {
+    b: [failed("refused")],
+  });
+  expect(runsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "look.c/1",
+    "tell/1",
+  ]);
+  expect(endIn(journal)).toBe("partial");
+});
+
+test("CORE-TASK: what is always done is done also when every part failed", () => {
+  const journal = played(looking(), terms(["a"]), { a: [failed("refused")] });
+  expect(runsIn(journal)).toEqual(["look.a/1", "tell/1"]);
+  expect(endIn(journal)).toBe("failed");
+});
+
+test("ARCH-CORE-MONEY: the fourth part starts when another one has cost less than its limit", () => {
+  const flow = looking();
+  const given = begun(terms(["a", "b", "c", "d"], 300));
+  const journal = [...given, ...next(flow, given)];
+  expect(runsIn(journal)).toEqual(["look.a/1", "look.b/1", "look.c/1"]);
+
+  const ended = (microDollars: number) =>
+    next(flow, journal, {
+      kind: "ended",
+      run: { step: "look", item: "a", number: 1 },
+      outcome: { status: "ok", microDollars },
+    });
+  expect(runsIn(ended(100))).toEqual([]);
+  expect(runsIn(ended(0))).toEqual(["look.d/1"]);
+});
+
+test("ARCH-CORE-MONEY: what still does not fit when nothing is under way does not start", () => {
+  const all = { status: "ok", microDollars: 100 } as const;
+  const journal = played(looking(), terms(["a", "b"], 199), { a: [all] });
+  expect(runsIn(journal)).toEqual(["look.a/1", "tell/1"]);
+  expect(journal).toContainEqual({
+    kind: "not started",
+    step: "look",
+    item: "b",
+    from: [],
+    why: "no money",
+  });
+});
+
+test("ARCH-CORE-MONEY: a price nobody knows counts as the whole limit", () => {
+  const unknown = { status: "ok", microDollars: undefined } as const;
+  const parts = terms(["a", "b"], 199);
+  expect(runsIn(played(looking(), parts, { a: [unknown] }))).not.toContain(
+    "look.b/1",
+  );
+  expect(runsIn(played(looking(), parts, { a: [ok()] }))).toContain("look.b/1");
+});
+
+test("CORE-BUDGET: a step cannot use what a later one keeps", () => {
+  const [look, tell] = looking().steps;
+  if (!look || !tell) throw new Error("two steps");
+  const check = { id: "check", by: "agent", keep: 3 } as const;
+  const flow = { ...looking(), steps: [look, check, tell] };
+  const small = terms(["a", "b", "c"], 300);
+  const given = { ...small, limits: { ...small.limits, check: LIMIT } };
+  const all = { status: "ok", microDollars: 100 } as const;
+  const journal = played(flow, given, { a: [all], b: [all] });
+  // The money is enough for three limits, and one of them is for what checks.
+  expect(runsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "check/1",
+    "tell/1",
+  ]);
+});
+
+test("ARCH-CORE-MONEY: nothing starts without a limit", () => {
+  expect(() => next(looking(), begun({ ...terms(["a"]), limits: {} }))).toThrow(
+    "no limit for look.a",
+  );
+});
+
+test("ARCH-CORE-ENGINE: the place in a list only moves forward", () => {
+  const rules = [{ when: "broke", do: ["repeat", "repeat", "fail"] }] as const;
+  const journal = played(looking(rules), terms(["a"]), {
+    a: [failed("broke")],
+  });
+  expect(reactionsIn(journal)).toEqual([
+    "look.a/1 broke repeat flow",
+    "look.a/2 broke repeat flow",
+    "look.a/3 broke fail flow",
+  ]);
+});
+
+test("ARCH-CORE-ENGINE: another trouble in between does not begin a list anew", () => {
+  const rules = [{ when: "limit", do: ["repeat", "go-on"] }] as const;
+  const journal = played(looking(rules), terms(["a"]), {
+    a: [failed("broke"), failed("limit"), failed("broke")],
+  });
+  expect(reactionsIn(journal)).toEqual([
+    "look.a/1 broke repeat default",
+    "look.a/2 limit repeat flow",
+    "look.a/3 broke fail default",
+  ]);
+});
+
+test("ARCH-CORE-ENGINE: a rule about one kind goes before the one about all others", () => {
+  const rules = [
+    { when: "unsure", do: ["record"] },
+    { when: "unsure", about: ["kind of b"], do: ["repeat", "record"] },
+  ] as const;
+  const journal = played(looking(rules), terms(["a", "b"]), {
+    a: [ok({ verdict: "unsure" })],
+    b: [ok({ verdict: "unsure" })],
+  });
+  expect(runsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "look.b/2",
+    "tell/1",
+  ]);
+});
+
+test("ARCH-CORE-ENGINE: of one answer, how it ended comes first, then what was missing, then the verdict", () => {
+  const answer = {
+    status: "partial",
+    cause: "limit",
+    microDollars: 10,
+    missing: ["file", "file", "intent"],
+    verdict: "unsure",
+  } as const;
+  const journal = played(looking(), terms(["a"]), { a: [answer] });
+  expect(reactionsIn(journal)).toEqual([
+    "look.a/1 limit go-on default",
+    "look.a/1 missing go-on default",
+    "look.a/1 missing go-on default",
+    "look.a/1 unsure record default",
+  ]);
+});
+
+test("ARCH-CORE-ANSWER: a verdict counts only from a step that judges", () => {
+  const [look, tell] = looking().steps;
+  if (!look || !tell) throw new Error("two steps");
+  const flow = { ...looking(), steps: [{ ...look, judges: false }, tell] };
+  const journal = played(flow, terms(["a"]), {
+    a: [ok({ verdict: "unsure" })],
+  });
+  expect(reactionsIn(journal)).toEqual([]);
+});
+
+test("ARCH-CORE-JOURNAL: a late answer is refused, and the journal says so", () => {
+  const flow = looking();
+  const run = { step: "look", item: "a", number: 1 };
+  const journal = [...begun(terms(["a"]))];
+  journal.push(...next(flow, journal));
+  const lost = { status: "lost", microDollars: undefined } as const;
+  journal.push(...next(flow, journal, { kind: "ended", run, outcome: lost }));
+  expect(underWay(journal)).toEqual([{ ...run, number: 2 }]);
+  expect(journal.at(-1)).toMatchObject({
+    from: ["look.a/1"],
+    because: "restart",
+  });
+
+  const late = { kind: "ended", run, outcome: ok() } as const;
+  expect(next(flow, journal, late)).toEqual([{ kind: "too late", run }]);
+  journal.push({ kind: "too late", run });
+  expect(next(flow, journal, late)).toEqual([]);
+});
+
+test("ARCH-CORE-RESTART: a run that is lost with every restart is not begun for ever", () => {
+  const lost = { status: "lost", microDollars: 0 } as const;
+  const journal = played(looking(), terms(["a"]), { a: [lost] });
+  expect(runsIn(journal)).toEqual([
+    "look.a/1",
+    "look.a/2",
+    "look.a/3",
+    "look.a/4",
+    "tell/1",
+  ]);
+  expect(endIn(journal)).toBe("failed");
+});
+
+test("ARCH-CORE-JOURNAL: the same end, said twice, is heard once", () => {
+  const flow = looking();
+  const given = begun(terms(["a", "b"]));
+  const journal = [...given, ...next(flow, given)];
+  const run = { step: "look", item: "a", number: 1 };
+  const ended = { kind: "ended", run, outcome: ok() } as const;
+  journal.push(...next(flow, journal, ended));
+  expect(next(flow, journal, ended)).toEqual([]);
+});
+
+test("CORE-STOP: after a stop nothing starts but what is always done", () => {
+  const flow = looking();
+  const given = begun({ ...terms(["a", "b"]), atOnce: 1 });
+  const journal = [...given, ...next(flow, given)];
+  const stopped = { by: "a person", name: "Ann" } as const;
+  journal.push(...next(flow, journal, { kind: "stop", stopped }));
+  journal.push(
+    ...next(flow, journal, {
+      kind: "ended",
+      run: { step: "look", item: "a", number: 1 },
+      outcome: { status: "cancelled", microDollars: 5 },
+    }),
+  );
+  expect(runsIn(journal)).toEqual(["look.a/1", "tell/1"]);
+  expect(journal).toContainEqual(
+    expect.objectContaining({ kind: "not started", item: "b", why: "stopped" }),
+  );
+});
