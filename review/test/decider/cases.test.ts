@@ -140,6 +140,39 @@ test("CORE-TRY: before and after a change of a rule", () => {
   });
 });
 
+const missing = [{ when: "missing", do: ["repeat", "go-on"] }] as const;
+
+test.each([
+  ["confirmed", "unsure", { shown: ["f1"], leftOut: [] }],
+  [
+    "refuted",
+    "confirmed",
+    { shown: [], leftOut: [{ item: "f1", why: "refuted" }] },
+  ],
+  ["unsure", "confirmed", { shown: ["f1"], leftOut: [] }],
+  ["unsure", "unsure", { shown: [], leftOut: [{ item: "f1", why: "unsure" }] }],
+] as const)(
+  "CORE-SECOND-OPINION: first %s, then %s: the first clear verdict counts",
+  (first, second, message) => {
+    const steps = REVIEW.steps.map((step) =>
+      step.id === "verify" ? { ...step, rules: missing } : step,
+    );
+    const judged = { status: "ok", microDollars: 0 } as const;
+    const told = {
+      ends: {
+        ...CASES["all-well"].ends,
+        verify: [
+          { ...judged, verdict: first, missing: ["file"] },
+          { ...judged, verdict: second },
+        ],
+      },
+    } as const;
+    const played = playCase(told, { flow: { ...REVIEW, steps } });
+    expect(runsIn(played.journal)).toContain("verify.f1/2");
+    expect(played.message).toMatchObject(message);
+  },
+);
+
 test("CORE-GRAPH: two reviewers report the same, and it is verified once and leads to both", () => {
   const same = (by: string) => ({
     status: "ok" as const,

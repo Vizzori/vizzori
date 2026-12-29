@@ -55,19 +55,26 @@ export function selectIn(journal: readonly Entry[], most: number): Outcome {
   };
 }
 
-/** What the last run that could tell said about a finding, and which run it was. */
+/**
+ * The first clear answer about a finding, and which run gave it. One that comes later does not change
+ * it, and "unsure" is what stays when nobody had a clear one.
+ */
 export function verdictOn(
   item: string,
   journal: readonly Entry[],
 ): { readonly verdict: string; readonly by: string | undefined } {
-  for (const entry of journal.toReversed()) {
+  let unsure: string | undefined;
+  for (const entry of journal) {
     if (entry.kind !== "planned") continue;
     const { run } = entry;
     if (run.step !== "verify" || run.item !== item) continue;
     const end = endOf(run, journal);
     if (end?.status !== "ok" && end?.status !== "partial") continue;
-    if (end.verdict !== undefined)
+    if (end.verdict === "unsure") unsure ??= nameOf(run);
+    else if (end.verdict !== undefined)
       return { verdict: end.verdict, by: nameOf(run) };
   }
-  return { verdict: "not verified", by: undefined };
+  return unsure === undefined
+    ? { verdict: "not verified", by: undefined }
+    : { verdict: "unsure", by: unsure };
 }
