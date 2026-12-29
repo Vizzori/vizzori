@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -57,10 +58,32 @@ export function makeRepository(): TestRepository {
       },
     }).trim();
   const git = (...args: string[]): string => run(args);
-  const onlyInGit = new Map<
-    string,
-    { mode: string; content: string | Buffer }
-  >();
+  const onlyInGit = new Set<string>();
+  const stage = (entry: string): string =>
+    git(
+      ...["-c", "core.protectNTFS=false"],
+      ...["update-index", "--add", "--cacheinfo", entry],
+    );
+  const putIntoGit = (
+    path: string,
+    mode: string,
+    content: string | Buffer,
+  ): void => {
+    const object = run(["hash-object", "-w", "--stdin"], content);
+    stage(`${mode},${object},${path}`);
+    onlyInGit.add(path);
+  };
+  /** What is staged now and has no file: not what was removed since, or lies on another branch. */
+  const stagedOnly = (): readonly string[] =>
+    git("ls-files", "--stage", "-z")
+      .split("\0")
+      .flatMap((line) => {
+        const [, mode, object, path = ""] =
+          /^(\d+) (\w+) 0\t(.*)$/s.exec(line) ?? [];
+        return onlyInGit.has(path) && !existsSync(join(folder, path))
+          ? [`${mode},${object},${path}`]
+          : [];
+      });
   git("init", "--quiet", "--initial-branch=main");
   // Only git for Windows knows it. Without it a path there ends at 260 characters.
   git("config", "core.longPaths", "true");
@@ -70,7 +93,7 @@ export function makeRepository(): TestRepository {
     write(files) {
       for (const [path, content] of Object.entries(files)) {
         if (WINDOWS && !fitsOnWindows(path)) {
-          onlyInGit.set(path, { mode: "100644", content });
+          putIntoGit(path, "100644", content);
           continue;
         }
         mkdirSync(dirname(join(folder, path)), { recursive: true });
@@ -78,7 +101,7 @@ export function makeRepository(): TestRepository {
       }
     },
     link(path, target) {
-      if (WINDOWS) onlyInGit.set(path, { mode: "120000", content: target });
+      if (WINDOWS) putIntoGit(path, "120000", target);
       else symlinkSync(target, join(folder, path));
     },
     submodule(path) {
@@ -91,13 +114,10 @@ export function makeRepository(): TestRepository {
       );
     },
     commit() {
+      // To git a file that is not in the folder was deleted.
+      const staged = stagedOnly();
       git("add", "--all");
-      for (const [path, { mode, content }] of onlyInGit) {
-        const object = run(["hash-object", "-w", "--stdin"], content);
-        const entry = `${mode},${object},${path}`;
-        const anyName = ["-c", "core.protectNTFS=false"];
-        git(...anyName, "update-index", "--add", "--cacheinfo", entry);
-      }
+      for (const entry of staged) stage(entry);
       git("commit", "--quiet", "--allow-empty", "--message=test");
       const sha = git("rev-parse", "HEAD");
       if (!isCommitSha(sha)) throw new Error(`git named a commit ${sha}`);
