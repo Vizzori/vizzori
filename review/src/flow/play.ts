@@ -1,4 +1,4 @@
-import { next, underWay } from "./engine/engine.ts";
+import { haltedBy, next, stopIn, underWay } from "./engine/engine.ts";
 import type { Flow } from "./flow.ts";
 import type { Entry, Outcome, Run, Stopped } from "./journal.ts";
 
@@ -20,16 +20,15 @@ export function play(
   { answer, stop }: Played,
 ): readonly Entry[] {
   const journal = [...begun, ...next(flow, begun)];
-  let stopped: Stopped | undefined;
   for (;;) {
-    if (stopped === undefined) {
-      stopped = stop?.(journal);
-      if (stopped !== undefined)
-        journal.push(...next(flow, journal, { kind: "stop", stopped }));
-    }
+    const now = stopIn(journal) === undefined ? stop?.(journal) : undefined;
+    if (now !== undefined)
+      journal.push(...next(flow, journal, { kind: "stop", stopped: now }));
     const [run] = underWay(journal);
     if (run === undefined) return journal;
-    const outcome = stopped
+    const stopped = stopIn(journal);
+    const halted = stopped ? haltedBy(stopped, flow, journal) : [];
+    const outcome = halted.includes(run)
       ? ({ status: "cancelled", microDollars: undefined } as const)
       : answer(run, journal);
     journal.push(...next(flow, journal, { kind: "ended", run, outcome }));

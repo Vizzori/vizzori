@@ -23,6 +23,8 @@ export interface Case {
   readonly microDollars?: number;
   /** A newer commit is there as soon as this run is planned. */
   readonly newerCommitAt?: string;
+  /** A person stops the review as soon as this run is planned. */
+  readonly stoppedAt?: string;
 }
 
 const LOOKED = { status: "ok", microDollars: 400_000 } as const;
@@ -126,6 +128,10 @@ export const CASES = {
     microDollars: 1_500_000,
   },
   "newer-commit": { ends: BUG, newerCommitAt: "look.naming/1" },
+  "person-stops-after-security": {
+    ends: { "look.bugs": [found("bugs", "f1", "security")] },
+    stoppedAt: "sort/1",
+  },
 } as const satisfies Readonly<Record<string, Case>>;
 
 export type CaseName = keyof typeof CASES;
@@ -151,20 +157,19 @@ const FINDINGS_SHOWN = 5;
 
 /** What stands in for agents and programs. The two that only count do here what they always do. */
 export function standInFor(told: Case): Played {
-  const { newerCommitAt } = told;
+  const { newerCommitAt, stoppedAt } = told;
   return {
     answer: (run, journal) => endIn(told, run, journal),
-    ...(newerCommitAt === undefined
-      ? {}
-      : {
-          stop: (journal) =>
-            journal.some(
-              (entry) =>
-                entry.kind === "planned" && nameOf(entry.run) === newerCommitAt,
-            )
-              ? { by: "a newer task" }
-              : undefined,
-        }),
+    stop: (journal) => {
+      const planned = journal.flatMap((entry) =>
+        entry.kind === "planned" ? [nameOf(entry.run)] : [],
+      );
+      if (newerCommitAt !== undefined && planned.includes(newerCommitAt))
+        return { by: "a newer task" };
+      if (stoppedAt !== undefined && planned.includes(stoppedAt))
+        return { by: "a person", name: "Ann" };
+      return undefined;
+    },
   };
 }
 

@@ -133,6 +133,18 @@ const EXPECTED: Readonly<Record<CaseName, readonly [string, object]>> = {
     },
   ],
   "newer-commit": [LOOKED, { end: "stopped", shown: [] }],
+  "person-stops-after-security": [
+    `${LOOKED} sort/1 message/1`,
+    {
+      end: "stopped",
+      shown: [],
+      named: [{ kind: "security", why: "not verified" }],
+      gaps: [
+        { branch: "sort", why: "stopped" },
+        { branch: "select", why: "stopped" },
+      ],
+    },
+  ],
 };
 
 test.each(Object.entries(EXPECTED))(

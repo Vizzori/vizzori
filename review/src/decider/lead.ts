@@ -1,5 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 import {
+  haltedBy,
   next,
   stopIn,
   termsOf,
@@ -47,13 +48,13 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
   const { flow, door, write, fits, alive, graceMs } = work;
   const { task } = termsOf(begun);
   const journal = [...begun];
-  const halts = new Map<string, { step: string; halt: AbortController }>();
+  const halts = new Map<string, AbortController>();
   const happened = queue<Happened>();
 
   const follow = (run: Run, limit: Limit, order?: Order): void => {
     const name = `${task}/${nameOf(run)}`;
     const halt = new AbortController();
-    halts.set(name, { step: run.step, halt });
+    halts.set(name, halt);
     const told = { name, order, limit, halt: halt.signal, alive, graceMs };
     void endOfRun(door, { ...told, fits }).then((outcome) => {
       halts.delete(name);
@@ -73,12 +74,9 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
     }
   };
 
-  /** A person who stops a review still gets its message, so what writes one goes on. */
-  const haltAll = ({ by }: Stopped): void => {
-    const kept =
-      by === "a person" ? flow.steps.filter((one) => one.always) : [];
-    for (const { step, halt } of halts.values())
-      if (!kept.some(({ id }) => id === step)) halt.abort();
+  const haltAll = (stopped: Stopped): void => {
+    for (const run of haltedBy(stopped, flow, journal))
+      halts.get(`${task}/${nameOf(run)}`)?.abort();
   };
 
   const toTheEnd = async (): Promise<readonly Entry[]> => {
@@ -93,7 +91,7 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
       return journal;
     } finally {
       // Only when something broke here is anything left. Nobody would hear its end.
-      for (const { halt } of halts.values()) halt.abort();
+      for (const halt of halts.values()) halt.abort();
     }
   };
 

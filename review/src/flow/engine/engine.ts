@@ -156,15 +156,34 @@ export function stopIn(journal: readonly Entry[]): Stopped | undefined {
   return undefined;
 }
 
-/** A person who stopped it still gets a message. What a newer task replaced, nobody waits for. */
+/**
+ * Whether a stop ends this step, or keeps it from starting. A person who stopped a task still gets its
+ * message. What a newer task replaced, nobody waits for.
+ */
+function endedBy(
+  { by }: Stopped,
+  { always = false }: Pick<Step, "always">,
+): boolean {
+  return by === "a newer task" || !always;
+}
+
 function whyNot(
-  { always = false }: Step,
+  step: Step,
   so: { readonly failed: boolean; readonly stopped: Stopped | undefined },
 ): NotStarted["why"] | undefined {
-  if (so.stopped?.by === "a newer task") return "stopped";
-  if (always) return undefined;
-  if (so.stopped) return "stopped";
-  return so.failed ? "a step before it failed" : undefined;
+  if (so.stopped && endedBy(so.stopped, step)) return "stopped";
+  return so.failed && !step.always ? "a step before it failed" : undefined;
+}
+
+/** The runs under way that a stop ends. */
+export function haltedBy(
+  stopped: Stopped,
+  flow: Flow,
+  journal: readonly Entry[],
+): readonly Run[] {
+  return underWay(journal).filter(({ step }) =>
+    endedBy(stopped, flow.steps.find(({ id }) => id === step) ?? {}),
+  );
 }
 
 function reactionTo({
