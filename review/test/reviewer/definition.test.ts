@@ -63,6 +63,21 @@ test("a definition may leave out what does not work yet, or leave it empty", () 
   }
 });
 
+test.each([
+  [
+    "with the line ends of Windows",
+    (text: string) => text.replaceAll("\n", "\r\n"),
+  ],
+  ["with a byte-order mark", (text: string) => `\uFEFF${text}`],
+])("RULES-REVIEWERS: a file saved %s is the same reviewer", (_name, saved) => {
+  const text = file({}).replace("Find defects.", "Find defects.\nName them.");
+
+  const read = parseDefinition(saved(text));
+
+  expect(read.ok).toBe(true);
+  expect(read).toEqual(parseDefinition(text));
+});
+
 test("a model may be named with its provider", () => {
   expect(
     parseDefinition(file({ model: "anthropic/claude-opus-5-6" })),

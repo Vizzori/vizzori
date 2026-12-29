@@ -8,7 +8,8 @@ export type ReadFile<T> =
 
 /** Fields in YAML between two lines of `---`, then the task text. */
 export function parseFile<T>(text: string, shape: Shape<T>): ReadFile<T> {
-  const [, head, task = ""] = /^---\n(.*?)\n---\n(.*)$/s.exec(text) ?? [];
+  const [, head, task = ""] =
+    /^---\n(.*?)\n---\n(.*)$/s.exec(asWritten(text)) ?? [];
   if (head === undefined)
     return refused("the file must begin with fields between two lines of ---");
   if (task.trim() === "") return refused("the task text is missing");
@@ -19,6 +20,14 @@ export function parseFile<T>(text: string, shape: Shape<T>): ReadFile<T> {
   return fits(fields, shape)
     ? { ok: true, fields, task: task.trim() }
     : refused(problemWith(fields, shape) ?? "it cannot be read");
+}
+
+/**
+ * Without what an editor on Windows adds to a file: a mark at its start and another line end. The
+ * task goes on without them too, so the same words are the same instructions and have one hash.
+ */
+function asWritten(text: string): string {
+  return text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
 }
 
 export function refused(problem: string): Refused {

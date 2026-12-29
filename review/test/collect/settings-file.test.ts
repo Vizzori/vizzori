@@ -65,6 +65,21 @@ test("RULES-REVIEWERS: the file changes whether it is on, the model, the paths, 
   });
 });
 
+test.each([
+  [
+    "with the line ends of Windows",
+    (text: string) => text.replaceAll("\n", "\r\n"),
+  ],
+  ["with a byte-order mark", (text: string) => `\uFEFF${text}`],
+])("RULES-REVIEWERS: a file saved %s means the same", (_name, saved) => {
+  for (const text of [
+    bugs("mode: off", "maxFindings: 5"),
+    bugs("mode: off", "maxFindings: many"),
+    "reviewers: [",
+  ])
+    expect(readSettingsFile(saved(text))).toEqual(readSettingsFile(text));
+});
+
 test("RULES-REVIEWERS: paths only narrow what the release covers", async () => {
   const wide = await tuned(bugs('paths: ["src/**", "!src/old/**"]'));
   expect(wide.definition.paths).toEqual([
