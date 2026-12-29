@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 
 /**
- * "No file", for a setting that names one. Git knows this name on every system. The one Node.js has
- * for Windows, `\\.\nul`, it cannot open.
+ * "No file", for a setting that names a file git opens. It is not for one that names a folder: on
+ * Windows something can lie below it. As a file git knows this name on every system. The one Node.js
+ * has for Windows, `\\.\nul`, it cannot open.
  */
 export const NO_FILE = "/dev/null";
 

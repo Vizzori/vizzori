@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
@@ -286,6 +292,10 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
       expect(code).toBe(0);
       const calls = readFileSync(log, "utf8");
       expect(calls).toContain("fetch");
+      // Hooks are looked for below a file of our own, so nobody can put one there.
+      const [, hooks = ""] = /core\.hooksPath=(\S+)/.exec(calls) ?? [];
+      expect(hooks.startsWith(desk.state)).toBe(true);
+      expect(statSync(hooks).isFile()).toBe(true);
       expect(calls).not.toContain(READ_TOKEN);
       expect(calls).not.toMatch(/authorization|extraheader/i);
     },
