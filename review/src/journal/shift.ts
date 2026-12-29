@@ -85,20 +85,26 @@ async function takeOver(
   { address, pauseMs, signal, hear }: Place,
   number: number | undefined,
 ): Promise<Held> {
+  // The number only grows, so it can be read without the right to lead.
+  const stillNewest = async (database: Database): Promise<void> => {
+    if (number !== undefined && (await newestNumber(database)) !== number)
+      throw new Replaced("another core has led since");
+  };
   for (;;) {
     signal.throwIfAborted();
     let database: Database | undefined;
     try {
       database = await connect(address);
-      while (!(await holdsNow(database))) {
+      for (;;) {
+        // Before each wait: the other core may lead for days, and this one's agents go on spending.
+        await stillNewest(database);
+        if (await holdsNow(database)) break;
         hear("another core");
         await wait(pauseMs, undefined, { signal });
       }
-      if (number === undefined)
-        return { database, number: await newNumber(database) };
-      if ((await newestNumber(database)) !== number)
-        throw new Replaced("another core has led since");
-      return { database, number };
+      // And after it: another core may have come and gone in between.
+      await stillNewest(database);
+      return { database, number: number ?? (await newNumber(database)) };
     } catch (error) {
       await database?.close();
       if (!(error instanceof NoAnswer)) throw error;

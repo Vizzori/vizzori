@@ -182,23 +182,31 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     expect((await journal.open()).map(({ name }) => name)).toEqual(["T1"]);
   });
 
-  test("ARCH-CORE-DATABASE: one that was cut off and replaced writes nothing any more", async () => {
-    const { core } = await makeDatabase();
-    const wire = await wireTo(core.reveal());
-    const old = await coreOn(through(core, wire.port));
-    const task = await old.journal.begin(WORK, PLAYED_TERMS);
-    await task.write([PLANNED]);
-    wire.cut();
-    const newer = await coreOn(core);
-    const late = task.write([ended({ status: "ok", microDollars: 9 })]);
-    // Heard now, so that nobody takes it for a failure without a listener.
-    const refused = late.catch((error: unknown) => error);
-    await newer.shift.end();
-    wire.mend();
-    expect(await refused).toBeInstanceOf(Replaced);
-    const [open] = await (await coreOn(core)).journal.open();
-    expect(open?.entries.slice(1)).toEqual([PLANNED]);
-  });
+  test.each([
+    ["still leads", false],
+    ["has ended", true],
+  ])(
+    "ARCH-CORE-DATABASE: one that was cut off and replaced writes nothing any more, and hears it while the newer one %s",
+    async (_, ends) => {
+      const { core } = await makeDatabase();
+      const wire = await wireTo(core.reveal());
+      const old = await coreOn(through(core, wire.port));
+      const task = await old.journal.begin(WORK, PLAYED_TERMS);
+      await task.write([PLANNED]);
+      wire.cut();
+      const newer = await coreOn(core);
+      const late = task.write([ended({ status: "ok", microDollars: 9 })]);
+      // Heard now, so that nobody takes it for a failure without a listener.
+      const refused = late.catch((error: unknown) => error);
+      if (ends) await newer.shift.end();
+      wire.mend();
+      expect(await refused).toBeInstanceOf(Replaced);
+      expect(old.waited).not.toContain("another core");
+      const { journal } = ends ? await coreOn(core) : newer;
+      const [open] = await journal.open();
+      expect(open?.entries.slice(1)).toEqual([PLANNED]);
+    },
+  );
 
   test("ARCH-CORE-DATABASE: one that was cut off and not replaced goes on", async () => {
     const { core } = await makeDatabase();
