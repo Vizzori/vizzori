@@ -1,7 +1,6 @@
 import { mkdir } from "node:fs/promises";
-import { devNull } from "node:os";
 import type { Key } from "../../access/access.ts";
-import { runGit, type GitProgram } from "../process.ts";
+import { NO_FILE, runGit, type GitProgram } from "../process.ts";
 import { endedOf } from "../snapshot.ts";
 
 /** The first time, a whole repository comes. */
@@ -36,7 +35,7 @@ export async function fetchInto(
     [
       "--git-dir=.",
       ...settings({
-        "core.hooksPath": devNull,
+        "core.hooksPath": NO_FILE,
         "gc.auto": "0",
         "maintenance.auto": "false",
         // The key goes to the address we know, never to one the other side names.

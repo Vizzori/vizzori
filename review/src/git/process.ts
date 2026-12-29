@@ -1,5 +1,10 @@
 import { spawn } from "node:child_process";
-import { devNull } from "node:os";
+
+/**
+ * "No file", for a setting that names one. Git knows this name on every system. The one Node.js has
+ * for Windows, `\\.\nul`, it cannot open.
+ */
+export const NO_FILE = "/dev/null";
 
 const MAX_ERROR_BYTES = 4_096;
 
@@ -58,7 +63,7 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
       PATH: call.program.searchPath,
       LC_ALL: "C",
       GIT_ATTR_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_GLOBAL: NO_FILE,
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_LITERAL_PATHSPECS: "1",
       GIT_NO_REPLACE_OBJECTS: "1",

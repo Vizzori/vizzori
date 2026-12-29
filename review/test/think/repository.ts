@@ -6,11 +6,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
 import { isCommitSha, type CommitSha } from "../../src/git/commit.ts";
-import type { GitProgram } from "../../src/git/process.ts";
+import { NO_FILE, type GitProgram } from "../../src/git/process.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import type { ToolAnswer } from "../../src/think/tools/tool.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
@@ -39,7 +39,7 @@ export function makeRepository(): TestRepository {
       timeout: 20_000,
       env: {
         PATH,
-        GIT_CONFIG_GLOBAL: devNull,
+        GIT_CONFIG_GLOBAL: NO_FILE,
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_AUTHOR_NAME: "test",
         GIT_AUTHOR_EMAIL: "test@example.com",
