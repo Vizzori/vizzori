@@ -22,10 +22,19 @@ npm ci
 npm run gate   # format, lint, types, tests, build: the same command CI runs
 ```
 
+The tests of the journal need a real Postgres. Without one they are skipped, so a green gate on a
+laptop says nothing about them. CI has one. To have one here:
+
+```bash
+docker run -d --rm --name vizzori-test-db -e POSTGRES_PASSWORD=test-only -p 127.0.0.1:55432:5432 postgres:16-alpine
+export VIZZORI_TEST_DATABASE_URL=postgres://postgres:test-only@127.0.0.1:55432/postgres
+```
+
 - **The test comes before the code,** goes through the public door, and names its requirement.
 - **A new part of `src/`** gets a line in `review/test/rules/parts.ts`: what it may import. Without
   the line the gate is red.
-- **Only `src/git/` and `src/stage/` may start processes, and only one module may talk to a model.**
+- **Only `src/git/` and `src/stage/` may start processes, only one module may talk to a model, and only
+  `src/journal/` to the database.**
   `.oxlintrc.json` forbids both everywhere. The module that needs it gets an exception there, for its
   own folder only.
 - **Never weaken a check to get green.** A rule that is wrong is changed in a pull request of its

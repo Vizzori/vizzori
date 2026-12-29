@@ -54,6 +54,12 @@ const TRESPASSES: Readonly<Record<string, string>> = {
   "stage/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "publish/process.ts": `import { spawn } from "node:child_process"; export const run = spawn;`,
   "publish/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
+  "think/database.ts": `import { Client } from "pg"; export const a = Client;`,
+  "model/database.ts": `import { Client } from "pg"; export const a = Client;`,
+  "stage/database.ts": `import Client from "pg/lib/client.js"; export const a = Client;`,
+  "journal/process.ts": `import { spawn } from "node:child_process"; export const run = spawn;`,
+  "journal/network.ts": `import { get } from "node:http"; export const ask = get;`,
+  "journal/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "think/model.ts": `import Anthropic from "@anthropic-ai/sdk"; export const a = Anthropic;`,
   "think/inside.ts": `import { APIError } from "@anthropic-ai/sdk/core/error"; export const a = APIError;`,
 };
@@ -71,8 +77,8 @@ let report = "";
 beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), "vizzori-lint-")));
   await Promise.all(
-    ["git", "host", "model", "publish", "stage", "think"].map((part) =>
-      mkdir(join(folder, "src", part), { recursive: true }),
+    ["git", "host", "journal", "model", "publish", "stage", "think"].map(
+      (part) => mkdir(join(folder, "src", part), { recursive: true }),
     ),
   );
   await symlink(join(REVIEW, "node_modules"), join(folder, "node_modules"));

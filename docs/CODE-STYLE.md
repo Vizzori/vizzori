@@ -86,23 +86,28 @@ These follow from the review's requirements
   nobody cleaned does not compile.
 - **A key has a type of its own too,** which prints as `[key]` in a log, an error and JSON. The
   environment is read in one place per process, at its start.
-- **One module talks to a model, one to a code host, one starts git, one starts the steps of a review.**
-  Everything else goes through them. A step gets only the keys it needs. A process is started with a
-  list of arguments, never through a shell, and with a limit on time and output.
+- **One module talks to a model, one to a code host, one to the database, one starts git, one starts
+  the steps of a review.** Everything else goes through them. A step gets only the keys it needs. A
+  process is started with a list of arguments, never through a shell, and with a limit on time and
+  output.
 - **The part that writes to the pull request imports nothing from the part that asks the model,** and
   the other way round. They share only the types of a finding and of a run record.
 - **Money is an integer,** in millionths of a dollar. With fractions, sums drift, and a limit stops
   being one.
 - The time comes in as a parameter where it decides something, so a test does not wait for it.
+- **Tables change only by a new file in `review/tables/`,** with the next number. One that was applied
+  anywhere is never edited: the program refuses a database whose file is another one.
+- **What gets into the journal stays there for good.** So no name of a file, no code and no text of an
+  agent goes in, only where it lies and its hash. `src/journal/entries.ts` refuses the rest.
 
 ## Tests
 
 - **A test goes through the public door of a part, with real parts behind it:** the command, one
   process, one package. It checks what comes out, not how. Then the inside can be rewritten and the
   tests stay.
-- **What is real and what is fake.** Real: git, in a temporary folder, and files. Fake: the model,
-  sluice and the code host, each as a small HTTP server. The code under test does not know it is a
-  test.
+- **What is real and what is fake.** Real: git, in a temporary folder, files, and Postgres, with a
+  database for each test. Fake: the model, sluice and the code host, each as a small HTTP server. The
+  code under test does not know it is a test.
 - A test of a single function is for logic that is hard on its own: the identity of a finding, the
   sanitizer, merging of settings, the price.
 - **Each scenario of a requirement has a test, and the test names the requirement:**

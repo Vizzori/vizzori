@@ -30,6 +30,7 @@ export const MAY_IMPORT: Readonly<Record<string, readonly string[]>> = {
   flow: [],
   git: ["access"],
   host: ["access", "finding", "git", "pause", "shape"],
+  journal: ["access", "flow", "shape"],
   model: ["access", "pause"],
   pause: ["shape"],
   publish: ["access", "code", "finding", "git", "host", "record", "shape"],
