@@ -14,6 +14,7 @@ import {
   verdict,
   type Ended,
 } from "./command.ts";
+import { WINDOWS } from "../windows.ts";
 
 /** Why there was no review. It is said where errors go, and nothing looks like a result. */
 function whyNot({ code, out, err }: Ended): string {
@@ -115,25 +116,28 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
   });
 });
 
-test("Ctrl+C ends the review at once, and the record says so", async () => {
-  const desk = await deskWith([{ kind: "nothing", then: "silence" }]);
-  const { process: running, ended } = desk.start();
-  await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+test.skipIf(WINDOWS)(
+  "Ctrl+C ends the review at once, and the record says so (not on Windows: no program can press Ctrl+C there)",
+  async () => {
+    const desk = await deskWith([{ kind: "nothing", then: "silence" }]);
+    const { process: running, ended } = desk.start();
+    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
 
-  const asked = performance.now();
-  running.kill("SIGINT");
-  const end = await ended;
+    const asked = performance.now();
+    running.kill("SIGINT");
+    const end = await ended;
 
-  expect(whyNot(end)).toMatch("it was stopped");
-  expect(performance.now() - asked).toBeLessThan(2_000);
-  expect(desk.run.requests()).toHaveLength(1);
-  // The provider may charge for a request nobody waited for, and it never said how much.
-  expect(end.err).toContain("claude-opus-5-5, at least $0.0000, ");
-  expect(recordNamedIn(end).record).toMatchObject({
-    outcome: { kind: "stopped", by: "cancelled" },
-    costKnown: false,
-  });
-});
+    expect(whyNot(end)).toMatch("it was stopped");
+    expect(performance.now() - asked).toBeLessThan(2_000);
+    expect(desk.run.requests()).toHaveLength(1);
+    // The provider may charge for a request nobody waited for, and it never said how much.
+    expect(end.err).toContain("claude-opus-5-5, at least $0.0000, ");
+    expect(recordNamedIn(end).record).toMatchObject({
+      outcome: { kind: "stopped", by: "cancelled" },
+      costKnown: false,
+    });
+  },
+);
 
 describe("what is missing is named before anything is sent", () => {
   test("a branch that does not exist", async () => {

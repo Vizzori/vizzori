@@ -30,6 +30,16 @@ docker run -d --rm --name vizzori-test-db -e POSTGRES_PASSWORD=test-only -p 127.
 export VIZZORI_TEST_DATABASE_URL=postgres://postgres:test-only@127.0.0.1:55432/postgres
 ```
 
+On Windows the gate runs, too. It skips the few tests of what is not there (Ctrl+C from a program, a
+script in place of git, the mode of a file), and each says so in its name. All of it, from the root in Git Bash:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --init -v "$(pwd -W):/from:ro" \
+  -e VIZZORI_TEST_DATABASE_URL=postgres://postgres:test-only@host.docker.internal:55432/postgres \
+  node:22.23.3-trixie-slim sh -c 'apt-get update -qq && apt-get install -yqq git procps && mkdir /to &&
+  tar -C /from --exclude=node_modules --exclude=.git -c . | tar -C /to -x && cd /to/review && npm ci && npm run gate'
+```
+
 - **The test comes before the code,** goes through the public door, and names its requirement.
 - **A new part of `src/`** gets a line in `review/test/rules/parts.ts`: what it may import. Without
   the line the gate is red.

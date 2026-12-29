@@ -14,12 +14,11 @@ import { NO_FILE, type GitProgram } from "../../src/git/process.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import type { ToolAnswer } from "../../src/think/tools/tool.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
+import { WINDOWS } from "../windows.ts";
 
 const PATH = process.env["PATH"] ?? "";
 
 export const GIT: GitProgram = { searchPath: PATH, timeLimitMs: 20_000 };
-
-const WINDOWS = process.platform === "win32";
 
 /**
  * A repository from another system holds names a file cannot have on Windows, and links, which need

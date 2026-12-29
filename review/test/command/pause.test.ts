@@ -180,7 +180,8 @@ describe("ARCH-PAUSE-PASSED-ON: whoever starts reviews hears of a pause while it
     expect(untilOf(heard)).toBeGreaterThanOrEqual(began + 60_000);
     expect(untilOf(heard)).toBeLessThan(Date.now() + 61_000);
 
-    running.kill("SIGINT");
+    // As the program tells it that started it.
+    running.send("stop");
 
     const { code, out, err } = await ended;
     expect(code).toBe(1);

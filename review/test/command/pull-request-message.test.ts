@@ -5,6 +5,7 @@ import { HOSTS } from "../host/dialects.ts";
 import { VIZZORI } from "../host/fake-host.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
 import { DIVISION, findings, recordNamedIn, verdict } from "./command.ts";
+import { WINDOWS } from "../windows.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
 
@@ -74,24 +75,32 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
     expect(message).not.toMatch(/no findings|ENOENT|vizzori-command-/i);
   });
 
-  test("a command that is killed does not go on asking the model", async () => {
-    const desk = await pullRequestDesk(name, [
-      { kind: "nothing", then: "silence" },
-    ]);
-    const { process: running } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 15_000);
+  test.skipIf(WINDOWS)(
+    "a command that is killed does not go on asking the model (not on Windows: the system ends the review with it, before its record)",
+    async () => {
+      const desk = await pullRequestDesk(name, [
+        { kind: "nothing", then: "silence" },
+      ]);
+      const { process: running } = desk.start();
+      await vi.waitFor(
+        () => expect(desk.run.requests()).toHaveLength(1),
+        15_000,
+      );
 
-    running.kill("SIGKILL");
+      running.kill("SIGKILL");
 
-    const runs = join(desk.state, "runs");
-    await vi.waitFor(() => {
-      const [file = ""] = readdirSync(runs);
-      expect(JSON.parse(readFileSync(join(runs, file), "utf8"))).toMatchObject({
-        outcome: { kind: "stopped", by: "cancelled" },
-      });
-    }, 10_000);
-    expect(desk.messages()).toEqual([]);
-  });
+      const runs = join(desk.state, "runs");
+      await vi.waitFor(() => {
+        const [file = ""] = readdirSync(runs);
+        expect(
+          JSON.parse(readFileSync(join(runs, file), "utf8")),
+        ).toMatchObject({
+          outcome: { kind: "stopped", by: "cancelled" },
+        });
+      }, 10_000);
+      expect(desk.messages()).toEqual([]);
+    },
+  );
 
   test("what the person asked for reaches the process that reviews", async () => {
     const desk = await pullRequestDesk(name, found);
@@ -105,27 +114,33 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
     expect(record).toMatchObject({ settings: { limits: { timeMs: 30_000 } } });
   });
 
-  test("Ctrl+C leaves the message as it was", async () => {
-    const desk = await pullRequestDesk(name, [
-      { kind: "nothing", then: "silence" },
-    ]);
-    const body = "<!-- vizzori: review -->\nThe one before.";
-    desk.host.state.comments.push({ id: 1, author: VIZZORI, body });
-    const { process: running, ended } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+  test.skipIf(WINDOWS)(
+    "Ctrl+C leaves the message as it was (not on Windows: no program can press Ctrl+C there)",
+    async () => {
+      const desk = await pullRequestDesk(name, [
+        { kind: "nothing", then: "silence" },
+      ]);
+      const body = "<!-- vizzori: review -->\nThe one before.";
+      desk.host.state.comments.push({ id: 1, author: VIZZORI, body });
+      const { process: running, ended } = desk.start();
+      await vi.waitFor(
+        () => expect(desk.run.requests()).toHaveLength(1),
+        10_000,
+      );
 
-    running.kill("SIGINT");
+      running.kill("SIGINT");
 
-    const { code, out, err } = await ended;
-    expect(code).toBe(1);
-    // Once, although more than one process knows it.
-    expect(err.match(/The review did not happen: .*/g)).toEqual([
-      "The review did not happen: it was stopped.",
-    ]);
-    // What it cost until then is not lost.
-    expect(recordNamedIn({ code, out, err }).record).toMatchObject({
-      outcome: { kind: "stopped", by: "cancelled" },
-    });
-    expect(desk.messages()).toEqual([body]);
-  });
+      const { code, out, err } = await ended;
+      expect(code).toBe(1);
+      // Once, although more than one process knows it.
+      expect(err.match(/The review did not happen: .*/g)).toEqual([
+        "The review did not happen: it was stopped.",
+      ]);
+      // What it cost until then is not lost.
+      expect(recordNamedIn({ code, out, err }).record).toMatchObject({
+        outcome: { kind: "stopped", by: "cancelled" },
+      });
+      expect(desk.messages()).toEqual([body]);
+    },
+  );
 });
