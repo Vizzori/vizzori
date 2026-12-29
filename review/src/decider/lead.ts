@@ -149,17 +149,34 @@ async function endOfRun(
         ? { status: "lost", microDollars }
         : OUT_OF_REACH;
   }
-  const work = async (): Promise<void> => {
-    if (order) await door.start(order);
-    await door.listen(name, () => alive(name));
+  const ends = AbortSignal.any([halt, AbortSignal.timeout(limit.timeMs)]);
+  /** One broken connection says nothing about the work, so whoever does it is asked. */
+  const toItsEnd = async (): Promise<"over" | "broke"> => {
+    let begins = order;
+    // Since the last sign of life. One that gives them goes on until its time is up.
+    for (let broken = 0; ;) {
+      try {
+        const begun = begins;
+        begins = undefined;
+        if (begun) await door.start(begun);
+        await door.listen(name, () => {
+          broken = 0;
+          alive(name);
+        });
+        return "over";
+      } catch {
+        // Whoever does the work broke, or only our way to it did.
+        broken += 1;
+      }
+      if (broken === TRIES) return "broke";
+      const state = await answerTo(() => door.state(name), answerMs, ends);
+      if (!state.came || state.value === "unknown") return "broke";
+      if (state.value === "ended") return "over";
+      await pause(answerMs, ends);
+    }
   };
-  const over = work().then(
-    () => "over" as const,
-    // Whoever does the work broke, or only our way to it did. Then it still works.
-    () => "broke" as const,
-  );
-  const time = AbortSignal.timeout(limit.timeMs);
-  const first = await before(AbortSignal.any([halt, time]), over);
+  const over = toItsEnd();
+  const first = await before(ends, over);
   const byItself = first.came && first.value === "over";
   const why = halt.aborted
     ? ({ status: "cancelled" } as const)
@@ -222,10 +239,13 @@ async function answerTo<T>(
       // The way there broke, and that may pass. After the last try it counts as no answer.
     }
     if (tried === TRIES || halt.aborted) return { came: false };
-    // Not a reason to keep the process alive. Every other wait here is none either.
-    await before(halt, wait(answerMs, undefined, { ref: false }));
+    await pause(answerMs, halt);
   }
 }
+
+/** Not a reason to keep the process alive. Every other wait here is none either. */
+const pause = (ms: number, halt: AbortSignal): Promise<Came<void>> =>
+  before(halt, wait(ms, undefined, { ref: false }));
 
 type Came<T> =
   { readonly came: true; readonly value: T } | { readonly came: false };

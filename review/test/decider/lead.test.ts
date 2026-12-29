@@ -426,10 +426,42 @@ function breaking(
 const ofNaming = (log: readonly string[]): readonly string[] =>
   log.filter((line) => /^(?:start|stop) look\.naming/.test(line));
 
-test("ARCH-CORE-JOURNAL: when the way to a run breaks, it is stopped before the next one starts", async () => {
+test("ARCH-CORE-DOOR: a run that still works after the way to it broke is listened to again", async () => {
+  const task = reviewOf(CASES["all-well"], { way: breaking({ listen: 2 }) });
+  const journal = await task.led.ended;
+  expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);
+  expect(contentsOf(journal)).toMatchObject({ end: "ok", gaps: [] });
+});
+
+test("CORE-STOP: a stop goes out at once, also while the way to a run is broken", async () => {
   const task = reviewOf(CASES["all-well"], {
     unlike: ({ name }) => (name === NAMING ? "works on" : undefined),
-    way: breaking({ listen: 1 }),
+    way: (door) => ({
+      ...door,
+      // A sign of life each time, and then it breaks: this alone never ends it.
+      listen: async (name, alive) => {
+        if (name !== NAMING) return door.listen(name, alive);
+        alive();
+        throw new Error("the connection was reset");
+      },
+    }),
+  });
+  const signs = () => task.alive.filter((name) => name === NAMING).length;
+  await expect.poll(signs).toBeGreaterThan(4);
+  expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);
+  task.led.stop(ANN);
+  const journal = await task.led.ended;
+  expect(ofNaming(task.log)).toEqual([
+    "start look.naming/1",
+    "stop look.naming/1",
+  ]);
+  expect(contentsOf(journal).end).toBe("stopped");
+});
+
+test("ARCH-CORE-JOURNAL: when the way to a run stays broken, it is stopped before the next one starts", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    unlike: ({ name }) => (name === NAMING ? "works on" : undefined),
+    way: breaking({ listen: ALWAYS }),
   });
   const journal = await task.led.ended;
   expect(ofNaming(task.log)).toEqual([
@@ -466,7 +498,7 @@ test("ARCH-CORE-RESTART: whoever cannot be asked right after a restart is asked 
 const ALWAYS = Number.POSITIVE_INFINITY;
 
 test.each<[string, Parameters<typeof breaking>[0]]>([
-  ["the way to a run breaks", { listen: 1, stop: ALWAYS }],
+  ["the way to a run breaks", { listen: ALWAYS, stop: ALWAYS }],
   ["the result never comes", { result: ALWAYS, stop: ALWAYS }],
   ["nobody can say what became of a run", { state: ALWAYS, stop: ALWAYS }],
 ])(
@@ -475,6 +507,9 @@ test.each<[string, Parameters<typeof breaking>[0]]>([
     const task = reviewOf(CASES["all-well"], {
       begun: halfway(),
       outlived: true,
+      // One that ends by itself says so when it is asked, also when nobody could listen to it.
+      unlike: ({ name }) =>
+        name === NAMING && calls.listen ? "works on" : undefined,
       way: breaking(calls),
     });
     const journal = await task.led.ended;
