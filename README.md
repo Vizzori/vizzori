@@ -126,6 +126,10 @@ begins, to start nothing else in the meantime:
 `asks` is `the code host` or `the model`, and `until` is in milliseconds since 1970. When git is refused while it
 fetches the code, nobody hears of a pause: the command ends.
 
+Such a program stops the review with the message `"stop"`, or by closing the channel. The review then ends as
+after Ctrl+C: it asks nothing more, writes its record and exits with code 1. Give it some seconds for that. On
+Windows this is the only way to stop it and keep the record, because a signal ends a process there at once.
+
 Both steps can be called alone. The first one needs no key that writes, and the second one asks no model:
 
 ```bash
