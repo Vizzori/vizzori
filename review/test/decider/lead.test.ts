@@ -40,12 +40,14 @@ function reviewOf(
     onWrite = () => {},
     outlived = false,
     way = (door) => door,
+    graceMs = 20,
   }: {
     begun?: readonly Entry[];
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
     /** What the core calls in place of the door itself. */
     way?: (door: Door) => Door;
+    graceMs?: number;
     unlike?: (order: Order) => Behaviour | undefined;
     onWrite?: (journal: readonly Entry[]) => void;
   } = {},
@@ -84,7 +86,8 @@ function reviewOf(
       },
       fits: (value) => OUTCOME.holds(value),
       alive: (name) => alive.push(name),
-      graceMs: 20,
+      graceMs,
+      answerMs: 20,
     },
     begun,
   );
@@ -188,6 +191,7 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
       fits: (value) => OUTCOME.holds(value),
       alive: () => {},
       graceMs: 20,
+      answerMs: 20,
     },
     begun,
   ).ended;
@@ -270,6 +274,38 @@ test.each<[string, Stopped, string, readonly string[]]>([
     expect(contentsOf(await led.ended).end).toBe("stopped");
   },
 );
+
+test("CORE-STOP: a stop goes out at once, also while nobody says whether the run still works", async () => {
+  const { led, log } = reviewOf(CASES["all-well"], {
+    begun: [...halfway(), { kind: "stopped", stopped: ANN }],
+    outlived: true,
+    way: (door) => ({ ...door, state: () => new Promise(() => {}) }),
+  });
+  // Far less than the wait for one answer.
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(ofNaming(log)).toEqual(["start look.naming/1", "stop look.naming/1"]);
+  expect(await led.ended).toContainEqual({
+    kind: "ended",
+    run: { step: "look", item: "naming", number: 1 },
+    outcome: { status: "cancelled", microDollars: 7 },
+  });
+});
+
+test("ARCH-CORE-DOOR: a question through the door does not wait as long as a run that puts its work away", async () => {
+  const { led } = reviewOf(CASES["all-well"], {
+    begun: halfway(),
+    outlived: true,
+    graceMs: 60_000,
+    way: (door) => ({
+      ...door,
+      state: (name) =>
+        name === NAMING ? new Promise(() => {}) : door.state(name),
+    }),
+  });
+  const began = performance.now();
+  expect(contentsOf(await led.ended).end).toBe("ok");
+  expect(performance.now() - began).toBeLessThan(5_000);
+});
 
 test("ARCH-CORE-DOOR: whoever does not listen to a stop is waited for only a short while", async () => {
   const task = reviewOf(CASES["all-well"], {

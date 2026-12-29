@@ -54,6 +54,7 @@ await lead(
     fits: (value) => OUTCOME.holds(value),
     alive: () => {},
     graceMs: 1_000,
+    answerMs: 1_000,
   },
   task.entries,
 ).ended;

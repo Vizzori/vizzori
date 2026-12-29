@@ -27,11 +27,10 @@ export interface Work {
   readonly fits: (value: unknown) => value is Outcome;
   /** Hears the name of a run at each sign of life from it. */
   readonly alive: (name: string) => void;
-  /**
-   * So long a run has to put away what it has, once it is told to stop. A question through the door
-   * waits as long for its answer, and as long again before it is asked once more.
-   */
+  /** So long a run has to put away what it has, once it is told to stop. */
   readonly graceMs: number;
+  /** So long a question through the door waits for its answer, and again before it is repeated. */
+  readonly answerMs: number;
 }
 
 export interface Led {
@@ -45,7 +44,7 @@ export interface Led {
  * decides; here it is written down, and only then done.
  */
 export function lead(work: Work, begun: readonly Entry[]): Led {
-  const { flow, door, write, fits, alive, graceMs } = work;
+  const { flow, write } = work;
   const { task } = termsOf(begun);
   const journal = [...begun];
   const halts = new Map<string, AbortController>();
@@ -55,8 +54,8 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
     const name = `${task}/${nameOf(run)}`;
     const halt = new AbortController();
     halts.set(name, halt);
-    const told = { name, order, limit, halt: halt.signal, alive, graceMs };
-    void endOfRun(door, { ...told, fits }).then((outcome) => {
+    const told = { name, order, limit, halt: halt.signal };
+    void endOfRun(work, told).then((outcome) => {
       halts.delete(name);
       happened.add({ kind: "ended", run, outcome });
     });
@@ -114,9 +113,6 @@ interface Followed {
   readonly order: Order | undefined;
   readonly limit: Limit;
   readonly halt: AbortSignal;
-  readonly fits: Work["fits"];
-  readonly alive: (name: string) => void;
-  readonly graceMs: number;
 }
 
 const BROKE = { status: "failed", cause: "broke" } as const;
@@ -133,15 +129,16 @@ const OUT_OF_REACH: Outcome = { status: "cancelled", microDollars: undefined };
  * can the way to it.
  */
 async function endOfRun(
-  door: Door,
-  { name, order, limit, halt, fits, alive, graceMs }: Followed,
+  { door, fits, alive, graceMs, answerMs }: Work,
+  { name, order, limit, halt }: Followed,
 ): Promise<Outcome> {
   const microDollars = undefined;
   const isStopped = async (): Promise<boolean> =>
-    (await answerTo(() => door.stop(name), graceMs)).came;
+    (await answerTo(() => door.stop(name), answerMs)).came;
   if (!order) {
-    const state = await answerTo(() => door.state(name), graceMs);
-    if (!state.came || state.value === "unknown")
+    const state = await answerTo(() => door.state(name), answerMs, halt);
+    // Once it is to be stopped, it does not matter any more whether it works.
+    if (state.came ? state.value === "unknown" : !halt.aborted)
       // Told all the same: it may be there after all.
       return (await isStopped())
         ? { status: "lost", microDollars }
@@ -169,7 +166,7 @@ async function endOfRun(
     if (!(await before(AbortSignal.timeout(graceMs), over)).came)
       return { ...why, microDollars };
   }
-  const result = await answerTo(() => door.result(name), graceMs);
+  const result = await answerTo(() => door.result(name), answerMs);
   if (!result.came)
     return byItself && !(await isStopped())
       ? OUT_OF_REACH
@@ -201,20 +198,26 @@ function readable(value: unknown, fits: Work["fits"]): Outcome {
 /** How often one question goes through the door before it counts as not answered. */
 const TRIES = 3;
 
-/** Every call may come again and then changes nothing, so one that failed is made again. */
+/**
+ * Every call may come again and then changes nothing, so one that failed is made again. Nobody waits
+ * for the answer any more once `halt` says so.
+ */
 async function answerTo<T>(
   question: () => Promise<T>,
-  graceMs: number,
+  answerMs: number,
+  halt: AbortSignal = new AbortController().signal,
 ): Promise<Came<T>> {
+  const soon = () => AbortSignal.any([halt, AbortSignal.timeout(answerMs)]);
   for (let tried = 1; ; tried++) {
     try {
-      const answer = await before(AbortSignal.timeout(graceMs), question());
+      const answer = await before(soon(), question());
       if (answer.came) return answer;
     } catch {
       // The way there broke, and that may pass. After the last try it counts as no answer.
     }
-    if (tried === TRIES) return { came: false };
-    await wait(graceMs);
+    if (tried === TRIES || halt.aborted) return { came: false };
+    // Not a reason to keep the process alive. Every other wait here is none either.
+    await before(halt, wait(answerMs, undefined, { ref: false }));
   }
 }
 
