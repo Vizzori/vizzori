@@ -234,7 +234,13 @@ describe("REVIEW-FAIL-LOUD: a review without a record does not count", () => {
 
     const { ended } = start(["review", ...BRANCHES], {
       folder: repository.folder,
-      environment: { ...environment, XDG_STATE_HOME: "", HOME: home },
+      environment: {
+        ...environment,
+        XDG_STATE_HOME: "",
+        HOME: home,
+        // The same on Windows.
+        USERPROFILE: home,
+      },
     });
 
     const { file } = recordNamedIn(await ended);

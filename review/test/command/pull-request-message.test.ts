@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
 import { VIZZORI } from "../host/fake-host.ts";
@@ -100,7 +100,7 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
 
     expect(ended.code).toBe(0);
     const { file, record } = recordNamedIn(ended);
-    expect(file.endsWith("/here.json")).toBe(true);
+    expect(basename(file)).toBe("here.json");
     expect(readdirSync(desk.folder)).toEqual(["here.json"]);
     expect(record).toMatchObject({ settings: { limits: { timeMs: 30_000 } } });
   });
