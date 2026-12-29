@@ -13,7 +13,7 @@ export interface Contents {
   readonly end: "ok" | "partial" | "failed" | "stopped" | "under way";
   readonly shown: readonly string[];
   readonly leftOut: readonly LeftOut[];
-  /** Not confirmed, and still named, by the kind alone: a person must hear that there was one. */
+  /** Not shown, and still named, by the kind alone: a person must hear that there was one. */
   readonly named: readonly { readonly kind: string; readonly why: string }[];
   /** What did not happen, or only in part, by the name of its branch. */
   readonly gaps: readonly { readonly branch: string; readonly why: string }[];
@@ -22,42 +22,55 @@ export interface Contents {
 }
 
 export function contentsOf(journal: readonly Entry[]): Contents {
-  const found = handedBy("sort", journal);
   const shown = handedBy("select", journal).map(({ item }) => item);
-  const verdicts = found.map(({ item, about }) => {
-    const { verdict } = verdictOn(item, journal);
-    return { item, about, verdict };
-  });
-  const selected = journal.flatMap((entry) =>
-    entry.kind === "ended" &&
-    entry.run.step === "select" &&
-    entry.outcome.status === "ok"
-      ? (entry.outcome.left ?? [])
-      : [],
+  // From the reviewers on: what never got through a later step has no other trace.
+  const found = Map.groupBy(
+    [...handedBy("look", journal), ...handedBy("sort", journal)],
+    ({ item }) => item,
   );
+  const why = new Map(
+    [...leftOutBy("sort", journal), ...leftOutBy("select", journal)].map(
+      (one) => [one.item, one.why],
+    ),
+  );
+  const leftOut = [...found.keys()]
+    .filter((item) => !shown.includes(item))
+    .map((item) => ({
+      item,
+      why: why.get(item) ?? whyNotShown(item, journal),
+    }));
   const closed = journal.find((entry) => entry.kind === "closed");
   return {
     end: closed?.end ?? "under way",
     shown,
-    leftOut: verdicts
-      .filter(({ item }) => !shown.includes(item))
-      .map(
-        ({ item, verdict }) =>
-          selected.find((one) => one.item === item) ?? {
-            item,
-            // A review that did not reach its end shows nothing, whatever was confirmed in it.
-            why: verdict === "confirmed" ? "the review did not end" : verdict,
-          },
-      ),
-    named: verdicts.flatMap(({ about, verdict }) =>
-      verdict !== "confirmed" && NEVER_SILENT.some((kind) => kind === about)
-        ? [{ kind: about ?? "", why: verdict }]
-        : [],
+    leftOut,
+    named: leftOut.flatMap(({ item, why: reason }) =>
+      NEVER_SILENT.filter((kind) =>
+        found.get(item)?.some(({ about }) => about === kind),
+      ).map((kind) => ({ kind, why: reason })),
     ),
     gaps: gapsIn(journal),
     runs: runsIn(journal),
   };
 }
+
+/** A review that did not reach its end shows nothing, whatever was confirmed in it. */
+function whyNotShown(item: string, journal: readonly Entry[]): string {
+  const { verdict } = verdictOn(item, journal);
+  return verdict === "confirmed" ? "the review did not end" : verdict;
+}
+
+const leftOutBy = (
+  step: string,
+  journal: readonly Entry[],
+): readonly LeftOut[] =>
+  journal.flatMap((entry) =>
+    entry.kind === "ended" &&
+    entry.run.step === step &&
+    (entry.outcome.status === "ok" || entry.outcome.status === "partial")
+      ? (entry.outcome.left ?? [])
+      : [],
+  );
 
 function gapsIn(journal: readonly Entry[]): Contents["gaps"] {
   const last = new Map<string, string | undefined>();

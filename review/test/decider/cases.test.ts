@@ -38,6 +38,37 @@ const EXPECTED: Readonly<Record<CaseName, readonly [string, object]>> = {
       named: [{ kind: "security", why: "unsure" }],
     },
   ],
+  "security-over-the-limit": [
+    `${LOOKED} sort/1 verify.f1/1 verify.f2/1 verify.f3/1 verify.f4/1 verify.f5/1 verify.f6/1 select/1 message/1`,
+    {
+      end: "ok",
+      shown: ["f1", "f2", "f3", "f4", "f5"],
+      leftOut: [{ item: "f6", why: "over the limit" }],
+      named: [{ kind: "security", why: "over the limit" }],
+    },
+  ],
+  "security-outside-the-diff": [
+    `${LOOKED} sort/1 select/1 message/1`,
+    {
+      end: "ok",
+      shown: [],
+      leftOut: [{ item: "f1", why: "outside the diff" }],
+      named: [{ kind: "security", why: "outside the diff" }],
+    },
+  ],
+  "sort-breaks-after-security": [
+    `${LOOKED} sort/1 sort/2 message/1`,
+    {
+      end: "failed",
+      shown: [],
+      leftOut: [{ item: "f1", why: "not verified" }],
+      named: [{ kind: "security", why: "not verified" }],
+      gaps: [
+        { branch: "sort", why: "broke" },
+        { branch: "select", why: "a step before it failed" },
+      ],
+    },
+  ],
   "file-missing": [
     VERIFIED,
     {
@@ -189,6 +220,22 @@ test("CORE-GRAPH: two reviewers report the same, and it is verified once and lea
   expect(drawGraph(journal)).toContain(
     "hands on f1, from look.bugs/1, look.naming/1",
   );
+});
+
+test("CORE-SECOND-OPINION: security is named also when another reviewer called the same finding something else", () => {
+  const as = (by: string, about: string) => ({
+    status: "ok" as const,
+    microDollars: 0,
+    handed: [{ item: "f1", about, from: [`look.${by}/1`] }],
+  });
+  const { message } = playCase({
+    ends: {
+      "look.bugs": [as("bugs", "correctness")],
+      "look.naming": [as("naming", "security")],
+      verify: [{ status: "ok", microDollars: 0, verdict: "unsure" }],
+    },
+  });
+  expect(message.named).toEqual([{ kind: "security", why: "unsure" }]);
 });
 
 test("CORE-GRAPH: a finding over the limit of the message says so", () => {

@@ -52,6 +52,38 @@ export const CASES = {
       verify: [UNSURE],
     },
   },
+  "security-over-the-limit": {
+    ends: {
+      "look.bugs": [
+        {
+          ...LOOKED,
+          handed: ["f1", "f2", "f3", "f4", "f5", "f6"].map((item) => ({
+            item,
+            about: item === "f6" ? "security" : "correctness",
+            from: ["look.bugs/1"],
+          })),
+        },
+      ],
+    },
+  },
+  "security-outside-the-diff": {
+    ends: {
+      "look.bugs": [found("bugs", "f1", "security")],
+      sort: [
+        {
+          status: "ok",
+          microDollars: 0,
+          left: [{ item: "f1", why: "outside the diff" }],
+        },
+      ],
+    },
+  },
+  "sort-breaks-after-security": {
+    ends: {
+      "look.bugs": [found("bugs", "f1", "security")],
+      sort: [SILENT],
+    },
+  },
   "file-missing": {
     ends: { ...BUG, verify: [{ ...UNSURE, missing: ["file"] }] },
   },
@@ -137,16 +169,23 @@ export function standInFor(told: Case): Played {
 }
 
 function endIn({ ends }: Case, run: Run, journal: readonly Entry[]): Outcome {
-  if (run.step === "sort") return sortIn(journal);
-  if (run.step === "select") return selectIn(journal, FINDINGS_SHOWN);
   const told = ends[branchOf(run)] ?? ends[run.step] ?? [];
-  const byItself: Outcome =
-    run.step === "verify"
-      ? { ...JUDGED, verdict: "confirmed" }
-      : run.step === "look"
-        ? NOTHING
-        : { status: "ok", microDollars: 0 };
-  return told[run.number - 1] ?? told.at(-1) ?? byItself;
+  return told[run.number - 1] ?? told.at(-1) ?? byItself(run, journal);
+}
+
+function byItself({ step }: Run, journal: readonly Entry[]): Outcome {
+  switch (step) {
+    case "look":
+      return NOTHING;
+    case "sort":
+      return sortIn(journal);
+    case "verify":
+      return { ...JUDGED, verdict: "confirmed" };
+    case "select":
+      return selectIn(journal, FINDINGS_SHOWN);
+    default:
+      return { status: "ok", microDollars: 0 };
+  }
 }
 
 export interface PlayedCase {
