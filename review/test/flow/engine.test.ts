@@ -271,6 +271,24 @@ test("ARCH-CORE-JOURNAL: the same end, said twice, is heard once", () => {
   expect(next(flow, journal, ended)).toEqual([]);
 });
 
+test("CORE-TASK: what an earlier run brought stays when the next one is cancelled", () => {
+  const [look, tell] = looking([
+    { when: "limit", do: ["repeat", "go-on"] },
+  ]).steps;
+  if (!look || !tell) throw new Error("two steps");
+  const check = { id: "check", by: "tool" } as const;
+  const flow = { ...looking(), steps: [look, check, tell] };
+  const given = terms(["a"]);
+  const half = { status: "partial", cause: "limit", microDollars: 10 } as const;
+  const journal = played(
+    flow,
+    { ...given, limits: { ...given.limits, check: LIMIT } },
+    { a: [half, { status: "cancelled", microDollars: 10 }] },
+  );
+  expect(runsIn(journal)).toContain("check/1");
+  expect(endIn(journal)).toBe("partial");
+});
+
 test("CORE-STOP: after a stop nothing starts but what is always done", () => {
   const flow = looking();
   const given = begun({ ...terms(["a", "b"]), atOnce: 1 });

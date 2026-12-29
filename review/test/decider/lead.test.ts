@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Order } from "../../src/decider/door.ts";
+import type { Door, Order } from "../../src/decider/door.ts";
 import { lead, type Led } from "../../src/decider/lead.ts";
 import {
   begunBy,
@@ -38,10 +38,13 @@ function reviewOf(
     unlike = () => undefined,
     onWrite = () => {},
     outlived = false,
+    way = (door) => door,
   }: {
     begun?: readonly Entry[];
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
+    /** What the core calls in place of the door itself. */
+    way?: (door: Door) => Door;
     unlike?: (order: Order) => Behaviour | undefined;
     onWrite?: (journal: readonly Entry[]) => void;
   } = {},
@@ -61,13 +64,13 @@ function reviewOf(
   const led = lead(
     {
       flow: REVIEW,
-      door: {
+      door: way({
         ...door,
         stop: (name) => {
           log.push(`stop ${name.replace("played/", "")}`);
           return door.stop(name);
         },
-      },
+      }),
       write: async (entries) => {
         onWrite([...journal, ...entries]);
         journal.push(...entries);
@@ -322,6 +325,103 @@ test("CORE-TASK: when it cannot even be started, the others go on", async () => 
     gaps: [{ branch: "look.naming", why: "broke" }],
   });
 });
+
+const NAMING = "played/look.naming/1";
+
+/** The way to the first run of one reviewer breaks: these calls fail so many times. */
+function breaking(
+  calls: Partial<Record<"listen" | "result" | "state" | "stop", number>>,
+): (door: Door) => Door {
+  const left = { listen: 0, result: 0, state: 0, stop: 0, ...calls };
+  const pass = (call: keyof typeof left, name: string): void => {
+    if (name !== NAMING || left[call] === 0) return;
+    left[call] -= 1;
+    throw new Error("the connection was reset");
+  };
+  return (door) => ({
+    ...door,
+    listen: async (name, alive) => {
+      pass("listen", name);
+      await door.listen(name, alive);
+    },
+    result: async (name) => {
+      pass("result", name);
+      return door.result(name);
+    },
+    state: async (name) => {
+      pass("state", name);
+      return door.state(name);
+    },
+    stop: async (name) => {
+      pass("stop", name);
+      await door.stop(name);
+    },
+  });
+}
+
+const ofNaming = (log: readonly string[]): readonly string[] =>
+  log.filter((line) => /^(?:start|stop) look\.naming/.test(line));
+
+test("ARCH-CORE-JOURNAL: when the way to a run breaks, it is stopped before the next one starts", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    unlike: ({ name }) => (name === NAMING ? "works on" : undefined),
+    way: breaking({ listen: 1 }),
+  });
+  const journal = await task.led.ended;
+  expect(ofNaming(task.log)).toEqual([
+    "start look.naming/1",
+    "stop look.naming/1",
+    "start look.naming/2",
+  ]);
+  // It could still say what it cost.
+  expect(journal).toContainEqual({
+    kind: "ended",
+    run: { step: "look", item: "naming", number: 1 },
+    outcome: { status: "failed", cause: "broke", microDollars: 7 },
+  });
+  expect(contentsOf(journal).end).toBe("ok");
+});
+
+test("ARCH-CORE-DOOR: a result that does not come the first time is asked for again, and not paid again", async () => {
+  const task = reviewOf(CASES["all-well"], { way: breaking({ result: 2 }) });
+  const journal = await task.led.ended;
+  expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);
+  expect(contentsOf(journal)).toMatchObject({ end: "ok", gaps: [] });
+});
+
+test("ARCH-CORE-RESTART: whoever cannot be asked right after a restart is asked again", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    begun: halfway(),
+    outlived: true,
+    way: breaking({ state: 2 }),
+  });
+  await task.led.ended;
+  expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);
+});
+
+const ALWAYS = Number.POSITIVE_INFINITY;
+
+test.each<[string, Parameters<typeof breaking>[0]]>([
+  ["the way to a run breaks", { listen: 1, stop: ALWAYS }],
+  ["the result never comes", { result: ALWAYS, stop: ALWAYS }],
+  ["nobody can say what became of a run", { state: ALWAYS, stop: ALWAYS }],
+])(
+  "ARCH-CORE-RESTART: %s and no stop is confirmed, so nothing takes its place",
+  async (_, calls) => {
+    const task = reviewOf(CASES["all-well"], {
+      begun: halfway(),
+      outlived: true,
+      way: breaking(calls),
+    });
+    const journal = await task.led.ended;
+    expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);
+    expect(contentsOf(journal)).toMatchObject({
+      end: "partial",
+      shown: ["f1"],
+      runs: { naming: 1 },
+    });
+  },
+);
 
 test("ARCH-CORE-JOURNAL: what cannot be written down is not started, and the rest is stopped", async () => {
   const task = reviewOf(CASES["all-well"], {

@@ -54,7 +54,8 @@ export function standingOf(
     return { state: "waits", number: 1, after: undefined, because: "flow" };
   const { run, outcome } = last;
   if (outcome === undefined) return { state: "under way", run };
-  if (outcome.status === "cancelled") return { state: "over", end: "failed" };
+  if (outcome.status === "cancelled")
+    return { state: "over", end: usable(tries) ? "partial" : "failed" };
   const again = { state: "waits", number: run.number + 1, after: run } as const;
   if (outcome.status === "lost" && lostInARow(tries) <= RESTARTS)
     return { ...again, because: "restart" };

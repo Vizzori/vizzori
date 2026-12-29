@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import {
   next,
   stopIn,
@@ -23,7 +24,10 @@ export interface Work {
   readonly write: (entries: readonly Entry[]) => Promise<void>;
   /** Hears the name of a run at each sign of life from it. */
   readonly alive: (name: string) => void;
-  /** So long a run has to put away what it has, once it is told to stop. */
+  /**
+   * So long a run has to put away what it has, once it is told to stop. A question through the door
+   * waits as long for its answer, and as long again before it is asked once more.
+   */
   readonly graceMs: number;
 }
 
@@ -114,6 +118,15 @@ interface Followed {
   readonly graceMs: number;
 }
 
+const BROKE = { status: "failed", cause: "broke" } as const;
+const LATE = { status: "failed", cause: "limit", about: "time" } as const;
+
+/**
+ * Nobody confirmed that it was stopped, so it may still work and spend. This is the only end that no
+ * rule can follow with a repeat: two must not do the same work.
+ */
+const OUT_OF_REACH: Outcome = { status: "cancelled", microDollars: undefined };
+
 /**
  * Whatever happens, a run has an end. The clock is ours: one that hangs cannot be asked, and neither
  * can the way to it.
@@ -123,36 +136,67 @@ async function endOfRun(
   { name, order, limit, halt, alive, graceMs }: Followed,
 ): Promise<Outcome> {
   const microDollars = undefined;
-  const soon = () => AbortSignal.timeout(graceMs);
-  try {
-    if (!order) {
-      const state = await before(soon(), door.state(name));
-      if (!state.came || state.value === "unknown") {
-        // Told all the same: if it is there after all, two must not do the same work.
-        await before(soon(), door.stop(name));
-        return { status: "lost", microDollars };
-      }
+  const isStopped = async (): Promise<boolean> =>
+    (await answerTo(() => door.stop(name), graceMs)).came;
+  if (!order) {
+    const state = await answerTo(() => door.state(name), graceMs);
+    if (!state.came || state.value === "unknown")
+      // Told all the same: it may be there after all.
+      return (await isStopped())
+        ? { status: "lost", microDollars }
+        : OUT_OF_REACH;
+  }
+  const work = async (): Promise<void> => {
+    if (order) await door.start(order);
+    await door.listen(name, () => alive(name));
+  };
+  const over = work().then(
+    () => "over" as const,
+    // Whoever does the work broke, or only our way to it did. Then it still works.
+    () => "broke" as const,
+  );
+  const time = AbortSignal.timeout(limit.timeMs);
+  const first = await before(AbortSignal.any([halt, time]), over);
+  const byItself = first.came && first.value === "over";
+  const broke = first.came && first.value === "broke";
+  const why = halt.aborted
+    ? ({ status: "cancelled" } as const)
+    : broke
+      ? BROKE
+      : LATE;
+  if (!byItself) {
+    if (!(await isStopped())) return OUT_OF_REACH;
+    if (!(await before(AbortSignal.timeout(graceMs), over)).came)
+      return { ...why, microDollars };
+  }
+  const result = await answerTo(() => door.result(name), graceMs);
+  if (!result.came) {
+    if (!byItself) return { ...why, microDollars };
+    return (await isStopped()) ? { ...BROKE, microDollars } : OUT_OF_REACH;
+  }
+  // Whoever does the work knows that it was stopped, and we know why.
+  return result.value.status === "cancelled"
+    ? { ...why, microDollars: result.value.microDollars }
+    : result.value;
+}
+
+/** How often one question goes through the door before it counts as not answered. */
+const TRIES = 3;
+
+/** Every call may come again and then changes nothing, so one that failed is made again. */
+async function answerTo<T>(
+  question: () => Promise<T>,
+  graceMs: number,
+): Promise<Came<T>> {
+  for (let tried = 1; ; tried++) {
+    try {
+      const answer = await before(AbortSignal.timeout(graceMs), question());
+      if (answer.came) return answer;
+    } catch {
+      // The way there broke, and that may pass. After the last try it counts as no answer.
     }
-    const started = order ? door.start(order) : Promise.resolve();
-    const over = started.then(() => door.listen(name, () => alive(name)));
-    const time = AbortSignal.timeout(limit.timeMs);
-    const late = { status: "failed", cause: "limit", about: "time" } as const;
-    if (!(await before(AbortSignal.any([halt, time]), over)).came) {
-      await before(soon(), door.stop(name));
-      if (!(await before(soon(), over)).came)
-        return halt.aborted
-          ? { status: "cancelled", microDollars }
-          : { ...late, microDollars };
-    }
-    const result = await before(soon(), door.result(name));
-    if (!result.came) return { status: "failed", cause: "broke", microDollars };
-    // Whoever does the work knows that it was stopped, and we know why.
-    return result.value.status === "cancelled" && !halt.aborted
-      ? { ...late, microDollars: result.value.microDollars }
-      : result.value;
-  } catch {
-    // Whoever does the work broke, or our way to it did. What it cost, nobody can say.
-    return { status: "failed", cause: "broke", microDollars };
+    if (tried === TRIES) return { came: false };
+    await wait(graceMs);
   }
 }
 
