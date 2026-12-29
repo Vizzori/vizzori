@@ -1,0 +1,122 @@
+import { setTimeout as wait } from "node:timers/promises";
+import type { Key } from "../access/access.ts";
+import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
+import { connect, NoAnswer, type Database } from "./database.ts";
+
+/** Another core has led since. What this one remembers of its tasks is old, so it has to begin anew. */
+export class Replaced extends Error {}
+
+/** The time in which one core leads. Nobody else writes into the journal as long as it lasts. */
+export interface Shift {
+  /**
+   * Done as a whole, once the database answers, and one after another. When an answer was lost it is
+   * asked for again, so doing it twice must be the same as once.
+   */
+  do<T>(work: (database: Database) => Promise<T>): Promise<T>;
+  end(): Promise<void>;
+}
+
+export interface Place {
+  readonly address: Key;
+  /** Between two tries, while there is something to wait for. */
+  readonly pauseMs: number;
+  /** Ends every wait. */
+  readonly signal: AbortSignal;
+  /** Hears each time that nothing can go on, and what it waits for. */
+  readonly hear: (waitsFor: "the database" | "another core") => void;
+}
+
+/** Any number of ours. The core that leads holds it, and loses it together with its connection. */
+const LEADS = 7_301_002;
+
+const NUMBERED = objectOf({ number: WHOLE_NUMBER });
+
+/** Waits until no other core leads. */
+export async function beginShift(place: Place): Promise<Shift> {
+  let { database, number } = await takeOver(place, undefined);
+  let before: Promise<unknown> = Promise.resolve();
+
+  const untilDone = async <T>(
+    work: (database: Database) => Promise<T>,
+  ): Promise<T> => {
+    for (;;) {
+      try {
+        // It goes the way that holds the right to lead, so without the right nothing is written.
+        return await database.whole(() => work(database));
+      } catch (error) {
+        if (!(error instanceof NoAnswer)) throw error;
+        await database.close();
+        ({ database, number } = await takeOver(place, number));
+      }
+    }
+  };
+
+  return {
+    do: (work) => {
+      const done = before.then(() => untilDone(work));
+      // Whoever asked for it hears that it failed. The next one goes on all the same.
+      before = done.catch(() => {});
+      return done;
+    },
+    end: async () => {
+      await before;
+      await database.close();
+    },
+  };
+}
+
+interface Held {
+  readonly database: Database;
+  readonly number: number;
+}
+
+/** Begins a shift, or goes on with the one of this number when nobody led in between. */
+async function takeOver(
+  { address, pauseMs, signal, hear }: Place,
+  number: number | undefined,
+): Promise<Held> {
+  for (;;) {
+    signal.throwIfAborted();
+    let database: Database | undefined;
+    try {
+      database = await connect(address);
+      while (!(await holdsNow(database))) {
+        hear("another core");
+        await wait(pauseMs, undefined, { signal });
+      }
+      if (number === undefined)
+        return { database, number: await newNumber(database) };
+      if ((await newestNumber(database)) !== number)
+        throw new Replaced("another core has led since");
+      return { database, number };
+    } catch (error) {
+      await database?.close();
+      if (!(error instanceof NoAnswer)) throw error;
+      hear("the database");
+      await wait(pauseMs, undefined, { signal });
+    }
+  }
+}
+
+async function holdsNow(database: Database): Promise<boolean> {
+  const rows = await database.ask(
+    "select 1 as number where pg_try_advisory_lock($1)",
+    [LEADS],
+  );
+  return rows.length > 0;
+}
+
+const newNumber = async (database: Database): Promise<number> =>
+  numberIn(
+    await database.ask(
+      "insert into core.shifts default values returning number",
+    ),
+  );
+
+const newestNumber = async (database: Database): Promise<number> =>
+  numberIn(await database.ask("select max(number) as number from core.shifts"));
+
+function numberIn([row]: readonly unknown[]): number {
+  if (!NUMBERED.holds(row)) throw new Error("the shift has no number");
+  return row.number;
+}

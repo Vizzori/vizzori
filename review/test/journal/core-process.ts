@@ -1,0 +1,59 @@
+import { appendFileSync } from "node:fs";
+import { env, kill, pid, stdout } from "node:process";
+import { Key } from "../../src/access/access.ts";
+import { lead } from "../../src/decider/lead.ts";
+import {
+  CASES,
+  PLAYED_TERMS,
+  standInFor,
+} from "../../src/decider/review/cases.ts";
+import { REVIEW } from "../../src/decider/review/flow.ts";
+import type { Entry } from "../../src/flow/journal.ts";
+import { journalOf } from "../../src/journal/journal.ts";
+import { beginShift } from "../../src/journal/shift.ts";
+import { standIn } from "../decider/stand-in.ts";
+
+/**
+ * A core as a program of its own, so that it can be killed as one. Those who do the work live in it
+ * and die with it. It says how often it wrote, once the task is over.
+ */
+const { DATABASE = "", STARTS = "", KILLED = "", AT = "0" } = env;
+
+const shift = await beginShift({
+  address: new Key(DATABASE),
+  pauseMs: 20,
+  signal: AbortSignal.timeout(15_000),
+  hear: () => {},
+});
+const task = await journalOf(shift).begin("the work", PLAYED_TERMS);
+const journal: Entry[] = [...task.entries];
+const { answer } = standInFor(CASES["all-well"]);
+const { door } = standIn((order) => {
+  appendFileSync(STARTS, `${order.name}\n`);
+  return answer(order.run, journal);
+});
+
+const diesNow = async (): Promise<void> => {
+  kill(pid, "SIGKILL");
+  await new Promise(() => {});
+};
+
+let writes = 0;
+await lead(
+  {
+    flow: REVIEW,
+    door,
+    write: async (entries) => {
+      writes += 1;
+      if (KILLED === "before" && writes === Number(AT)) await diesNow();
+      await task.write(entries);
+      journal.push(...entries);
+      if (KILLED === "after" && writes === Number(AT)) await diesNow();
+    },
+    alive: () => {},
+    graceMs: 1_000,
+  },
+  task.entries,
+).ended;
+await shift.end();
+stdout.write(String(writes));

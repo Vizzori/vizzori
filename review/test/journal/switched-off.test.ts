@@ -1,0 +1,89 @@
+import { describe, expect, onTestFinished, test } from "vitest";
+import { lead } from "../../src/decider/lead.ts";
+import {
+  CASES,
+  PLAYED_TERMS,
+  standInFor,
+} from "../../src/decider/review/cases.ts";
+import { REVIEW } from "../../src/decider/review/flow.ts";
+import type { Entry } from "../../src/flow/journal.ts";
+import { journalOf } from "../../src/journal/journal.ts";
+import { beginShift } from "../../src/journal/shift.ts";
+import { standIn } from "../decider/stand-in.ts";
+import { makeDatabase, NO_POSTGRES, through } from "./test-database.ts";
+import { wireTo } from "./wire.ts";
+
+describe.skipIf(NO_POSTGRES)("a database that is off", () => {
+  test("ARCH-CORE-DATABASE: nothing new starts, what is under way may end, and then all goes on by itself", async () => {
+    const { core: address } = await makeDatabase();
+    const wire = await wireTo(address.reveal());
+    const gone = new AbortController();
+    const waited: string[] = [];
+    const shift = await beginShift({
+      address: through(address, wire.port),
+      pauseMs: 20,
+      signal: gone.signal,
+      hear: (what) => waited.push(what),
+    });
+    onTestFinished(async () => {
+      gone.abort();
+      await shift.end();
+    });
+    const journal = journalOf(shift);
+    let ends = (): void => {};
+    const mayEnd = new Promise<void>((resolve) => (ends = resolve));
+    const calls: string[] = [];
+    const leadOne = async (work: string): Promise<readonly Entry[]> => {
+      const task = await journal.begin(work, PLAYED_TERMS);
+      const entries = [...task.entries];
+      const { answer } = standInFor(CASES["all-well"]);
+      const { door } = standIn((order) => {
+        calls.push(order.name);
+        return answer(order.run, entries);
+      });
+      return lead(
+        {
+          flow: REVIEW,
+          door: {
+            ...door,
+            listen: async (name, alive) => {
+              await door.listen(name, alive);
+              if (name.includes("/look.")) await mayEnd;
+            },
+          },
+          write: async (more) => {
+            await task.write(more);
+            entries.push(...more);
+          },
+          alive: () => {},
+          graceMs: 1_000,
+        },
+        task.entries,
+      ).ended;
+    };
+
+    const underWay = leadOne("one");
+    await expect.poll(() => calls).toContain("T1/look.naming/1");
+    wire.cut();
+    const waiting = leadOne("two");
+    await expect.poll(() => waited).toContain("the database");
+    const before = [...calls];
+    ends();
+    await expect.poll(() => waited.length).toBeGreaterThan(5);
+    expect(calls).toEqual(before);
+
+    wire.mend();
+    const both = await Promise.all([underWay, waiting]);
+    expect(both.map((entries) => entries.at(-1))).toEqual([
+      { kind: "closed", end: "ok" },
+      { kind: "closed", end: "ok" },
+    ]);
+    expect(
+      both
+        .flat()
+        .filter(
+          (entry) => entry.kind === "ended" && entry.outcome.status === "lost",
+        ),
+    ).toEqual([]);
+  });
+});

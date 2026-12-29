@@ -27,8 +27,16 @@ export interface LeftOut {
   readonly why: string;
 }
 
+/** Where the words of an agent, code and names of files are. They can be deleted, and this stays. */
+export interface Kept {
+  readonly record: string;
+  /** Of the record, in hexadecimal: whether it is still the one that was written. */
+  readonly sha256: string;
+}
+
 /** Money is in millionths of a dollar. */
 export interface Spent {
+  readonly kept?: Kept;
   /** Undefined when nobody can say. Then the whole limit counts. */
   readonly microDollars: number | undefined;
 }
@@ -44,7 +52,7 @@ interface Came extends Spent {
   readonly numbers?: Readonly<Record<string, number>>;
 }
 
-/** How a run ended. Text of an agent, code and names of files are not here but in its record. */
+/** How a run ended. Text of an agent, code and names of files are not here but where `kept` says. */
 export type Outcome =
   | (Came & { readonly status: "ok" })
   | (Came & {
