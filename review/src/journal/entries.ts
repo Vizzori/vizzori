@@ -1,5 +1,12 @@
 import { CAUSES, MISSING, type Item } from "../flow/flow.ts";
-import type { Entry, Handed, Outcome, Run, Terms } from "../flow/journal.ts";
+import {
+  WHY_NOT,
+  type Entry,
+  type Handed,
+  type Outcome,
+  type Run,
+  type Terms,
+} from "../flow/journal.ts";
 import {
   anyOf,
   describe,
@@ -177,7 +184,7 @@ const ENTRIES: {
     step: NAME,
     item: maybe(NAME),
     from: RUNS,
-    why: oneOf(["no money", "a step before it failed", "stopped"]),
+    why: oneOf(WHY_NOT),
   }),
   "too late": objectOf<OfKind<"too late">>({
     kind: oneOf(["too late"]),

@@ -155,16 +155,31 @@ test("CORE-BUDGET: a step cannot use what a later one keeps", () => {
   ]);
 });
 
-test("ARCH-CORE-MONEY: nothing starts without a limit", () => {
-  expect(() => next(looking(), begun({ ...terms(["a"]), limits: {} }))).toThrow(
-    "no limit for look.a",
-  );
+test("ARCH-CORE-MONEY: nothing starts without a limit, and the task ends", () => {
+  const given = { ...terms(["a"]), limits: { tell: LIMIT } };
+  const journal = played(looking(), given);
+  expect(runsIn(journal)).toEqual(["tell/1"]);
+  expect(journal).toContainEqual({
+    kind: "not started",
+    step: "look",
+    item: undefined,
+    from: [],
+    why: "the settings have no limit for it",
+  });
+  expect(endIn(journal)).toBe("failed");
 });
 
-test("ARCH-CORE-ENGINE: a list that the terms do not have is refused", () => {
-  expect(() => next(looking(), begun({ ...terms(["a"]), lists: {} }))).toThrow(
-    "no list parts",
-  );
+test("ARCH-CORE-MONEY: without a limit for what is always done, the task ends all the same", () => {
+  const given = { ...terms(["a"]), limits: { look: LIMIT } };
+  const journal = played(looking(), given);
+  expect(runsIn(journal)).toEqual([]);
+  expect(endIn(journal)).toBe("failed");
+});
+
+test("ARCH-CORE-ENGINE: a list that the terms do not have ends the task, and what is always done is done", () => {
+  const journal = played(looking(), { ...terms(["a"]), lists: {} });
+  expect(runsIn(journal)).toEqual(["tell/1"]);
+  expect(endIn(journal)).toBe("failed");
 });
 
 test("CORE-TASK: with nobody to look, the task did not end well, and what is always done is done", () => {
@@ -178,7 +193,9 @@ test("CORE-TASK: with nothing found there is nothing to check, and that is well"
   if (!look || !tell) throw new Error("two steps");
   const check = { id: "check", by: "agent", each: { step: "look" } } as const;
   const flow = { ...looking(), steps: [look, check, tell] };
-  const journal = played(flow, terms(["a"]));
+  const given = terms(["a"]);
+  const limits = { ...given.limits, check: LIMIT };
+  const journal = played(flow, { ...given, limits });
   expect(runsIn(journal)).toEqual(["look.a/1", "tell/1"]);
   expect(endIn(journal)).toBe("ok");
 });

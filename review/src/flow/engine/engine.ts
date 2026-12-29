@@ -11,6 +11,7 @@ import {
   type Run,
   type Stopped,
   type Terms,
+  type WhyNot,
 } from "../journal.ts";
 
 /** Something the core hears from outside. */
@@ -85,9 +86,17 @@ type StepEnd = "ok" | "partial" | "failed";
 function following(flow: Flow, journal: readonly Entry[]): Entry | undefined {
   if (journal.some(({ kind }) => kind === "closed")) return undefined;
   const stopped = stopIn(journal);
+  const terms = termsOf(journal);
+  // Looked at before the first step: what cannot reach its end must not spend on its beginning.
+  const unfit = flow.steps.some((step) => lackOf(step, terms) !== undefined);
   let end: StepEnd = "ok";
   for (const [at, step] of flow.steps.entries()) {
-    const why = whyNot(step, { failed: end === "failed", stopped });
+    const why = whyNot(step, {
+      failed: end === "failed",
+      stopped,
+      lack: lackOf(step, terms),
+      unfit,
+    });
     const now = inStep(at, flow, journal, why);
     if (now === "waits") return undefined;
     if (typeof now === "object") return now;
@@ -110,6 +119,21 @@ function inStep(
     item: part?.item,
     branch: standingOf(step, part, journal),
   }));
+  const before = flow.steps.slice(0, at);
+  const no = { kind: "not started", step: step.id } as const;
+  // Nothing found is nothing to check. But where the settings name nobody, nothing was done.
+  const nobody =
+    lackOf(step, terms) ??
+    (step.each && "list" in step.each ? "nobody is on" : undefined);
+  if (branches.length === 0 && nobody !== undefined) {
+    const said = journal.some(
+      (entry) => entry.kind === "not started" && entry.step === step.id,
+    );
+    const from = originOf(undefined, before, journal);
+    return said
+      ? "failed"
+      : { ...no, item: undefined, from, why: why ?? nobody };
+  }
   for (const { branch } of branches)
     if (branch.state === "answered") return reactionTo(branch);
 
@@ -120,26 +144,22 @@ function inStep(
     const ends = branches.map(({ branch }) =>
       branch.state === "over" ? branch.end : undefined,
     );
-    if (ends.includes(undefined)) return "waits";
-    // Nothing found is nothing to check. But where the settings name nobody, nothing was done.
-    const nobody = ends.length === 0 && step.each && "list" in step.each;
-    return nobody ? "failed" : endOfStep(ends);
+    return ends.includes(undefined) ? "waits" : endOfStep(ends);
   }
   const { item, branch } = first;
-  const from = originOf(branch.after, flow.steps.slice(0, at), journal);
-  const no = { kind: "not started", step: step.id, item, from } as const;
+  const from = originOf(branch.after, before, journal);
   if (why !== undefined) {
     const none = !journal.some(
       (entry) => entry.kind === "planned" && entry.run.step === step.id,
     );
-    return { ...no, item: none ? undefined : item, why };
+    return { ...no, item: none ? undefined : item, from, why };
   }
   const busy = underWay(journal).length;
   if (busy >= terms.atOnce) return "waits";
   const limit = limitOf({ step: step.id, item }, terms);
   if (limit.microDollars > 0 && limit.microDollars > freeFor(at, flow, journal))
     // Most runs cost less than was set aside for them, so what is under way may still make room.
-    return busy > 0 ? "waits" : { ...no, why: "no money" };
+    return busy > 0 ? "waits" : { ...no, item, from, why: "no money" };
   const run = { step: step.id, item, number: branch.number };
   const { because } = branch;
   return { kind: "planned", run, from, because, limit };
@@ -170,12 +190,34 @@ function endedBy(
   return by === "a newer task" || !always;
 }
 
-function whyNot(
-  step: Step,
-  so: { readonly failed: boolean; readonly stopped: Stopped | undefined },
-): NotStarted["why"] | undefined {
+interface Standing {
+  readonly failed: boolean;
+  readonly stopped: Stopped | undefined;
+  /** What the settings do not say about this step. */
+  readonly lack: WhyNot | undefined;
+  /** Whether they leave out something about any step. */
+  readonly unfit: boolean;
+}
+
+function whyNot(step: Step, so: Standing): WhyNot | undefined {
   if (so.stopped && endedBy(so.stopped, step)) return "stopped";
-  return so.failed && !step.always ? "a step before it failed" : undefined;
+  if (so.lack !== undefined) return so.lack;
+  if (step.always) return undefined;
+  if (so.unfit) return "another step cannot start";
+  return so.failed ? "a step before it failed" : undefined;
+}
+
+/** What a step needs from the terms and does not find there. */
+function lackOf({ id, each }: Step, terms: Terms): WhyNot | undefined {
+  const { lists, limits } = terms;
+  let limited = limits[id] !== undefined;
+  // What an earlier step will hand on is not known yet, so then only the limit of the step helps.
+  if (each && "list" in each) {
+    const items = lists[each.list];
+    if (items === undefined) return "the settings have no list for it";
+    limited ||= items.every(({ item }) => limits[branchOf({ step: id, item })]);
+  }
+  return limited ? undefined : "the settings have no limit for it";
 }
 
 /** The runs under way that a stop ends. */
@@ -201,18 +243,11 @@ function reactionTo({
   return { kind: "reacted", run, ...fact, rule: level, place, do: reaction };
 }
 
-/** Without a limit there is no way to say whether it fits, so nothing starts without one. */
+/** Without a limit there is no way to say whether it fits. `lackOf` has looked for it before. */
 function limitOf(run: Omit<Run, "number">, { limits }: Terms): Limit {
   const limit = limits[branchOf(run)] ?? limits[run.step];
   if (limit === undefined) throw new Error(`no limit for ${branchOf(run)}`);
   return limit;
-}
-
-/** A list nobody gave is a mistake of the caller, and not one with nothing in it. */
-function listOf(name: string, { lists }: Terms): readonly Item[] {
-  const list = lists[name];
-  if (list === undefined) throw new Error(`no list ${name}`);
-  return list;
 }
 
 /** The equal parts of a step. A step without any is one part without a name. */
@@ -223,7 +258,9 @@ function partsOf(
 ): readonly (Item | undefined)[] {
   if (each === undefined) return [undefined];
   const items =
-    "list" in each ? listOf(each.list, terms) : handedBy(each.step, journal);
+    "list" in each
+      ? (terms.lists[each.list] ?? [])
+      : handedBy(each.step, journal);
   // Two of one name would be one branch that is led twice.
   return [...new Map(items.map((item) => [item.item, item])).values()];
 }

@@ -3,11 +3,14 @@ import {
   CASES,
   PLAYED_TERMS,
   playCase,
+  standInFor,
   type CaseName,
 } from "../../src/decider/review/cases.ts";
 import { REVIEW, REVIEWERS } from "../../src/decider/review/flow.ts";
-import { nameOf, type Entry } from "../../src/flow/journal.ts";
+import { nameOf, type Entry, type Terms } from "../../src/flow/journal.ts";
+import { play } from "../../src/flow/play.ts";
 import { drawGraph } from "../../src/flow/show/graph.ts";
+import { ENTRY } from "../../src/journal/entries.ts";
 
 const runsIn = (journal: readonly Entry[]): string =>
   journal
@@ -221,7 +224,49 @@ test("CORE-REVIEWER-SET: a review without reviewers does not say that all is wel
   const { journal, message } = playCase(CASES["all-well"], { terms });
   expect(runsIn(journal)).toBe("collect/1 message/1");
   expect(message).toMatchObject({ end: "failed", shown: [], runs: {} });
+  expect(message.gaps).toEqual([
+    { branch: "look", why: "nobody is on" },
+    { branch: "sort", why: "a step before it failed" },
+    { branch: "select", why: "a step before it failed" },
+  ]);
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
 });
+
+const { look: _look, ...withoutLook } = PLAYED_TERMS.limits;
+const { verify: _verify, ...withoutVerify } = PLAYED_TERMS.limits;
+
+test.each<[string, Partial<Terms>, string, string]>([
+  ["no list of reviewers", { lists: {} }, "look", "list"],
+  ["no limit for looking", { limits: withoutLook }, "look", "limit"],
+  ["no limit for verifying", { limits: withoutVerify }, "verify", "limit"],
+])(
+  "CORE-TASK: settings with %s start nothing, and the message says so",
+  (_, wrong, branch, what) => {
+    const terms = { ...PLAYED_TERMS, ...wrong };
+    const { journal, message } = playCase(CASES["all-well"], { terms });
+    expect(runsIn(journal)).toBe("message/1");
+    expect(message.end).toBe("failed");
+    const why = `the settings have no ${what} for it`;
+    expect(message.gaps).toContainEqual({ branch, why });
+    expect(message.gaps).toContainEqual({
+      branch: "collect",
+      why: "another step cannot start",
+    });
+    expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
+
+    // One that began before this was looked at first ends as well.
+    const run = { step: "collect", item: undefined, number: 1 };
+    const limit = { microDollars: 0, timeMs: 120_000 };
+    const begun: readonly Entry[] = [
+      { kind: "begun", terms },
+      { kind: "planned", run, from: [], because: "flow", limit },
+      { kind: "ended", run, outcome: { status: "ok", microDollars: 0 } },
+    ];
+    const later = play(REVIEW, begun, standInFor(CASES["all-well"]));
+    expect(runsIn(later)).toBe("collect/1 message/1");
+    expect(later.at(-1)).toEqual({ kind: "closed", end: "failed" });
+  },
+);
 
 test("CORE-GRAPH: two reviewers report the same, and it is verified once and leads to both", () => {
   const same = (by: string) => ({

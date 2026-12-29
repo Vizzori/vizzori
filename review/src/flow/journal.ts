@@ -100,13 +100,25 @@ export interface Terms {
   readonly lists: Readonly<Record<string, readonly Item[]>>;
 }
 
+/** Why something was not started. Entries stay for good, so a reason is only ever added. */
+export const WHY_NOT = [
+  "no money",
+  "a step before it failed",
+  "stopped",
+  "nobody is on",
+  "the settings have no list for it",
+  "the settings have no limit for it",
+  "another step cannot start",
+] as const;
+export type WhyNot = (typeof WHY_NOT)[number];
+
 export interface NotStarted {
   readonly kind: "not started";
   readonly step: string;
   /** Without it: the whole step. */
   readonly item: string | undefined;
   readonly from: readonly string[];
-  readonly why: "no money" | "a step before it failed" | "stopped";
+  readonly why: WhyNot;
 }
 
 /** What was decided and what came out, in this order. Entries are only added. */
