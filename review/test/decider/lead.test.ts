@@ -11,6 +11,7 @@ import {
 } from "../../src/decider/review/cases.ts";
 import { contentsOf } from "../../src/decider/review/contents.ts";
 import { REVIEW } from "../../src/decider/review/flow.ts";
+import { underWay } from "../../src/flow/engine/engine.ts";
 import {
   nameOf,
   type Entry,
@@ -36,8 +37,11 @@ function reviewOf(
     begun = begunBy(told, PLAYED_TERMS),
     unlike = () => undefined,
     onWrite = () => {},
+    outlived = false,
   }: {
     begun?: readonly Entry[];
+    /** Whoever works did not die with the core before this one. */
+    outlived?: boolean;
     unlike?: (order: Order) => Behaviour | undefined;
     onWrite?: (journal: readonly Entry[]) => void;
   } = {},
@@ -50,6 +54,10 @@ function reviewOf(
     log.push(`start ${nameOf(order.run)}`);
     return unlike(order) ?? answer(order.run, journal);
   });
+  const running = outlived ? underWay(begun).map(nameOf) : [];
+  for (const entry of begun)
+    if (entry.kind === "planned" && running.includes(nameOf(entry.run)))
+      void door.start({ ...entry, name: `played/${nameOf(entry.run)}` });
   const led = lead(
     {
       flow: REVIEW,
@@ -220,6 +228,34 @@ test.each<[string, Stopped, object]>([
     outcome: expect.objectContaining(end),
   });
 });
+
+test.each<[string, Stopped, string, readonly string[]]>([
+  [
+    "a person",
+    ANN,
+    "look.naming/1",
+    ["stop look.bugs/1", "stop look.naming/1"],
+  ],
+  ["a newer task", { by: "a newer task" }, "message/1", ["stop message/1"]],
+])(
+  "CORE-STOP: killed right after it wrote the stop of %s, the next core carries it out",
+  async (_, stopped, last, stops) => {
+    const whole = playCase(CASES["all-well"]).journal;
+    const at = whole.findIndex(
+      (entry) => entry.kind === "planned" && nameOf(entry.run) === last,
+    );
+    const { led, log } = reviewOf(CASES["all-well"], {
+      begun: [...whole.slice(0, at + 1), { kind: "stopped", stopped }],
+      outlived: true,
+      unlike: ({ run }) =>
+        run.step === "look" || last === "message/1" ? "works on" : undefined,
+    });
+    await expect
+      .poll(() => log.filter((line) => line.startsWith("stop ")))
+      .toEqual(stops);
+    expect(contentsOf(await led.ended).end).toBe("stopped");
+  },
+);
 
 test("ARCH-CORE-DOOR: whoever does not listen to a stop is waited for only a short while", async () => {
   const task = reviewOf(CASES["all-well"], {

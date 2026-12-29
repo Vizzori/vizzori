@@ -149,7 +149,8 @@ export function termsOf(journal: readonly Entry[]): Terms {
   return first.terms;
 }
 
-function stopIn(journal: readonly Entry[]): Stopped | undefined {
+/** Who stopped the task, if anybody did. */
+export function stopIn(journal: readonly Entry[]): Stopped | undefined {
   for (const entry of journal)
     if (entry.kind === "stopped") return entry.stopped;
   return undefined;

@@ -1,5 +1,6 @@
 import {
   next,
+  stopIn,
   termsOf,
   underWay,
   type Happened,
@@ -77,6 +78,9 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
   const toTheEnd = async (): Promise<readonly Entry[]> => {
     try {
       for (const run of underWay(journal)) follow(run, limitIn(journal, run));
+      // The core before this one may have been killed between writing it down and doing it.
+      const stopped = stopIn(journal);
+      if (stopped) haltAll(stopped);
       await writeDown(next(flow, journal));
       while (!journal.some(({ kind }) => kind === "closed"))
         await writeDown(next(flow, journal, await happened.take()));
