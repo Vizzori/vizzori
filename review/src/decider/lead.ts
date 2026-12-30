@@ -151,6 +151,18 @@ export function lead(all: Work, begun: Begun): Led {
     }
   };
 
+  /**
+   * The alarm rings only while something works, so after a restart between two steps it never rang. The
+   * time is looked at once more before an agent starts.
+   */
+  const goOn = async (heard?: Happened): Promise<void> => {
+    const more = next(flow, journal, heard);
+    const usedUp = !isLate(journal) && clock.workedMs() >= timeMs;
+    if (!usedUp || !startsAgent(flow, more)) return writeDown(more);
+    await writeDown(next(flow, journal, { kind: "out of time" }));
+    await writeDown(next(flow, journal, heard));
+  };
+
   /** By what the journal says. */
   const haltThose = (): void => {
     const stopped = stopIn(journal);
@@ -167,14 +179,13 @@ export function lead(all: Work, begun: Begun): Led {
       // The core before this one may have been killed between writing it down and doing it.
       haltThose();
       setAlarms();
-      const first: Happened | undefined = carried
-        ? undefined
-        : { kind: "stop", stopped: { by: "an update" } };
-      await writeDown(next(flow, journal, first));
+      await goOn(
+        carried ? undefined : { kind: "stop", stopped: { by: "an update" } },
+      );
       while (!journal.some(({ kind }) => kind === "closed")) {
         const heard = await before(leads, happened.take());
         leads.throwIfAborted();
-        if (heard.came) await writeDown(next(flow, journal, heard.value));
+        if (heard.came) await goOn(heard.value);
       }
       return journal;
     } finally {
@@ -214,6 +225,13 @@ function whileLeading({ door, leads }: Work): Door {
     },
   };
 }
+
+const startsAgent = ({ steps }: Flow, entries: readonly Entry[]): boolean =>
+  entries.some(
+    (entry) =>
+      entry.kind === "planned" &&
+      steps.some(({ id, by }) => id === entry.run.step && by === "agent"),
+  );
 
 function limitIn(journal: readonly Entry[], run: Run): Limit {
   for (const entry of journal)

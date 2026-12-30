@@ -218,6 +218,25 @@ test("ARCH-CORE-MONEY: the time of a task ends its agents, and the message tells
   expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
 });
 
+test("ARCH-CORE-MONEY: when the time of a task was used up before a restart, no agent starts after it", async () => {
+  const told = CASES["all-well"];
+  const whole = playCase(told, { terms: { ...TERMS, timeMs: 100 } }).journal;
+  const at = whole.findIndex(({ kind }) => kind === "ended");
+  const task = reviewOf(told, {
+    begun: whole.slice(0, at + 1),
+    at: (entry) => (entry.kind === "ended" ? 10 : 160),
+  });
+  const journal = await task.led.ended;
+  expect(task.log.slice(0, 2)).toEqual(["out of time", "not started"]);
+  expect(task.log.filter((line) => line.startsWith("start "))).toEqual([
+    "start message/1",
+  ]);
+  expect(contentsOf(journal)).toMatchObject({
+    end: "failed",
+    gaps: expect.arrayContaining([{ branch: "look", why: "no time" }]),
+  });
+});
+
 test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of its time, without the time nobody led", async () => {
   const told = CASES["all-well"];
   // Of its ten minutes it worked nearly all. After that nothing led for a day.
