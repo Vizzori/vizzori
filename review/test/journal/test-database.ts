@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import pg from "pg";
 import { onTestFinished } from "vitest";
 import { Key } from "../../src/access/access.ts";
 import { connect, type Database } from "../../src/journal/postgres/database.ts";
@@ -33,18 +34,16 @@ export async function makeDatabase(
 ): Promise<TestDatabase> {
   const name = `test_${randomUUID().replaceAll("-", "")}`;
   await onServer(async (server) => {
-    await server.whole(async () => {
-      await server.ask("select pg_advisory_xact_lock($1)", [MAKES_ACCOUNTS]);
-      await server.run(`do $$ begin
+    // Several statements in one call are one transaction, so the lock goes at its end.
+    await server.query(`select pg_advisory_xact_lock(${MAKES_ACCOUNTS}); do $$ begin
         if not exists (select from pg_roles where rolname = 'vizzori_core') then
           create role vizzori_core login password '${PASSWORD}';
         end if;
       end $$`);
-    });
-    await server.run(`create database ${name}`);
+    await server.query(`create database ${name}`);
   });
   onTestFinished(() =>
-    onServer((server) => server.run(`drop database ${name} with (force)`)),
+    onServer((server) => server.query(`drop database ${name} with (force)`)),
   );
   const owner = addressOf(name);
   const applied = await using(owner, async (database) =>
@@ -73,8 +72,21 @@ export function through(address: Key, port: number): Key {
   return new Key(url.href);
 }
 
-const onServer = <T>(work: (server: Database) => Promise<T>): Promise<T> =>
-  using(new Key(SERVER ?? ""), work);
+/**
+ * Not with the connection of the core: that one gives up after ten seconds, and on a busy disk Postgres
+ * needs longer to copy the files of a new database.
+ */
+async function onServer(
+  work: (server: pg.Client) => Promise<unknown>,
+): Promise<void> {
+  const server = new pg.Client({ connectionString: SERVER });
+  await server.connect();
+  try {
+    await work(server);
+  } finally {
+    await server.end();
+  }
+}
 
 function addressOf(database: string, account?: string): Key {
   const url = new URL(SERVER ?? "");
