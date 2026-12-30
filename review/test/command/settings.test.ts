@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { StubStep } from "../model/stub.ts";
 import { HOSTS } from "../host/dialects.ts";
 import {
   pullRequestDesk,
@@ -263,18 +264,50 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(onlySaid(desk)).toContain("Nothing was reviewed.");
   });
 
-  test("ARCH-SETTINGS-AT-BASE: a pull request to another branch hears nothing, whatever that branch says", async () => {
-    const desk = await pullRequestDesk(name, [], divides({}));
+  /** The pull request goes to a branch with settings of its own, and main has these. */
+  async function toSide(steps: readonly StubStep[], main: Files = {}) {
+    const desk = await pullRequestDesk(name, steps, divides(main));
     const { repository, host } = desk;
     repository.git("switch", "--quiet", "--create", "side", "main");
-    repository.write({ [SETTINGS]: "branches: [side]\n" });
+    repository.write({
+      [SETTINGS]: "branches: [side]\nreviewers: { bugs: { mode: off } }\n",
+    });
     repository.commit();
     host.state.baseBranch = "side";
+    return desk;
+  }
+
+  test("REVIEW-ROUND: a person gets a review of a pull request to a branch on no list, with the settings of main", async () => {
+    const desk = await toSide(found, bugs("maxFindings: 2"));
 
     const { code, err } = await desk.review();
 
     expect(code).toBe(0);
-    expect(err).toContain("Not reviewed: it goes to side");
+    expect(err).not.toContain("Not reviewed");
+    expect(desk.message()).toContain("**vizzori: 1 finding.**");
+    expect(desk.message()).toContain(
+      `settings of commit \`${desk.repository.git("rev-parse", "main")}\``,
+    );
+  });
+
+  test("REVIEW-ROUND: a person gets it also while the newest settings have a mistake", async () => {
+    const desk = await toSide(found, bugs("maxFindings: many"));
+
+    expect((await desk.review()).code).toBe(0);
+
+    expect(desk.message()).toContain("**vizzori: 1 finding.**");
+    expect(desk.message()).toContain("**The settings cannot be read,**");
+  });
+
+  test("ARCH-SETTINGS-AT-BASE: a pull request to another branch hears nothing when nobody asked, whatever that branch says", async () => {
+    const desk = await toSide([]);
+
+    const { code, out, err } = await desk.review("--unasked");
+
+    expect(code).toBe(0);
+    expect(out).toBe("");
+    expect(err.match(/^Not reviewed: it goes to side.*$/gm)).toHaveLength(1);
+    expect(err).not.toContain("did not happen");
     expect(desk.run.requests()).toEqual([]);
     expect(desk.messages()).toEqual([]);
   });
@@ -290,7 +323,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     desk.host.state.baseBranch = "develop";
 
     for (const _ of ["once", "and not once more"]) {
-      expect((await desk.review()).code).toBe(1);
+      expect((await desk.review("--unasked")).code).toBe(1);
       expect(unbroken(onlySaid(desk))).toContain(
         "it goes to develop, and whether that branch is reviewed is not known",
       );
@@ -323,9 +356,9 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     const desk = await pullRequestDesk(name, found);
     desk.host.state.labels = ["bug", "Vizzori-Skip"];
 
-    for (const _ of ["once", "and not once more"]) {
-      const { code, err } = await desk.review();
-
+    // Whoever starts it: a person can take the label away.
+    for (const who of [[], ["--unasked"]]) {
+      const { code, err } = await desk.review(...who);
       expect(code).toBe(0);
       expect(err).toContain("Not reviewed: it has the label vizzori-skip.");
       const message = onlySaid(desk);

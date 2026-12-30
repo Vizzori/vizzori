@@ -30,9 +30,10 @@ other.
 A repository can change how it is reviewed in .vizzori/review.yaml. The file is
 read from the main branch, or from the base when two branches are compared, and
 never from the change itself. It also names the label that skips a review, and
-the branches besides the main one to which a pull request may go. When the file
-cannot be read, the last one that could be read is used. Only when nobody can
-tell which files it closes, there is no review.
+the branches besides the main one whose pull requests are reviewed without a
+person who asks. When a value in the file is wrong, the last file that could be
+read is used. There is no review when nobody can tell which files it closes, or
+when it asks for something that does not work yet.
 
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new
@@ -41,7 +42,11 @@ tell which files it closes, there is no review.
                           are on, one after the other
   --no-message            review a pull request and write nothing there. It
                           needs no key that writes
-
+  --unasked               no person asked for this review: a program started it.
+                          A pull request to a branch that is neither the main one
+                          nor named in the settings is then passed over. Without
+                          this option it is reviewed, by the settings of the main
+                          branch
 review publish: the message once more, from the record of a review on this
 computer. No model is asked. Before anything is written, each finding is checked
 against the code again, and what looks like a key is cut out.
@@ -117,9 +122,9 @@ Three are for special cases:
                             computer. The key and the code can be read on the way
 
 Exit code: 0 when all of it happened, whatever was found, or when the settings
-turn the reviewer off, when a label skips the review, or when nobody asked for
-one of that branch; 1 when it did not happen; 2 when the command was not
-understood.
+turn the reviewer off, when a label skips the review, or when it is --unasked and
+goes to a branch that nobody named; 1 when it did not happen; 2 when the command
+was not understood.
 `;
 
 export interface Branches {
@@ -132,6 +137,11 @@ export interface ReviewOptions {
   readonly record: string | undefined;
   /** The name of one of the reviewers in the settings. Without it: all that are on. */
   readonly reviewer: string | undefined;
+}
+
+export interface PullRequestOptions extends ReviewOptions {
+  /** By a person. False when a program started it, for whatever pull request there is. */
+  readonly asked: boolean;
 }
 
 export interface ReplayOptions {
@@ -152,7 +162,7 @@ export type Options =
   | {
       readonly kind: "review of a pull request";
       readonly link: string;
-      readonly options: ReviewOptions;
+      readonly options: PullRequestOptions;
       /** Whether the result goes into the pull request. */
       readonly message: boolean;
     }
@@ -196,6 +206,7 @@ function readReview(args: readonly string[]): Options {
       head: { type: "string" },
       "pull-request": { type: "string" },
       "no-message": { type: "boolean", default: false },
+      unasked: { type: "boolean", default: false },
       record: { type: "string" },
       reviewer: { type: "string" },
       "time-limit": { type: "string" },
@@ -210,6 +221,8 @@ function readReview(args: readonly string[]): Options {
     return wrong("--base and --head are both needed");
   if (link === undefined && values["no-message"])
     return wrong("--no-message goes with --pull-request");
+  if (link === undefined && values.unasked)
+    return wrong("--unasked goes with --pull-request");
   if (record === "") return wrong("--record needs the name of a file");
   const seconds = values["time-limit"];
   if (seconds !== undefined && !/^[1-9]\d{0,5}$/.test(seconds))
@@ -222,7 +235,7 @@ function readReview(args: readonly string[]): Options {
     : {
         kind: "review of a pull request",
         link,
-        options,
+        options: { ...options, asked: !values.unasked },
         message: !values["no-message"],
       };
 }

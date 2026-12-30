@@ -29,7 +29,12 @@ describe("the step that writes is killed: the review is paid for, and is shown",
 
     const { code, out, err } = await reviewPullRequest(
       host.link,
-      { record: undefined, reviewer: undefined, timeLimitMs: undefined },
+      {
+        record: undefined,
+        reviewer: undefined,
+        timeLimitMs: undefined,
+        asked: true,
+      },
       {
         folder,
         program,

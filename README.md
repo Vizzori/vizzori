@@ -287,9 +287,12 @@ reviewers:
   are not shown, so without this a reviewer that reads for long would be paid for in vain.
 - **The file is read from the main branch,** from its newest commit. What a pull request writes into it
   counts after the merge.
-- **A pull request to another branch than the main one** is reviewed when `branches` names that branch, by the
-  settings of the main one. `*` stands for a part of a name, and `**` for a whole rest with its slashes. Without
-  that it is not reviewed, and hears nothing. Only while the settings cannot be read it gets a message that says so.
+- **A pull request to another branch than the main one** is reviewed by the settings of the main one. When you
+  start the review yourself, that is always so. A program that starts one for every pull request, such as a CI
+  job, says `--unasked`. Then `branches` has to name the branch: `*` stands for a part of a name, and `**` for a
+  whole rest with its slashes. Without that the command says on the terminal that it passes the pull request over
+  and ends with exit code 0, and the pull request hears nothing. Only while the settings cannot be read it gets a
+  message that says so, and the exit code is 1.
 - **The label skips the next reviews,** and the message says so, with the account that set it when the code host
   tells it. Everybody who may set a label can do that.
 - **When you compare two branches yourself,** the file of the base counts.

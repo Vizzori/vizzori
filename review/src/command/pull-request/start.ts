@@ -3,7 +3,7 @@ import { readHostAccess, readWriteAccess } from "../../host/address.ts";
 import { PAUSE_PERCENT } from "../../pause/own.ts";
 import { runStage, StageKilled, type StageEnd } from "../../stage/stage.ts";
 import { gitOf, type Answer, type Surroundings } from "../answer.ts";
-import type { ReviewOptions } from "../options.ts";
+import type { PullRequestOptions } from "../options.ts";
 import { didNotHappen, orWhyNot, readTools } from "../review/conduct.ts";
 import { SERVICE_SETTINGS } from "../review/service-file.ts";
 import { noReview } from "../report.ts";
@@ -71,7 +71,7 @@ interface StepEnd extends StageEnd {
  */
 export function reviewPullRequest(
   link: string,
-  { record, reviewer, timeLimitMs }: ReviewOptions,
+  { record, reviewer, timeLimitMs, asked }: PullRequestOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { environment, cancel, tell } = surroundings;
@@ -128,6 +128,7 @@ export function reviewPullRequest(
       [
         target,
         "--no-message",
+        ...(asked ? [] : ["--unasked"]),
         ...(record === undefined ? [] : [`--record=${record}`]),
         ...(reviewer === undefined ? [] : [`--reviewer=${reviewer}`]),
         ...(timeLimitMs === undefined

@@ -9,7 +9,7 @@ import {
   type Answer,
   type Surroundings,
 } from "../answer.ts";
-import type { ReviewOptions } from "../options.ts";
+import type { PullRequestOptions } from "../options.ts";
 import {
   answerAbout,
   conduct,
@@ -35,7 +35,7 @@ import { whyNot } from "./why-not.ts";
  */
 export function reviewWithoutMessage(
   link: string,
-  options: ReviewOptions,
+  options: PullRequestOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { environment, tell, cancel } = surroundings;
@@ -64,6 +64,7 @@ export function reviewWithoutMessage(
         {
           state: stateFolder(surroundings),
           program: gitOf(surroundings),
+          asked: options.asked,
           onHead(head) {
             commit = head;
             handOn({ kind: "began", commit, beganAt });
@@ -165,7 +166,7 @@ function whyNotCollected(why: NotCollected): string {
     case "other branch":
       return why.mistake !== undefined
         ? `it goes to ${showInvisible(why.branch)}, and whether that branch is reviewed is not known, because ${why.mistake}`
-        : `it goes to ${showInvisible(why.branch)}, and that is neither the main branch nor one of the "branches" in ${SETTINGS_FILE}.`;
+        : `it goes to ${showInvisible(why.branch)}, and that is neither the main branch nor one of the "branches" in ${SETTINGS_FILE}. Without --unasked it is reviewed.`;
     case "head gone":
       return `${HEAD_GONE} The same command reads it again.`;
     case "no settings":

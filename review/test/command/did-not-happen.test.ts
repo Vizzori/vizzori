@@ -311,6 +311,7 @@ test("what the command cannot understand is refused", async () => {
     ["review"],
     ["review", "--base", "main"],
     ["review", ...BRANCHES, "--fast"],
+    ["review", ...BRANCHES, "--unasked"],
     ["review", ...BRANCHES, "src"],
     ["review", ...BRANCHES, "--time-limit", "soon"],
   ];

@@ -36,7 +36,7 @@ export type Collected =
 export type NotCollected =
   | { readonly kind: "not read"; readonly problem: HostProblem }
   | { readonly kind: "not open" }
-  /** To a branch for which nobody asked for reviews. */
+  /** To a branch for which nobody asked for reviews, and no person asked for this one. */
   | {
       readonly kind: "other branch";
       readonly branch: string;
@@ -52,6 +52,8 @@ export type NotCollected =
 export interface Around {
   readonly state: string;
   readonly program: GitProgram;
+  /** A person wants this review, so it happens whatever branch it goes to. */
+  readonly asked: boolean;
   /** Hears which commit it is about as soon as that is known. More can go wrong from there on. */
   readonly onHead: (head: CommitSha) => void;
 }
@@ -62,7 +64,7 @@ export interface Around {
  */
 export async function collect(
   { place, key }: { readonly place: PullRequestPlace; readonly key: Key },
-  { state, program, onHead }: Around,
+  { state, program, asked, onHead }: Around,
   release: Release,
   patience: Patience,
 ): Promise<Collected> {
@@ -125,7 +127,9 @@ export async function collect(
     }
     onHead(head);
     const { wishes, mistake } = settings;
-    if (baseBranch !== mainBranch && !goesThere(baseBranch, wishes))
+    const wanted =
+      asked || baseBranch === mainBranch || goesThere(baseBranch, wishes);
+    if (!wanted)
       return missing({ kind: "other branch", branch: baseBranch, mistake });
     const { skipLabel: label } = wishes;
     const skipped = hasLabel(labels, wishes)
