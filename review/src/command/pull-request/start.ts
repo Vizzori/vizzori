@@ -3,12 +3,8 @@ import { readHostAccess, readWriteAccess } from "../../host/address.ts";
 import { runStage, StageKilled, type StageEnd } from "../../stage/stage.ts";
 import { gitOf, type Answer, type Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
-import {
-  didNotHappen,
-  orWhyNot,
-  readTools,
-  SERVICE_SETTINGS,
-} from "../review/conduct.ts";
+import { didNotHappen, orWhyNot, readTools } from "../review/conduct.ts";
+import { SERVICE_SETTINGS } from "../review/service-file.ts";
 import { noReview } from "../report.ts";
 import {
   BEGAN,

@@ -1,3 +1,4 @@
+import { patternOf } from "../git/change/patterns.ts";
 import type { ModelTable } from "../model/prices.ts";
 import {
   listOf,
@@ -43,9 +44,10 @@ export const PATHS = someOf<string>({
 
 /** Patterns of files that no model may see. Such a list only grows, so `!` has no meaning in it. */
 export const CLOSED_PATHS: Check<readonly string[]> = listOf<string>({
-  called: "a pattern such as **/.env, and none that begins with !",
+  called:
+    "a pattern such as *.pem or customers/**, with no ! before it and no {a,b} or .. in it",
   holds: (value): value is string =>
-    PATHS.holds([value]) && typeof value === "string" && !value.startsWith("!"),
+    typeof value === "string" && patternOf(value) !== undefined,
 });
 
 export interface WrittenLimits {

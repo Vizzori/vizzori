@@ -81,6 +81,43 @@ test("RULES-REVIEWERS: each reviewer gets the answers meant for it, whoever asks
   expect(desk.run.stepsLeft()).toBe(0);
 });
 
+test("RULES-REVIEWERS: two verifiers on one model get each the answers for its own finding", async () => {
+  const opus = (version: string) => `"model":"claude-opus-${version}"`;
+  const problem = "The count can be missing.";
+  const desk = await deskWith(
+    [
+      {
+        when: [opus("5-6"), '"findings"'],
+        steps: [findings({ ...DIVISION, problem })],
+      },
+      { when: [opus("5-5"), '"findings"'], steps: [findings(DIVISION)] },
+      { when: ['"verdict"', problem], steps: [verdict("refuted")] },
+      {
+        when: ['"verdict"', DIVISION.problem],
+        steps: [verdict("confirmed")],
+      },
+    ],
+    withTwo(),
+  );
+
+  const [second, bugs] = await Promise.all([
+    desk.review("--reviewer", "second"),
+    desk.review("--reviewer", "bugs"),
+  ]);
+
+  const verified = (answeredBy: string, kind: string) => ({
+    outcome: { kind: "done", answeredBy },
+    findings: [{ verification: { kind, answeredBy: "claude-opus-5-5" } }],
+  });
+  expect(recordNamedIn(second).record).toMatchObject(
+    verified("claude-opus-5-6", "refuted"),
+  );
+  expect(recordNamedIn(bugs).record).toMatchObject(
+    verified("claude-opus-5-5", "confirmed"),
+  );
+  expect(desk.run.stepsLeft()).toBe(0);
+});
+
 test("RULES-REVIEWERS: a person can start one of them", async () => {
   const desk = await deskWith([findings()], withTwo());
 

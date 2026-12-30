@@ -299,7 +299,7 @@ describe("REVIEW-FAIL-LOUD: an answer that cannot be read", () => {
   });
 
   test("costs money like any other, so the limit holds here, too", async () => {
-    const tokens = { input: 100, output: 10 };
+    const tokens = { input: 1_000, output: 10 };
     const fake = await fakeModel([
       { ...say("gibberish"), tokens },
       say("done"),
@@ -308,7 +308,8 @@ describe("REVIEW-FAIL-LOUD: an answer that cannot be read", () => {
     const end = await converse(
       fake.connection,
       taskWith([]),
-      meterOf({ microDollars: 500 }),
+      // An answer may cost $0.02, so after the first there is not enough for another one.
+      meterOf({ microDollars: 24_000 }),
     );
 
     expect(end).toEqual({ kind: "stopped", by: "money" });
@@ -337,8 +338,8 @@ describe("ARCH-RUN-LIMITS, REVIEW-LIMITS: a run stops at its limits", () => {
     const tools = await toolsOver({ "a.ts": "1\n" });
     const tokens = { input: 100, output: 10, cacheRead: 5_000, cacheWrite: 80 };
     const fake = await fakeModel([{ ...again, tokens }, again, again]);
-    // 100 × 4 + 10 × 20 + 5,000 × 0.2 + 80 × 5
-    const meter = meterOf({ microDollars: 2_000 });
+    // 100 × 4 + 10 × 20 + 5,000 × 0.2 + 80 × 5, and the next answer may cost 1,000 × 20 besides what it is told.
+    const meter = meterOf({ microDollars: 24_500 });
 
     const end = await converse(fake.connection, taskWith(tools), meter);
     const next = await converse(fake.connection, taskWith(tools), meter);

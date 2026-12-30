@@ -4,7 +4,7 @@ import { readDiffTool } from "./material/read-diff.ts";
 import { listFilesTool } from "./tools/list-files.ts";
 import type { Reach } from "./tools/answers.ts";
 import { readFileTool } from "./tools/read-file.ts";
-import { searchTool } from "./tools/search.ts";
+import { searchTool } from "./tools/search/search.ts";
 import type { Tool } from "./tools/tool.ts";
 
 /**

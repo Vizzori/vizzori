@@ -29,8 +29,8 @@ const MOST_VERSIONS = 50;
  * the pen on the main branch shall neither stop all reviews nor turn on a reviewer that was off. When
  * there never were any, those of the release.
  *
- * What the newest file closes counts all the same, as far as it can be read. When that is not certain,
- * there are no settings: a slip must not open a file that somebody closed.
+ * What the newest file closes counts all the same. When it is not certain what that is, there are no
+ * settings: a slip must not open a file that somebody closed.
  */
 export async function lastGoodSettings(
   at: Snapshot,

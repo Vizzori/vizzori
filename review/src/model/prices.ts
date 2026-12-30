@@ -65,6 +65,19 @@ export function modelTable(
   };
 }
 
+/**
+ * How many tokens a text has at most. Nobody can say it exactly before the provider has counted, so this
+ * is meant to be too high: a word has a few letters a token, a sign or a digit is often one by itself,
+ * and so is a letter of many a script.
+ */
+export function tokensIn(text: string): number {
+  const other = text.match(/[^\0-\x7f]/g)?.length ?? 0;
+  const signs = text.match(/[!-@[-`{-~]/g)?.length ?? 0;
+  return Math.ceil(
+    other * 1.5 + signs / 1.5 + (text.length - other - signs) / 3,
+  );
+}
+
 /** In millionths of a dollar, rounded up: a limit may be reached early, never late. */
 export function costOf(price: Price, tokens: Tokens): number {
   const thousandths =

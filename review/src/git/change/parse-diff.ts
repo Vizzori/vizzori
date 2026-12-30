@@ -70,6 +70,9 @@ function readList(out: string): { files: readonly Listed[]; patch: string } {
       case "R":
         files.push({ path: next(), status: "moved", before: path, diffs: 1 });
         break;
+      case "C":
+        files.push({ path: next(), status: "added", before: path, diffs: 1 });
+        break;
       case undefined:
       default:
         throw unreadable();

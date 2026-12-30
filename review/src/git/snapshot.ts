@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import { isCommitSha, type CommitSha } from "./commit.ts";
 import type { RepoPath } from "./path.ts";
 import {
@@ -75,6 +76,36 @@ export async function findRepository(
   if (exit !== 0) return undefined;
   const gitFolder = out.toString("utf8").replace(/\n$/, "");
   return { program: where.program, gitFolder };
+}
+
+/** Where a repository lies on the disk, without any link on the way. */
+export interface Home {
+  /** One for all its working copies. */
+  readonly gitFolder: string;
+  /** This one, and the working copy, when there is one. */
+  readonly folders: readonly string[];
+}
+
+/** The home of the repository a folder belongs to, if there is one. */
+export async function homeOf(
+  where: { readonly folder: string; readonly program: GitProgram },
+  signal: AbortSignal,
+): Promise<Home | undefined> {
+  const ask = async (what: string): Promise<string | undefined> => {
+    const args = ["rev-parse", "--path-format=absolute", what];
+    const { exit, out } = endedOf(
+      await runGit({ ...where, args, maxBytes: 10_000 }, signal),
+    );
+    const path = out.toString("utf8").replace(/\n$/, "");
+    return exit === 0 && path !== "" ? realpath(path) : undefined;
+  };
+  const gitFolder = await ask("--git-common-dir");
+  if (gitFolder === undefined) return undefined;
+  const copy = await ask("--show-toplevel");
+  return {
+    gitFolder,
+    folders: copy === undefined ? [gitFolder] : [gitFolder, copy],
+  };
 }
 
 /** What a branch, a tag or a short name means right now. */

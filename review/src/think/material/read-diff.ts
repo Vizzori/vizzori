@@ -48,12 +48,14 @@ export function readDiffTool(
         return no(
           `The diff of ${shownPath(path)} has ${parts.length} parts. Part ${part} is not there.`,
         );
-      const own = seen.get(path) ?? new Set();
-      seen.set(path, own.add(part));
-      if (own.size === parts.length) reach.onDiffRead(path);
       return {
         ok: true,
-        text: `${heading(file)}, part ${part} of ${parts.length}\n\n${text}`,
+        onShown: () => {
+          const own = seen.get(path) ?? new Set();
+          seen.set(path, own.add(part));
+          if (own.size === parts.length) reach.onDiffRead(path);
+        },
+        text: `${heading(file, reach.mask)}, part ${part} of ${parts.length}\n\n${text}`,
       };
     },
   );

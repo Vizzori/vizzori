@@ -14,6 +14,7 @@ import {
   type Answer,
   type Surroundings,
 } from "../answer.ts";
+import { closeTheirFiles } from "./closed-there.ts";
 import { USAGE, type ReplayOptions } from "../options.ts";
 import { indent } from "../finding-text.ts";
 import { count, dollars, shortReportOf } from "../report.ts";
@@ -66,8 +67,18 @@ async function replay(
   const read = await readSet(home, gitOf(surroundings), cancel);
   if (!read.ok) return didNotBegin(read.problems.join("\n"));
   const { pullRequests } = read;
+  const folders = pullRequests.map(({ head }) => head.gitFolder);
+  const checked = await releaseFor(surroundings, folders);
+  if (!checked.ok) return checked.answer;
   const [first] = pullRequests;
   if (first === undefined) return didNotBegin("the set is empty");
+
+  const ordered = await closeTheirFiles(
+    pullRequests,
+    { reviewer, release: released.release },
+    cancel,
+  );
+  if (!ordered.ok) return didNotBegin(ordered.problems.join("\n"));
 
   const marksFile = marksFileIn(home);
   const marked = await readMarks(marksFile, pullRequests);
@@ -83,7 +94,7 @@ async function replay(
   );
   const replayed = await runReplay(
     model.connection,
-    { reviewer, pullRequests, runs, budget, folder },
+    { pullRequests: ordered.pullRequests, runs, budget, folder },
     cancel,
     (id, round, record) =>
       tell(`${id}, run ${round} of ${runs}: ${shortReportOf(record)}\n`),

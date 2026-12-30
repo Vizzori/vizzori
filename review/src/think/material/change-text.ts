@@ -4,7 +4,7 @@ import type {
   DiffLine,
   ListedFile,
 } from "../../git/change/change.ts";
-import { CUT, type KeyMask } from "../../finding/clean/keys.ts";
+import { CUT, type KeyMask, type Masked } from "../../finding/clean/keys.ts";
 import { shownPath } from "../../git/path.ts";
 import { MAX_LINE_LENGTH, shorten } from "../tools/tool.ts";
 
@@ -15,7 +15,7 @@ added line, "-" a removed one, and no sign a line that did not change. A removed
 from before the change, and every other line its number after it. Your tools read the whole repository
 as it is after the change. read_diff shows what the change did to a file whose diff is too long to
 stand here, also what it removed. Some files are closed: they may hold secrets, and nobody shows
-them to you.
+them to you or tells you their names.
 
 Where you read ${CUT}, the program that asks you took out a text that may be a secret. The code
 has the text itself there, so the mark is no defect. That a secret stands in the code can be one.
@@ -49,15 +49,20 @@ export function showChange(
     const lines = showLines(file, mask);
     if (lines.length > Math.min(left, MAX_FILE)) {
       const { length } = partsOf(file, mask);
-      return `${heading(file)}\n\nNot shown here: the diff is too long. read_diff shows it in ${length === 1 ? "one part" : `${length} parts`}.`;
+      return `${heading(file, mask)}\n\nNot shown here: the diff is too long. read_diff shows it in ${length === 1 ? "one part" : `${length} parts`}.`;
     }
     left -= lines.length;
     if (canBeReadWhole(file)) whole.push(file.path);
-    return `${heading(file)}\n\n${lines}`;
+    return `${heading(file, mask)}\n\n${lines}`;
   });
-  const shut = closed.changed.map(
-    (file) => `${heading(file)}\n\nClosed: no agent and no tool may read it.`,
-  );
+  // People see their names in the result. A model needs to know no more than that they are there.
+  const { length } = closed.changed;
+  const shut =
+    length === 0
+      ? []
+      : [
+          `The change also touches ${length === 1 ? "one closed file" : `${length} closed files`}. No agent and no tool may read ${length === 1 ? "it" : "them"}.`,
+        ];
   return { text: [...parts, ...shut].join("\n\n"), whole };
 }
 
@@ -78,13 +83,17 @@ export function partsOf(file: ChangedFile, mask: KeyMask): readonly string[] {
   return [...parts, part.join("\n")];
 }
 
-export function heading({ path, status, before }: ListedFile): string {
-  const from = before === undefined ? "" : ` from ${shownPath(before)}`;
-  return `## ${shownPath(path)} (${status}${from})`;
+export function heading(
+  { path, status, before }: ListedFile,
+  mask: KeyMask,
+): string {
+  const from =
+    before === undefined ? "" : ` from ${mask.keep(shownPath(before))}`;
+  return `## ${mask.keep(shownPath(path))} (${status}${from})`;
 }
 
 function showLines(
-  { hunks, binary, damaged }: ChangedFile,
+  { path, hunks, around = hunks, binary, damaged }: ChangedFile,
   mask: KeyMask,
 ): string {
   if (binary) return "A binary file.";
@@ -92,17 +101,67 @@ function showLines(
   const lost = damaged
     ? "It is not UTF-8. Where \uFFFD stands, a character cannot be read.\n\n"
     : "";
+  const hidden = hideIn(path, { shown: hunks.flat(), around }, mask);
   const lines = hunks
-    .map((hunk) => {
-      // Together: a key can go over many lines, and no line of it looks like one.
-      const texts = mask.hide(hunk.map(({ text }) => text).join("\n"));
-      const hidden = texts.split("\n");
-      return hunk
-        .map((line, at) => showLine({ ...line, text: hidden[at] ?? "" }))
-        .join("\n");
-    })
+    .map((hunk) =>
+      hunk
+        .map((line) =>
+          showLine({ ...line, text: hidden.get(keyOf(line)) ?? line.text }),
+        )
+        .join("\n"),
+    )
     .join("\n\n[lines that did not change]\n\n");
   return lost + lines;
+}
+
+/**
+ * The lines in which something is hidden, by their keys. Those of one side are looked at together: a key
+ * can go over many of them, and the name of a password can stand above it. Side by side with the lines of
+ * the other one, a name would have a value that is not its own.
+ */
+function hideIn(
+  path: string,
+  {
+    shown,
+    around,
+  }: {
+    readonly shown: readonly DiffLine[];
+    readonly around: readonly (readonly DiffLine[])[];
+  },
+  mask: KeyMask,
+): ReadonlyMap<string, string> {
+  const known = new Set(shown.map(keyOf));
+  const hidden = new Map<string, string>();
+  for (const piece of around)
+    for (const other of ["added", "removed"] as const) {
+      const side = piece.filter(({ kind }) => kind !== other);
+      const texts = mask
+        .hide(side.map(({ text }) => text).join("\n"), {
+          path,
+          at: (index) => placeOf(side[index], known),
+        })
+        .split("\n");
+      side.forEach((line, at) => {
+        const text = texts[at];
+        if (text !== undefined && text !== line.text)
+          hidden.set(keyOf(line), text);
+      });
+    }
+  return hidden;
+}
+
+const keyOf = (line: DiffLine): string =>
+  line.kind === "removed" ? `-${line.old}` : `+${line.new}`;
+
+/** Nothing for a line that nobody sees. */
+function placeOf(
+  line: DiffLine | undefined,
+  known: ReadonlySet<string>,
+): Pick<Masked, "side" | "line"> | undefined {
+  if (line === undefined || !known.has(keyOf(line))) return undefined;
+  return line.kind === "removed"
+    ? { side: "old", line: line.old }
+    : { side: "new", line: line.new };
 }
 
 function showLine(line: DiffLine): string {

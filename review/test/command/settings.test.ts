@@ -162,7 +162,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     const desk = await pullRequestDesk(
       name,
       found,
-      divides(bugs("mood: good")),
+      divides(bugs("mode: good")),
     );
 
     expect((await desk.review()).code).toBe(0);
@@ -184,7 +184,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
       ),
     );
     onMain(desk, {
-      [SETTINGS]: 'closedPaths: ["!**/.env", "new/**"]\nskip: 1\n',
+      [SETTINGS]: 'closedPaths: ["new/**"]\nskipLabel: 1\n',
     });
 
     expect((await desk.review()).code).toBe(0);

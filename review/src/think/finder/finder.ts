@@ -2,12 +2,12 @@ import type { KeyMask } from "../../finding/clean/keys.ts";
 import type { Change } from "../../git/change/change.ts";
 import type { Snapshot } from "../../git/snapshot.ts";
 import type { ModelConnection } from "../../model/ask.ts";
-import type { RunMeter } from "../../model/meter.ts";
+import { keeping, type RunMeter } from "../../model/meter.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { converse, type ConversationEnd } from "../conversation.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
 import type { Reading, Reach } from "../tools/answers.ts";
-import type { Tool, ToolAnswer } from "../tools/tool.ts";
+import type { ToolAnswer } from "../tools/tool.ts";
 import { HOW_TO_READ, showChange } from "../material/change-text.ts";
 import { filesRead } from "../material/files-read.ts";
 import { findingsForm, type ReviewerAnswer } from "./findings-form.ts";
@@ -43,22 +43,6 @@ const NO_MORE: ToolAnswer = {
 have found so far. Report what you could not check, too, with a low confidence, and name the files you
 still wanted to read as missing.`,
 };
-
-/** The same tools, until too little of the run would be left for verifying. */
-function whileEnoughIsLeft(
-  tools: readonly Tool[],
-  meter: RunMeter,
-  onStop: () => void,
-): readonly Tool[] {
-  return tools.map((tool) => ({
-    ...tool,
-    run: async (input, signal) => {
-      if (meter.leaves(FOR_VERIFYING)) return tool.run(input, signal);
-      onStop();
-      return NO_MORE;
-    },
-  }));
-}
 
 /** Thinking counts, too. An answer that does not fit is a failure, so there is room to spare. */
 const MAX_ANSWER_TOKENS = 32_000;
@@ -109,6 +93,7 @@ export async function proposeFindings(
   const readings: Reading[] = [];
   const diffs = new Set<string>();
   let stoppedEarly = false;
+  const own = keeping(meter, FOR_VERIFYING, () => stoppedEarly);
   const { text, whole } = showChange(change, mask);
   const end = await converse(
     connection,
@@ -118,21 +103,26 @@ export async function proposeFindings(
       maxTokens: MAX_ANSWER_TOKENS,
       system: systemText(definition),
       texts: [`The change under review:\n\n${text}`],
-      tools: whileEnoughIsLeft(
-        readOnlyTools(head, change.files, {
-          closed: change.closed,
-          onRead: (reading) => readings.push(reading),
-          onDiffRead: (path) => diffs.add(path),
-          onClosed,
-          mask,
-        }),
-        meter,
-        () => (stoppedEarly = true),
-      ),
+      tools: readOnlyTools(head, change.files, {
+        closed: change.closed,
+        onRead: (reading) => readings.push(reading),
+        onDiffRead: (path) => diffs.add(path),
+        onClosed,
+        mask,
+      }),
+      reading: {
+        allows(microDollars) {
+          stoppedEarly ||=
+            !meter.leaves(FOR_VERIFYING) ||
+            microDollars > own.microDollarsLeft();
+          return !stoppedEarly;
+        },
+        refusal: NO_MORE,
+      },
       form: findingsForm(definition.kinds),
       mask,
     },
-    meter,
+    own,
   );
   return {
     end,

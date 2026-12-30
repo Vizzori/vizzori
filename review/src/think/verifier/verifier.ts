@@ -11,6 +11,7 @@ import { converse, type ConversationEnd } from "../conversation.ts";
 import { HOW_TO_READ, showChange } from "../material/change-text.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
 import type { Reach } from "../tools/answers.ts";
+import type { ToolAnswer } from "../tools/tool.ts";
 
 export interface VerifierInput {
   readonly verifier: AgentDefinition;
@@ -18,6 +19,8 @@ export interface VerifierInput {
   readonly head: Snapshot;
   readonly onClosed: Reach["onClosed"];
   readonly mask: KeyMask;
+  /** How many findings wait, this one included. They share what is left. */
+  readonly waiting?: number;
 }
 
 /** What the model answers. */
@@ -28,6 +31,13 @@ export interface Judgement {
 
 /** Thinking counts, too. */
 const MAX_ANSWER_TOKENS = 16_000;
+
+const NO_MORE: ToolAnswer = {
+  ok: false,
+  over: true,
+  text: `This review has no room left for reading. Nothing more will be read. Answer now with what you have
+seen. When it does not settle the finding, the verdict is "unsure".`,
+};
 
 const HOW_TO_ANSWER = `
 You are one step of an automatic review, and your answer goes to a program. You get the change first, and
@@ -72,10 +82,12 @@ export function toldToVerifier(verifier: AgentDefinition): readonly unknown[] {
 /** Asks the second agent about one finding, in a conversation of its own. */
 export function verifyFinding(
   connection: ModelConnection,
-  { verifier, change, head, onClosed, mask }: VerifierInput,
+  { verifier, change, head, onClosed, mask, waiting = 1 }: VerifierInput,
   finding: Finding,
   meter: RunMeter,
 ): Promise<ConversationEnd<Judgement>> {
+  /** What the others need. The first request is not counted: the change is paid for once, for all of them. */
+  let forOthers: number | undefined;
   return converse(
     connection,
     {
@@ -95,6 +107,14 @@ export function verifyFinding(
         onClosed,
         mask,
       }),
+      reading: {
+        allows(microDollars) {
+          const left = meter.microDollarsLeft();
+          forOthers ??= left * (1 - 1 / waiting);
+          return meter.leaves(0) && left > forOthers && microDollars <= left;
+        },
+        refusal: NO_MORE,
+      },
       form: VERDICT_FORM,
       mask,
     },

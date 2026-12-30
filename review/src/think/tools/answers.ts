@@ -27,7 +27,10 @@ export const BAD_PATH: ToolAnswer = {
 };
 
 /** The agent must not take it for a file that is not there. */
-export function closed(path: RepoPath, { onClosed }: Reach): ToolAnswer {
+export function closed(
+  path: RepoPath,
+  { onClosed }: Pick<Reach, "onClosed">,
+): ToolAnswer {
   onClosed(path);
   return {
     ok: false,
