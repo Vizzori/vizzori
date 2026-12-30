@@ -6,6 +6,12 @@ import { BEGIN } from "./memory/record-line.ts";
 /** By this we know our message again. Nobody sees it on the page. */
 const MARK = "<!-- vizzori: review -->";
 
+/** And by this a comment that tells of something new. Each has a name of its own. */
+export const newsMark = (name: string): string =>
+  `<!-- vizzori: news ${name} -->`;
+const NEWS = /^<!-- vizzori: news (\w+) -->$/;
+export const isNews = (line: string): boolean => NEWS.test(line);
+
 const MAX_PAGES = 100;
 
 /** GitHub takes 65,536 characters. The rest is for what a host counts in another way than we do. */
@@ -27,6 +33,8 @@ export interface Found {
   readonly record: string;
   /** Later ones, by mistake: of two reviews at once, or one that the host carried out too late. */
   readonly others: readonly number[];
+  /** The names of our comments that tell of something new. */
+  readonly news: readonly string[];
 }
 
 /**
@@ -44,10 +52,20 @@ async function lookFor(
   messages: Messages,
   signal: AbortSignal,
 ): Promise<HostAnswer<Found | undefined>> {
-  const all = await allOfOurs(messages, (line) => line === MARK, signal);
+  const isMark = (line: string): boolean => line === MARK;
+  const all = await allOfOurs(
+    messages,
+    (line) => isMark(line) || isNews(line),
+    signal,
+  );
   if (!all.ok) return all;
-  const [ours, ...others] = all.value;
-  if (ours === undefined) return { ok: true, value: undefined };
+  const { comments, isAll } = all.value;
+  const [ours, ...others] = comments.filter(({ body }) =>
+    linesOf(body).some(isMark),
+  );
+  if (ours === undefined)
+    // It may be further on. To write another one would make two.
+    return isAll ? { ok: true, value: undefined } : TOO_MANY;
   // The last one: whoever added something above ours added no better one.
   const record = linesOf(ours.body).findLast((line) => line.startsWith(BEGIN));
   return {
@@ -56,16 +74,32 @@ async function lookFor(
       id: ours.id,
       record: record ?? "",
       others: others.map(({ id }) => id),
+      news: comments.flatMap(({ body }) =>
+        linesOf(body).flatMap((line) => NEWS.exec(line)?.[1] ?? []),
+      ),
     },
   };
 }
 
-/** The comments of this account that have such a line, the oldest first. */
+export const TOO_MANY = {
+  ok: false,
+  reason: "refused",
+  detail: "too many comments",
+} as const;
+
+export interface Ours {
+  /** The oldest first. */
+  readonly comments: readonly Comment[];
+  /** There are none further on. */
+  readonly isAll: boolean;
+}
+
+/** The comments of this account that have such a line. */
 export async function allOfOurs(
   messages: Messages,
   isMark: (line: string) => boolean,
   signal: AbortSignal,
-): Promise<HostAnswer<readonly Comment[]>> {
+): Promise<HostAnswer<Ours>> {
   const account = await messages.account(signal);
   if (!account.ok) return account;
   const ours: Comment[] = [];
@@ -79,12 +113,9 @@ export async function allOfOurs(
           author === account.value && linesOf(body).some(isMark),
       ),
     );
-    if (!more) return { ok: true, value: ours };
+    if (!more) return { ok: true, value: { comments: ours, isAll: true } };
   }
-  // It may be further on. To write another one would make two.
-  return ours.length === 0
-    ? { ok: false, reason: "refused", detail: "too many comments" }
-    : { ok: true, value: ours };
+  return { ok: true, value: { comments: ours, isAll: false } };
 }
 
 export type Written =

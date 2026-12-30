@@ -22,7 +22,8 @@ import {
   type Surroundings,
 } from "../answer.ts";
 import { releaseFor, stateFolder } from "../review/conduct.ts";
-import { notWritten, putMessage, type Outcome } from "./message/put.ts";
+import type { Outcome } from "./message/join.ts";
+import { notWritten, putMessage } from "./message/put.ts";
 import { WORDS } from "./message/words.ts";
 import type { MessageSource } from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
@@ -113,10 +114,16 @@ function fromElsewhere(
   return {
     ok: true,
     reviewer: undefined,
-    result: { commit, happened: false, found: [], most: 0 },
+    result: {
+      commit,
+      // A time in the future would keep every later review out.
+      beganAt:
+        beganAt === undefined ? undefined : Math.min(beganAt, Date.now()),
+      happened: false,
+      found: [],
+      most: 0,
+    },
     settings: source.kind === "reason" ? source.settings : undefined,
-    // A time in the future would keep every later review out.
-    beganAt: beganAt === undefined ? undefined : Math.min(beganAt, Date.now()),
     withheld: 0,
     about: source,
   };
@@ -172,14 +179,14 @@ async function fromRecord(
     reviewer: id,
     result: {
       commit: head,
+      // A time in the future would keep every later review out.
+      beganAt: Math.min(Date.parse(startedAt), Date.now()),
       happened: happened(outcome.kind),
       // Only such a report shows any. What nobody sees must not count as shown.
       found: outcome.kind === "done" ? found : [],
       most,
     },
     settings: sources.file ?? "the release",
-    // A time in the future would keep every later review out.
-    beganAt: Math.min(Date.parse(startedAt), Date.now()),
     withheld,
     about: { kind: "record", record, run: runNamed(file) },
   };

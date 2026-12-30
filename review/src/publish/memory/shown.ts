@@ -13,23 +13,46 @@ export interface Shown extends Identified {
   readonly last: CommitSha;
   /** The last review that happened did not find it. Nobody checked why. */
   readonly missed: boolean;
+  /** When the review began that brought it, in milliseconds. */
+  readonly brought: number;
+  /** Whether people heard of it, or need not: only a serious one is worth a mail to everybody. */
+  readonly told: boolean;
 }
 
 /** What the message remembers. It lies in the message itself, and nowhere else. */
 export interface Memory {
   /** When the review began whose result stands there, in milliseconds. */
   readonly beganAt: number;
-  /** Whether that review happened. If not, people still wait for one. */
-  readonly hasResult: boolean;
+  /** Whether that review happened, and whether people heard of it. If not, they still wait. */
+  readonly result: "none" | "untold" | "told";
+  /**
+   * The comment that tells all that nobody was told before. It is written after this, and that may
+   * fail. So only when it is there, people have heard of it. Empty when there was nothing to tell.
+   */
+  readonly comment: string;
   /** In the order in which people saw them. */
   readonly shown: readonly Shown[];
 }
 
 export const NOTHING_SHOWN: Memory = {
   beganAt: 0,
-  hasResult: false,
+  result: "none",
+  comment: "",
   shown: [],
 };
+
+/** The same, when it is known which of our comments are there. */
+export function whenSeen(memory: Memory, comments: readonly string[]): Memory {
+  if (!comments.includes(memory.comment)) return memory;
+  return {
+    ...memory,
+    result: memory.result === "untold" ? "told" : memory.result,
+    // It said nothing of those that were not found again.
+    shown: memory.shown.map((one) =>
+      one.missed ? one : { ...one, told: true },
+    ),
+  };
+}
 
 export interface Earlier extends Shown {
   /** Whether the last review found it again. Nothing when there was none. */
@@ -46,6 +69,8 @@ export interface News {
 
 export interface Result {
   readonly commit: CommitSha;
+  /** In milliseconds. Not known when there is no record of the review. */
+  readonly beganAt: number | undefined;
   /** False when the review did not happen, so that nobody knows what is still there. */
   readonly happened: boolean;
   /** Confirmed and checked, in the order in which they are shown. */
@@ -57,15 +82,18 @@ export interface Result {
 /**
  * Tells what is new from what was shown before. Whether an earlier finding was fixed nobody has
  * checked, so all that can be said about it is whether it was found again.
+ *
+ * The same result may come twice, when somebody publishes a record once more. What it brought the
+ * first time is what it brings now.
  */
 export function compareWithShown(
   shown: readonly Shown[],
-  { commit, happened, found, most }: Result,
+  { commit, beganAt, happened, found, most }: Result,
 ): { readonly news: News; readonly shown: readonly Shown[] } {
   // A record that was tampered with may hold one of them many times.
   const now = [...new Map(found.map((one) => [one.identity, one])).values()];
   const known = whichIsWhich(shown, now);
-  const earlier = shown.map((one): Earlier => {
+  const after = shown.map((one): Earlier => {
     const same = known.get(one);
     // As it is now: its first words may speak of lines that are not there any more.
     return same === undefined
@@ -80,22 +108,33 @@ export function compareWithShown(
           again: true,
         };
   });
+  const isFromHere = ({ brought, again }: Earlier): boolean =>
+    brought === beganAt && again === true;
   const again = new Set(known.values());
   const others = now.filter((one) => !again.has(one));
-  const fresh = others.slice(0, most);
+  const room = Math.max(0, most - after.filter(isFromHere).length);
+  const added = others.slice(0, room);
+  const tooMany = new Set(others.slice(room));
+  const old = new Set(
+    [...known].flatMap(([one, same]) =>
+      one.brought === beganAt ? [] : [same],
+    ),
+  );
   return {
     news: {
-      fresh,
-      leftOut: others.slice(most),
-      earlier,
+      fresh: now.filter((one) => !old.has(one) && !tooMany.has(one)),
+      leftOut: [...tooMany],
+      earlier: after.filter((one) => !isFromHere(one)),
     },
     shown: [
-      ...earlier.map(({ again: _again, ...one }) => one),
-      ...fresh.map((one) => ({
+      ...after.map(({ again: _again, ...one }) => one),
+      ...added.map((one) => ({
         ...keepable(one),
         first: commit,
         last: commit,
         missed: false,
+        brought: beganAt ?? 0,
+        told: one.finding.severity !== "high",
       })),
     ],
   };
