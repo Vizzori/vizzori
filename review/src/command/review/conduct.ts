@@ -76,6 +76,10 @@ export async function releaseFor({
   return read.ok ? read : { ok: false, answer: didNotHappen(read.problem) };
 }
 
+/** A slip in the settings stops nothing. But somebody has to hear of it. */
+export const olderSettings = (mistake: string): string =>
+  `The last settings that could be read are used, because ${mistake}\n`;
+
 type Picked =
   | { readonly ok: true; readonly reviewers: readonly Reviewer[] }
   | { readonly ok: false; readonly answer: Answer };

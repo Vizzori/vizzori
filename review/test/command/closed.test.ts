@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { pullRequestDesk } from "../host/pull-request-desk.ts";
 import type { Say } from "../model/stub.ts";
 import {
   branchOf,
@@ -92,6 +93,45 @@ test("ARCH-NO-EXECUTION: a change of closed files only costs nothing, and does n
     "Nothing to review: every file that differs is closed.",
   );
   expect(desk.run.requests()).toEqual([]);
+});
+
+test("REVIEW-MESSAGE: the message names the closed files, and counts what was asked for and hidden", async () => {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [
+      calls({ tool: "read_file", input: { path: "keys/server.pem" } }),
+      findings(),
+    ],
+    branchOf(
+      { "keys/server.pem": `${SECRET}\n`, ".env": "A=1\n" },
+      {
+        ".env": `PASSWORD=${SECRET}\n`,
+        "src/price.ts": 'const key = "ghp_a7Bq2Zx9a7Bq2Zx9a7Bq2Zx9a7Bq2Zx9";\n',
+      },
+    ),
+  );
+
+  await desk.review();
+
+  const message = desk.message();
+  expect(message).toContain("Read 1 of 2 changed files");
+  expect(message).toContain("Closed, so no model saw it: .env");
+  expect(message).toContain("1 closed file that a model asked for was not");
+  expect(message).toContain("1 text that looks like a key was hidden");
+  expect(message).not.toContain("hunter2");
+  expect(message).not.toContain("ghp_");
+});
+
+test("REVIEW-MESSAGE: a change of closed files only is not called an empty one", async () => {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [],
+    branchOf({ ".env": "A=1\n" }, { ".env": "A=2\n" }),
+  );
+
+  await desk.review();
+
+  expect(desk.message()).toContain("Every file that differs is closed");
 });
 
 test("ARCH-SINGLE-EGRESS: a key in an open file is hidden from both agents, and the result counts it without its text", async () => {

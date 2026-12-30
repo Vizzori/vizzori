@@ -1,22 +1,33 @@
 import type { Key } from "../access/access.ts";
-import { atLeast, listOf, orNull, TEXT, WHOLE_NUMBER } from "../shape/shape.ts";
+import {
+  atLeast,
+  listOf,
+  orNull,
+  TEXT,
+  WHOLE_NUMBER,
+  YES_OR_NO,
+} from "../shape/shape.ts";
 import {
   BRANCH,
   COMMIT,
   pathInLink,
   type FindPullRequest,
   type Messages,
+  type Rights,
 } from "./code-host.ts";
 import { ask, askForId, WITH_ID, type Api } from "./request.ts";
 
 const PULL_REQUEST = atLeast({
   state: TEXT,
-  head: atLeast({ sha: COMMIT }),
+  // Nothing when the fork is gone.
+  head: atLeast({ sha: COMMIT, repo: orNull(WITH_ID) }),
   base: atLeast({
     ref: BRANCH,
-    repo: atLeast({ default_branch: BRANCH }),
+    repo: atLeast({ id: WHOLE_NUMBER, default_branch: BRANCH }),
   }),
+  labels: listOf(atLeast({ name: TEXT })),
 });
+const REPOSITORY = atLeast({ archived: YES_OR_NO });
 const COMMENTS = listOf(
   atLeast({
     id: WHOLE_NUMBER,
@@ -50,12 +61,14 @@ export const onGitHub: FindPullRequest = (host, path) => {
       } as const;
       const answer = await ask(apiFor(key), request, PULL_REQUEST, signal);
       if (!answer.ok) return answer;
-      const { state, head, base } = answer.value.said;
+      const { state, head, base, labels } = answer.value.said;
       const value = {
         open: state === "open",
         head: head.sha,
         baseBranch: base.ref,
         mainBranch: base.repo.default_branch,
+        labels: labels.map(({ name }) => name),
+        fromFork: head.repo?.id !== base.repo.id,
       };
       return { ok: true, value };
     },
@@ -68,11 +81,35 @@ export const onGitHub: FindPullRequest = (host, path) => {
   };
 };
 
-/** GitHub itself has its programming interface elsewhere, a server of a company below its address. */
+/**
+ * GitHub itself has its programming interface elsewhere, and so has a company that GitHub gave an
+ * address of its own. A server of a company has it below its address.
+ */
 export function apiOf(host: string): string {
-  return host === "https://github.com"
-    ? "https://api.github.com"
+  const { hostname } = new URL(host);
+  return hostname === "github.com" || hostname.endsWith(".ghe.com")
+    ? `https://api.${hostname}`
     : `${host}/api/v3`;
+}
+
+/**
+ * Only a classic token says what it may do. It writes a comment with one of two rights, and there is
+ * none in it that is only for comments.
+ */
+function rightsOf(archived: boolean, scopes: string | null): Rights {
+  if (archived) return { missing: "the repository is archived.", tooMuch: [] };
+  if (scopes === null) return { missing: undefined, tooMuch: undefined };
+  const all = scopes
+    .split(",")
+    .map((scope) => scope.trim())
+    .filter((scope) => scope !== "");
+  const writes = all.some((scope) => /^(public_)?repo$/.test(scope));
+  return {
+    missing: writes
+      ? undefined
+      : "the token has neither the right repo nor public_repo.",
+    tooMuch: all.filter((scope) => !scope.startsWith("read:")),
+  };
 }
 
 const headersFor = (key: Key): Api["headers"] => ({
@@ -92,6 +129,16 @@ function messagesOf(
   return {
     account: (signal) =>
       askForId(api, { method: "GET", path: "/user" }, signal),
+    async rights(signal) {
+      const request = { method: "GET", path: `/repos/${project}` } as const;
+      const answer = await ask(api, request, REPOSITORY, signal);
+      if (!answer.ok) return answer;
+      const { said, headers } = answer.value;
+      return {
+        ok: true,
+        value: rightsOf(said.archived, headers.get("x-oauth-scopes")),
+      };
+    },
     async page(page, signal) {
       const path = `${comments}?per_page=100&page=${page}`;
       const answer = await ask(api, { method: "GET", path }, COMMENTS, signal);

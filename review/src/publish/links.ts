@@ -59,25 +59,45 @@ const canStandInLink = (path: string): boolean =>
 /** Of all links together. The findings need the room more. */
 const MAX_LINKS = 8_000;
 
-/**
- * The one line with links, for the findings in the order in which they are numbered. It stands outside
- * the quotation, because nobody can click on anything in there. So it holds our own words, numbers
- * that were checked, and links.
- */
-export function linkLine(findings: readonly Linked[]): string | undefined {
-  if (findings.length === 0) return undefined;
-  let room = MAX_LINKS;
-  const all = findings.map(({ finding, links }, at) => {
-    const places = placesOf(finding).flatMap((place, which) => {
-      const link = links[which] ?? null;
-      if (link === null || link.length > room) return [];
-      room -= link.length;
-      return [`[${nameOf(place)}](${link})`];
-    });
-    return `${at + 1} ${places.length === 0 ? "(no link)" : places.join(", ")}`;
-  });
-  return `Open the code: ${all.join(" · ")}`;
+/** How a language says it. */
+export interface PlaceWords {
+  readonly lines: (from: number, to: number) => string;
+  readonly noLink: string;
 }
 
-const nameOf = ({ from, to }: Place): string =>
-  from === to ? `line ${from}` : `lines ${from}-${to}`;
+/**
+ * What a person clicks on, for each finding. It stands outside the quotations, because nobody can click
+ * on anything in there. So it holds our own words, numbers that were checked, links, and the name of a
+ * file only when that can mean nothing else.
+ */
+export function linkTexts(
+  findings: readonly Linked[],
+  { lines, noLink }: PlaceWords,
+): readonly string[] {
+  let room = MAX_LINKS;
+  return findings.map(({ finding, links }) =>
+    placesOf(finding)
+      .slice(0, MAX_PLACES)
+      .map((place, which) => {
+        const name = plainNameOf(place.path);
+        const where = lines(place.from, place.to);
+        const text = name === undefined ? where : `${name}, ${where}`;
+        const link = links[which] ?? null;
+        if (link === null || link.length > room) return `${text} (${noLink})`;
+        room -= link.length;
+        return `[${text}](${link})`;
+      })
+      .join(", "),
+  );
+}
+
+/** The quotation below names all of them. */
+const MAX_PLACES = 10;
+
+/** The last part of a path, as text of ours. Nothing when it could be read as something else there. */
+function plainNameOf(path: string): string | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return /^(?!www\.)[\w.-]{1,80}$/i.test(name) && withoutKeys(path) === path
+    ? name.replaceAll("_", "\\_")
+    : undefined;
+}

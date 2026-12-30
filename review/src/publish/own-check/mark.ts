@@ -6,11 +6,12 @@ import { openFetched, type CodePlace } from "../fetched.ts";
 import { partOfCheck, PARTS_OF_CHECK } from "./parts.ts";
 
 /** Whether a pull request changes what would have caught a mistake in it. */
-export interface OwnCheck {
-  readonly changed: boolean;
-  /** For the message. It holds names a stranger chose. Nothing when there is nothing to say. */
-  readonly words: string | undefined;
-}
+export type OwnCheck =
+  | { readonly kind: "same" }
+  /** A line for each part of the check. They hold names a stranger chose. */
+  | { readonly kind: "changed"; readonly files: readonly string[] }
+  /** Silence would read as "it changed none". */
+  | { readonly kind: "not known"; readonly why: string };
 
 /**
  * Looks at every file of the change, also at those the reviewer leaves out. It asks git and not the
@@ -51,26 +52,14 @@ async function lookAtFiles(
     const names = listed.files
       .filter((file) => touches(file) === part)
       .map(showFile);
-    return names.length === 0 ? [] : [`   ${part}: ${asManyAsFit(names)}`];
+    return names.length === 0 ? [] : [`${part}: ${asManyAsFit(names)}`];
   });
   return lines.length === 0
-    ? { changed: false, words: undefined }
-    : {
-        changed: true,
-        words: [
-          "It changed the check, so look at these files yourself:",
-          ...lines,
-        ].join("\n"),
-      };
+    ? { kind: "same" }
+    : { kind: "changed", files: lines };
 }
 
-/** Silence would read as "it changed none". */
-function notKnown(why: string): OwnCheck {
-  return {
-    changed: false,
-    words: `Whether it changed the check is not known: ${why}`,
-  };
-}
+const notKnown = (why: string): OwnCheck => ({ kind: "not known", why });
 
 /** A new test takes nothing away from the others. A new file of any other part can. */
 function touches({ path, status, before }: ListedFile) {

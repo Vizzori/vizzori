@@ -207,10 +207,11 @@ describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
       reason: "asked too often",
     });
 
+    const key = connection.address.key.name;
     // A server in trouble is no pause it asked for. The last one counts although nobody waits for it.
     expect(heard).toEqual([
-      { kind: "pause", asks: "the model", until: expect.any(Number) },
-      { kind: "pause", asks: "the model", until: expect.any(Number) },
+      { kind: "pause", asks: "the model", key, until: expect.any(Number) },
+      { kind: "pause", asks: "the model", key, until: expect.any(Number) },
     ]);
     expect(heard[0]?.until).toBeGreaterThanOrEqual(began + 1_000);
     expect(heard[1]?.until).toBeGreaterThan(heard[0]?.until ?? 0);

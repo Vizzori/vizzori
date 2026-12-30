@@ -19,6 +19,12 @@ import {
   type Mistake,
   type Shape,
 } from "../../shape/shape.ts";
+import {
+  WISHES,
+  wishesOf,
+  type Wishes,
+  type Written as WrittenWishes,
+} from "./repository/wishes.ts";
 import { readYaml, type Mistaken } from "./yaml-file.ts";
 
 export const SETTINGS_FILE = ".vizzori/review.yaml";
@@ -43,11 +49,12 @@ type ReadSettings =
   | {
       readonly ok: true;
       readonly reviewers: Entries;
+      readonly wishes: Wishes;
       readonly closedPaths: readonly string[];
     }
   | Mistaken;
 
-interface Written {
+interface Written extends WrittenWishes {
   readonly version: 1 | undefined;
   /** Besides those of the service, which stay closed. */
   readonly closedPaths: readonly string[] | undefined;
@@ -85,6 +92,7 @@ export const entriesWith = ({ definitions, models }: Known): Check<Entries> =>
   );
 
 const writtenWith = (known: Known): Shape<Written> => ({
+  ...WISHES,
   version: VERSION,
   closedPaths: maybe(CLOSED_PATHS),
   reviewers: maybe(entriesWith(known)),
@@ -97,7 +105,8 @@ export function readSettingsFile(text: string, release: Release): ReadSettings {
   );
   if (!read.ok) return read;
   const { reviewers = {}, closedPaths = [] } = read.value;
-  return { ok: true, reviewers, closedPaths };
+  const wishes = wishesOf(read.value);
+  return { ok: true, reviewers, wishes, closedPaths };
 }
 
 /** The first entry of which nobody can tell what it is: a mistyped name, more often than a new one. */

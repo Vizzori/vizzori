@@ -91,15 +91,16 @@ test("MODEL-CHOICE: a repository chooses among the allowed models", async () => 
 test("MODEL-CHOICE: a model that is not on the list is refused with its line, and gets nothing", async () => {
   const { ended, models } = await reviewWith(
     NEW_MODEL,
-    [],
+    [findings()],
     choosing("anthropic/claude-opus-5-6"),
   );
 
-  expect(ended.code).toBe(1);
+  // The settings from before the mistake count, and there were none. So the release says which model.
+  expect(ended.code).toBe(0);
   expect(ended.err).toContain(
     "line 3: reviewers.bugs.model must be one of strong, verifier, anthropic/claude-new-1",
   );
-  expect(models).toEqual([]);
+  expect(models).toEqual(["claude-new-1"]);
 });
 
 test.each([

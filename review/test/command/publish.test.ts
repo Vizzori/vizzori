@@ -241,13 +241,13 @@ test("ARCH-PUBLISH-CHECKS: a forged result shows no more than the release allows
 
   expect((await publish(desk, file)).code).toBe(0);
 
-  expect(desk.message()).toContain("10 findings, read 1 of 1 files.");
+  expect(desk.message()).toContain("**vizzori: 10 findings.**");
   expect(desk.message()).toContain(
     "2 more were left out, because a review shows at most 10.",
   );
 
   expect((await desk.review()).code).toBe(0);
-  expect(desk.message()).toContain("No new findings");
+  expect(desk.message()).toContain("no new findings");
 });
 
 test("REVIEW-FAIL-LOUD: a file that is no record is refused, and writes nothing", async () => {
@@ -279,6 +279,10 @@ test("REVIEW-FAIL-LOUD: a file that is no record is refused, and writes nothing"
     expect(err).toMatch(/^The message was not written: /);
     expect(err).toContain(file);
   }
+  // Whoever updated in between made no mistake.
+  expect(ends.find(({ file }) => file === "old.json")?.err).toContain(
+    "has the format 3, and this version of vizzori cannot read it.",
+  );
   expect(desk.messages()).toEqual([]);
 });
 
@@ -300,9 +304,8 @@ test("REVIEW-UNTRUSTED: the reason why there was no review is cleaned as well", 
   const [message = ""] = desk.messages();
   expect(message).toContain(`commit \`${commit}\``);
   expect(message).toContain(`settings of commit \`${settings}\``);
-  expect(message).toContain(
-    "The review did not happen: there is no field @·somebody",
-  );
+  expect(message).toContain("the review did not happen.");
+  expect(message).toContain("there is no field @·somebody");
   expect(message).toMatch(/^ *· \/approve$/m);
 });
 

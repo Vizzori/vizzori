@@ -1,18 +1,20 @@
-import type { CommitSha } from "../../git/commit.ts";
 import { toRepoPath, ROOT } from "../../git/path.ts";
 import { listFolder, readObject, type Snapshot } from "../../git/snapshot.ts";
 import type { Release } from "../../reviewer/release.ts";
 import type { Reviewer } from "../../reviewer/reviewer.ts";
 import { readSettingsFile, SETTINGS_FILE } from "./file.ts";
 import { withEntries } from "./merge.ts";
+import { NO_WISHES, type Wishes } from "./repository/wishes.ts";
 
 export type SettingsRead =
-  /** At least one. Some may be off. */
-  | { readonly ok: true; readonly reviewers: readonly Reviewer[] }
+  | {
+      readonly ok: true;
+      /** At least one. Some may be off. */
+      readonly reviewers: readonly Reviewer[];
+      readonly wishes: Wishes;
+    }
   | {
       readonly ok: false;
-      /** The commit with the mistake, or none when no commit may be asked. */
-      readonly commit: CommitSha | undefined;
       readonly problem: string;
     };
 
@@ -29,8 +31,8 @@ export async function readSettings(
 ): Promise<SettingsRead> {
   const refused = (path: string, what: string): SettingsRead => ({
     ok: false,
-    commit: at.commit,
-    problem: `the settings cannot be used.\n${path}: ${what}`,
+    // Its whole name would be taken for a key and cut out of a message.
+    problem: `the settings at commit ${at.commit.slice(0, 12)} cannot be used.\n${path}: ${what}`,
   });
   const path = toRepoPath(SETTINGS_FILE.replace(/\/[^/]+$/, ""));
   const folder = { path: path === ROOT ? undefined : path, recursive: false };
@@ -42,7 +44,7 @@ export async function readSettings(
       /\/review\.ya?ml$/i.test(name),
     );
     return other === undefined
-      ? { ok: true, reviewers: release.reviewers }
+      ? { ok: true, reviewers: release.reviewers, wishes: NO_WISHES }
       : refused(other.path, "the file must be called review.yaml");
   }
   if (file.kind !== "file") return refused(SETTINGS_FILE, "it is no file");
@@ -55,7 +57,7 @@ export async function readSettings(
   const read = readSettingsFile(text, release);
   if (!read.ok)
     return refused(`${SETTINGS_FILE}, line ${read.line}`, read.problem);
-  const { reviewers: wanted, closedPaths } = read;
+  const { reviewers: wanted, wishes, closedPaths } = read;
   const reviewers = withEntries(
     release,
     { entries: wanted, closedPaths },
@@ -67,5 +69,5 @@ export async function readSettings(
         SETTINGS_FILE,
         `${on.length} reviewers are on, and at most ${MOST_ON} may be`,
       )
-    : { ok: true, reviewers };
+    : { ok: true, reviewers, wishes };
 }

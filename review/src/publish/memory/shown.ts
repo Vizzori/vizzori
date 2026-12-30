@@ -11,6 +11,8 @@ export interface Shown extends Identified {
   readonly first: CommitSha;
   /** The last commit it was found in. Its lines have their numbers there, and its links lead there. */
   readonly last: CommitSha;
+  /** The last review that happened did not find it. Nobody checked why. */
+  readonly missed: boolean;
 }
 
 /** What the message remembers. It lies in the message itself, and nowhere else. */
@@ -32,7 +34,7 @@ export interface Earlier extends Shown {
 export interface News {
   readonly fresh: readonly Identified[];
   /** New as well, and more than a review may show. */
-  readonly leftOut: readonly Selected[];
+  readonly leftOut: readonly Identified[];
   readonly earlier: readonly Earlier[];
 }
 
@@ -61,8 +63,16 @@ export function compareWithShown(
     const same = known.get(one);
     // As it is now: its first words may speak of lines that are not there any more.
     return same === undefined
-      ? { ...one, again: happened ? false : undefined }
-      : { ...one, ...keepable(same), last: commit, again: true };
+      ? happened
+        ? { ...one, missed: true, again: false }
+        : { ...one, again: undefined }
+      : {
+          ...one,
+          ...keepable(same),
+          last: commit,
+          missed: false,
+          again: true,
+        };
   });
   const again = new Set(known.values());
   const others = now.filter((one) => !again.has(one));
@@ -70,7 +80,7 @@ export function compareWithShown(
   return {
     news: {
       fresh,
-      leftOut: others.slice(most).map(({ finding }) => finding),
+      leftOut: others.slice(most),
       earlier,
     },
     shown: [
@@ -79,6 +89,7 @@ export function compareWithShown(
         ...keepable(one),
         first: commit,
         last: commit,
+        missed: false,
       })),
     ],
   };

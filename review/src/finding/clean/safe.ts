@@ -2,6 +2,19 @@ import { withoutKeys } from "./keys.ts";
 import { showInvisible, type UntrustedText } from "../untrusted.ts";
 import { fitInto } from "./fit.ts";
 
+/** A piece of a message: words of our own, or a quotation of what somebody else wrote. */
+export type Part =
+  | { readonly ours: string }
+  /** Paragraphs, and the texts of each. */
+  | { readonly quoted: readonly (readonly UntrustedText[])[] };
+
+export interface Room {
+  /** Characters of all quotations together. */
+  readonly most: number;
+  /** Characters of a line. A host breaks no line of a quotation, and people would have to scroll. */
+  readonly width: number;
+}
+
 /**
  * Text that may go to a code host. There is one way to make it, so text nobody looked at does not
  * compile where something is written.
@@ -14,30 +27,67 @@ export class SafeText {
   }
 
   /**
-   * Puts paragraphs of strangers into one quotation, below lines of our own. A host takes a quotation
-   * for code: it shows no picture and no link in it.
+   * Puts parts of our own and quotations of strangers below each other. A host takes a quotation for
+   * code: it shows no picture and no link in it.
    *
    * Each paragraph is cleaned alone, so what is planted in one of them takes nothing away from the next.
    */
-  static quoting(
-    paragraphs: readonly (readonly UntrustedText[])[],
-    { above, most }: { readonly above: string; readonly most: number },
-  ): SafeText {
+  static composing(parts: readonly Part[], { most, width }: Room): SafeText {
     // Cut only when all is clean: half a key does not look like one any more.
-    const text = fitInto(most, paragraphs.map(cleanParagraph));
-    // Only a line with as many marks ends the quotation, and there is none in it.
-    const longest = (text.match(/`+/g) ?? []).reduce(
-      (marks, { length }) => Math.max(marks, length),
-      2,
+    const quoted = fitInto(
+      most,
+      parts.map((part) =>
+        "ours" in part ? [] : part.quoted.map(cleanParagraph),
+      ),
     );
-    const fence = "`".repeat(longest + 1);
-    return new SafeText(`${above}\n\n${fence}text\n${text}\n${fence}`);
+    return new SafeText(
+      parts
+        .map((part, at) =>
+          "ours" in part ? part.ours : fenced(wrapped(quoted[at] ?? "", width)),
+        )
+        .join("\n\n"),
+    );
   }
 
   reveal(): string {
     return this.#text;
   }
 }
+
+/** Only a line with as many marks ends a quotation, and there is none in it. */
+function fenced(text: string): string {
+  const longest = (text.match(/`+/g) ?? []).reduce(
+    (marks, { length }) => Math.max(marks, length),
+    2,
+  );
+  const fence = "`".repeat(longest + 1);
+  return `${fence}text\n${text}\n${fence}`;
+}
+
+/** Breaks lines between words. A longer word, such as a path, keeps its line. */
+function wrapped(text: string, width: number): string {
+  const lines = text.split("\n").map((line) => {
+    if (line.length <= width) return line;
+    const [space = ""] = /^ */.exec(line) ?? [];
+    let length = 0;
+    return line
+      .slice(space.length)
+      .split(" ")
+      .map((word) => {
+        const fits = length === 0 || length + 1 + word.length <= width;
+        const before = length === 0 ? space : fits ? " " : `\n${space}`;
+        length = (fits ? length : 0) + before.length + word.length;
+        return before + word;
+      })
+      .join("");
+  });
+  // What stood in the middle of a line may begin one now.
+  return withoutCommands(lines.join("\n"));
+}
+
+/** A command, such as `/approve`, counts at the start of a line. */
+const withoutCommands = (text: string): string =>
+  text.replace(/^([^\S\n]*)(?=\/)/gm, "$1· ");
 
 /** Its texts stay apart, so that a long one can be cut without the ones after it. */
 function cleanParagraph(texts: readonly UntrustedText[]): readonly string[] {
@@ -48,17 +98,22 @@ function cleanParagraph(texts: readonly UntrustedText[]): readonly string[] {
   return whole === each.join("\n") ? each : [whole];
 }
 
+const MAX_ROW = 10;
+const LONG_ROW = new RegExp(`\`{${MAX_ROW + 1},}`, "g");
+
 /**
  * Takes away what a host would carry out or pass on. The documentation of neither host says that a
  * quotation protects from a command or a mention, and other programs that watch a pull request read
  * the text as it is. So there is none left in it.
  */
 function clean(text: string): string {
-  return (
-    withoutKeys(showInvisible(text.replace(/\r\n?/g, "\n")))
-      // A command, such as `/approve`, counts at the start of a line.
-      .replace(/^([^\S\n]*)(?=\/)/gm, "$1· ")
-      // A name after a letter is an address of a mailbox, and calls nobody.
-      .replace(/(?<!\w)@(?=\w)/g, "@·")
-  );
+  const shown = withoutKeys(showInvisible(text.replace(/\r\n?/g, "\n")))
+    // The marks around the quotation are one more than the longest row in it. A row of hundreds
+    // would take that room twice more, and the host would refuse the message.
+    .replace(LONG_ROW, `${"`".repeat(MAX_ROW)}…`)
+    // By such a line we know our own message, and what it remembers.
+    .replace(/<!--(?=\s*vizzori:)/gi, "<!·--")
+    // A name after a letter is an address of a mailbox, and calls nobody.
+    .replace(/(?<!\w)@(?=\w)/g, "@·");
+  return withoutCommands(shown);
 }

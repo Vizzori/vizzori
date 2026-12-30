@@ -214,7 +214,7 @@ test.each(HOSTS)(
 
     expect(code).toBe(0);
     const message = desk.message();
-    expect(message).toContain("The reviewer did not have all it needed.");
+    expect(message).toContain("What the agent could not judge: 1");
     expect(message).toContain("Ask @·somebody for it.");
     expect(message).toMatch(/^ *· \/approve$/m);
     expect(message).not.toContain("@somebody");

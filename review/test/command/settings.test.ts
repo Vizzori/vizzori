@@ -12,6 +12,7 @@ import {
   verdict,
   type Files,
 } from "./command.ts";
+import { unbroken } from "./message.ts";
 
 const SETTINGS = ".vizzori/review.yaml";
 const found = [findings(DIVISION), verdict("confirmed")];
@@ -89,11 +90,10 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     });
     const [message] = desk.messages();
     expect(message).toContain(`settings of commit \`${main}\``);
-    expect(message).toContain("1 finding, read 1 of 2 files.");
+    expect(message).toContain("**vizzori: 1 finding.**");
+    expect(message).toContain("Read 1 of 1 changed file at");
     expect(message).toContain("1 more was left out");
-    expect(message).toContain(
-      "Left out by the settings of bugs: docs/price.md",
-    );
+    expect(message).toContain("Left out by the settings: docs/price.md");
     const file = { from: "settings file" };
     expect(recordNamedIn(ended).record).toMatchObject({
       format: 4,
@@ -119,66 +119,165 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     // The team wanted it this way, so nothing went wrong.
     expect(ended.code).toBe(0);
     const message = onlySaid(desk);
-    expect(message).toContain(`bugs is off in ${SETTINGS}.`);
+    expect(message).toContain(`\`bugs\` is off in \`${SETTINGS}\`.`);
     expect(message).toContain("Nothing was reviewed.");
-    expect(message).not.toContain("No findings");
+    expect(message).not.toContain("no findings");
     expect(recordNamedIn(ended).record).toMatchObject({
       outcome: { kind: "off" },
       microDollars: 0,
     });
   });
 
-  test("RULES-REVIEWERS: a mistyped setting stops the review, and the message names its line", async () => {
+  test("RULES-REVIEWERS: with a mistyped setting the last good ones count, and the message names its line", async () => {
     const desk = await pullRequestDesk(
       name,
-      [],
-      divides(bugs("mode: on\n    maxFinding: 3")),
+      found,
+      divides(bugs("model: anthropic/claude-opus-5-6")),
     );
-    const main = desk.repository.git("rev-parse", "main");
+    const good = desk.repository.git("rev-parse", "main");
+    onMain(desk, { "README.md": "Another shop.\n" });
+    onMain(desk, bugs("mode: off\n    maxFinding: 3"));
+    const bad = onMain(desk, bugs("mode: off\n    maxFindings: many"));
 
     const { code, err } = await desk.review();
 
-    expect(code).toBe(1);
-    const message = onlySaid(desk);
-    for (const words of [
-      "The review did not happen:",
-      `${SETTINGS}, line 4: there is no field reviewers.bugs.maxFinding`,
-    ]) {
-      expect(message).toContain(words);
-      expect(err).toContain(words);
-    }
-    expect(message).toContain(`settings of commit \`${main}\``);
-    expect(err).toMatch(/^Message: /m);
+    expect(code).toBe(0);
+    expect(desk.run.requests()[0]?.body).toMatchObject({
+      model: "claude-opus-5-6",
+    });
+    const message = desk.message();
+    expect(message).toContain("**vizzori: 1 finding.**");
+    expect(message).toContain(
+      `**The settings cannot be read,** so those of commit \`${good.slice(0, 12)}\` count`,
+    );
+    expect(message).toContain(`settings of commit \`${good}\``);
+    for (const text of [unbroken(message), err])
+      expect(text).toContain(
+        `${SETTINGS}, line 4: reviewers.bugs.maxFindings must be`,
+      );
+    expect(message).toContain(`at commit ${bad.slice(0, 12)} `);
   });
 
-  test("ARCH-SETTINGS-AT-BASE: a base that is not on the main branch has no say", async () => {
+  test("RULES-REVIEWERS: when there never were readable settings, those of the release count", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      found,
+      divides(bugs("mood: good")),
+    );
+
+    expect((await desk.review()).code).toBe(0);
+
+    expect(desk.message()).toContain("**vizzori: 1 finding.**");
+    expect(desk.message()).toContain(
+      "**The settings cannot be read,** so those of the release count.",
+    );
+    expect(desk.message()).toContain("settings of the release");
+  });
+
+  test("RULES-REVIEWERS: a slip does not turn on a reviewer that was off", async () => {
+    const desk = await pullRequestDesk(name, [], divides(bugs("mode: off")));
+    onMain(desk, bugs("mode: of"));
+
+    expect((await desk.review()).code).toBe(0);
+
+    expect(onlySaid(desk)).toContain("Nothing was reviewed.");
+  });
+
+  test("ARCH-SETTINGS-AT-BASE: a pull request to another branch hears nothing, whatever that branch says", async () => {
     const desk = await pullRequestDesk(name, [], divides({}));
     const { repository, host } = desk;
     repository.git("switch", "--quiet", "--create", "side", "main");
-    repository.write(bugs("mode: off"));
+    repository.write({ [SETTINGS]: "branches: [side]\n" });
     repository.commit();
     host.state.baseBranch = "side";
 
-    const { code } = await desk.review();
+    const { code, err } = await desk.review();
 
-    expect(code).toBe(1);
-    const message = onlySaid(desk);
-    expect(message).toContain(
-      "The review did not happen: it does not go to the main branch",
+    expect(code).toBe(0);
+    expect(err).toContain("Not reviewed: it goes to side");
+    expect(desk.run.requests()).toEqual([]);
+    expect(desk.messages()).toEqual([]);
+  });
+
+  test("REVIEW-ROUND: a branch that the settings of main name is reviewed like main", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      found,
+      divides({ [SETTINGS]: 'branches: ["release/*"]\n' }),
     );
-    expect(message).not.toContain("is off");
-    expect(message).not.toContain("settings of");
+    const { repository, host } = desk;
+    // It has commits of its own, and settings that count for nobody.
+    repository.git("switch", "--quiet", "--create", "release/7", "main");
+    repository.write(bugs("mode: off"));
+    repository.commit();
+    host.state.baseBranch = "release/7";
+
+    expect((await desk.review()).code).toBe(0);
+
+    expect(desk.message()).toContain("**vizzori: 1 finding.**");
+    expect(desk.message()).toContain(
+      `settings of commit \`${repository.git("rev-parse", "main")}\``,
+    );
+  });
+
+  test("REVIEW-ROUND: a label skips the review, and the message says by which one", async () => {
+    const desk = await pullRequestDesk(name, found);
+    desk.host.state.labels = ["bug", "Vizzori-Skip"];
+
+    for (const _ of ["once", "and not once more"]) {
+      const { code, err } = await desk.review();
+
+      expect(code).toBe(0);
+      expect(err).toContain("Not reviewed: it has the label vizzori-skip.");
+      const message = onlySaid(desk);
+      expect(message).toContain("**vizzori: not reviewed.**");
+      expect(message).toContain("has the label `vizzori-skip`");
+    }
+
+    desk.host.state.labels = ["bug"];
+    expect((await desk.review()).code).toBe(0);
+    expect(desk.message()).toContain("**vizzori: 1 finding.**");
+  });
+
+  test("REVIEW-ROUND: whoever starts the review hears that it comes from a fork", async () => {
+    const desk = await pullRequestDesk(name, []);
+    desk.host.state.labels = ["vizzori-skip"];
+    const heard = async (): Promise<boolean> =>
+      (await desk.review()).err.includes("It comes from a fork");
+
+    expect(await heard()).toBe(false);
+    desk.host.state.fromFork = true;
+    expect(await heard()).toBe(true);
+    desk.host.state.fromFork = "gone";
+    expect(await heard()).toBe(true);
+  });
+
+  test("REVIEW-ROUND: the main branch says which label it is", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      [],
+      divides({ [SETTINGS]: "skipLabel: no robots\n" }),
+    );
+    desk.host.state.labels = ["no robots"];
+
+    await desk.review();
+
+    expect(onlySaid(desk)).toContain("has the label `no robots`");
   });
 
   test("RULES-REGISTERED-ONLY: nobody gets old settings by starting from an old commit", async () => {
     const desk = await pullRequestDesk(
       name,
       [...found, ...found],
-      divides(bugs("mode: off")),
+      divides({
+        [SETTINGS]: "branches: [old]\nreviewers:\n  bugs:\n    mode: off\n",
+      }),
     );
     const { repository, host } = desk;
     repository.git("branch", "old", "main");
-    const main = onMain(desk, bugs("mode: on"));
+    const main = onMain(desk, {
+      [SETTINGS]: "branches: [old]\nreviewers:\n  bugs:\n    mode: on\n",
+    });
 
     // The branch of the change left main while the reviewer was off.
     expect((await desk.review()).code).toBe(0);
@@ -201,6 +300,6 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     });
 
     expect((await desk.review()).code).toBe(0);
-    expect(onlySaid(desk)).toContain("bugs is off");
+    expect(onlySaid(desk)).toContain("`bugs` is off");
   });
 });

@@ -35,6 +35,7 @@ interface Refusal {
 }
 
 interface AskedTooOften {
+  readonly key: Key;
   readonly ok: false;
   readonly reason: "asked too often";
   readonly detail: string;
@@ -68,7 +69,13 @@ export async function ask<T>(
   { method, path, body }: Request,
   expected: Check<T>,
   signal: AbortSignal,
-): Promise<HostAnswer<{ readonly said: T; readonly more: boolean }>> {
+): Promise<
+  HostAnswer<{
+    readonly said: T;
+    readonly more: boolean;
+    readonly headers: Headers;
+  }>
+> {
   const shown = (detail: string): string =>
     key.hideIn(detail).slice(0, MAX_DETAIL);
   const failed = (reason: Refusal["reason"], detail: string): Refusal => ({
@@ -97,6 +104,7 @@ export async function ask<T>(
         : {
             ok: false,
             reason: "asked too often",
+            key,
             detail: shown(detail),
             pauseMs,
           };
@@ -105,7 +113,7 @@ export async function ask<T>(
     if (!expected.holds(said))
       return failed("answer unreadable", `not ${expected.called}`);
     const more = /;\s*rel="?next"?/.test(response.headers.get("link") ?? "");
-    return { ok: true, value: { said, more } };
+    return { ok: true, value: { said, more, headers: response.headers } };
   } catch (error) {
     if (signal.aborted) return failed("stopped", "");
     // The connection broke, or nothing came in time. The cause says which.
@@ -193,7 +201,7 @@ export async function patiently<T>(
     if (answer.reason === "asked too often") {
       // Whoever is refused once more came too early, whatever it was told.
       askedMs = Math.max(answer.pauseMs, askedMs * 2, MIN_PAUSE_MS);
-      onPause(pauseFor("the code host", askedMs));
+      onPause(pauseFor("the code host", askedMs, answer.key));
       waitedMs += askedMs;
       if (waitedMs <= LONGEST_WAIT_MS) pause = askedMs;
     }

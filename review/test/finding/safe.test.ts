@@ -3,8 +3,11 @@ import { SafeText } from "../../src/finding/clean/safe.ts";
 
 /** What a host gets, without the line of ours and the marks around the quotation. */
 function quoted(...texts: readonly string[]): string {
-  const parts = texts.map((untrusted) => [{ untrusted }]);
-  const lines = SafeText.quoting(parts, { above: "ours", most: 60_000 })
+  const quoted = texts.map((untrusted) => [{ untrusted }]);
+  const lines = SafeText.composing([{ ours: "ours" }, { quoted }], {
+    most: 60_000,
+    width: Infinity,
+  })
     .reveal()
     .split("\n");
   expect(lines.slice(0, 2)).toEqual(["ours", ""]);
@@ -134,7 +137,10 @@ test("a key is cut out before the text is shortened, so no half of it stays", ()
 
   // From before the key to behind it. The note takes a part of the room.
   for (let most = 41; most < 66 + NOTE.length; most++) {
-    const safe = SafeText.quoting([[{ untrusted: text }]], { above: "", most });
+    const safe = SafeText.composing([{ quoted: [[{ untrusted: text }]] }], {
+      most,
+      width: Infinity,
+    });
     expect(safe.reveal()).not.toContain("ghp_");
     expect(safe.reveal()).toContain(NOTE);
   }
@@ -145,13 +151,13 @@ function fitted(
   paragraphs: readonly (readonly string[])[],
   most: number,
 ): string {
-  const texts = paragraphs.map((parts) =>
+  const quoted = paragraphs.map((parts) =>
     parts.map((untrusted) => ({ untrusted })),
   );
-  return SafeText.quoting(texts, { above: "", most })
+  return SafeText.composing([{ quoted }], { most, width: Infinity })
     .reveal()
     .split("\n")
-    .slice(3, -1)
+    .slice(1, -1)
     .join("\n");
 }
 

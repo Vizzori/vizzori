@@ -1,5 +1,12 @@
 import type { Key } from "../access/access.ts";
-import { atLeast, listOf, TEXT, WHOLE_NUMBER } from "../shape/shape.ts";
+import {
+  atLeast,
+  listOf,
+  orNull,
+  TEXT,
+  WHOLE_NUMBER,
+  YES_OR_NO,
+} from "../shape/shape.ts";
 import {
   BRANCH,
   COMMIT,
@@ -13,7 +20,13 @@ const MERGE_REQUEST = atLeast({
   state: TEXT,
   sha: COMMIT,
   target_branch: BRANCH,
+  labels: listOf(TEXT),
+  // Nothing when the fork is gone.
+  source_project_id: orNull(WHOLE_NUMBER),
+  target_project_id: WHOLE_NUMBER,
 });
+const TOKEN = atLeast({ scopes: listOf(TEXT) });
+const ARCHIVED = atLeast({ archived: YES_OR_NO });
 const PROJECT = atLeast({ default_branch: BRANCH });
 const NOTES = listOf(
   atLeast({ id: WHOLE_NUMBER, author: WITH_ID, body: TEXT }),
@@ -54,17 +67,23 @@ export const onGitLab: FindPullRequest = (host, path) => {
       ]);
       if (!answer.ok) return answer;
       if (!about.ok) return about;
-      const { state, sha, target_branch } = answer.value.said;
+      const { source_project_id, target_project_id } = answer.value.said;
+      const { state, sha, target_branch, labels } = answer.value.said;
       const value = {
         open: state === "opened",
         head: sha,
         baseBranch: target_branch,
         mainBranch: about.value.said.default_branch,
+        labels,
+        fromFork: source_project_id !== target_project_id,
       };
       return { ok: true, value };
     },
     messages: (key) => ({
-      ...messagesOf(`${mergeRequest}/notes`, apiFor(key)),
+      ...messagesOf(
+        { projectPath, notes: `${mergeRequest}/notes` },
+        apiFor(key),
+      ),
       linkTo: (id) =>
         `${host}/${project}/-/merge_requests/${number}#note_${id}`,
     }),
@@ -73,10 +92,42 @@ export const onGitLab: FindPullRequest = (host, path) => {
   };
 };
 
-function messagesOf(notes: string, api: Api): Omit<Messages, "linkTo"> {
+function messagesOf(
+  {
+    projectPath,
+    notes,
+  }: { readonly projectPath: string; readonly notes: string },
+  api: Api,
+): Omit<Messages, "linkTo"> {
   return {
     account: (signal) =>
       askForId(api, { method: "GET", path: "/user" }, signal),
+    async rights(signal) {
+      const get = (path: string) => ({ method: "GET", path }) as const;
+      const [token, about] = await Promise.all([
+        ask(api, get("/personal_access_tokens/self"), TOKEN, signal),
+        ask(api, get(projectPath), ARCHIVED, signal),
+      ]);
+      if (about.ok && about.value.said.archived)
+        return {
+          ok: true,
+          value: { missing: "the project is archived.", tooMuch: [] },
+        };
+      if (!token.ok) return token;
+      const { scopes } = token.value.said;
+      return {
+        ok: true,
+        value: {
+          // It covers a merge as well, and GitLab has none that is only for comments.
+          missing: scopes.includes("api")
+            ? undefined
+            : "the token does not have the scope api.",
+          tooMuch: scopes.filter(
+            (scope) => scope !== "api" && !scope.startsWith("read_"),
+          ),
+        },
+      };
+    },
     async page(page, signal) {
       // The newest come first, unless somebody asks for the oldest.
       const path = `${notes}?sort=asc&per_page=100&page=${page}`;

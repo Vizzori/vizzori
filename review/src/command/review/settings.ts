@@ -1,5 +1,9 @@
 import { SETTINGS_FILE } from "../../collect/settings/file.ts";
 import { readSettings } from "../../collect/settings/read.ts";
+import {
+  NO_WISHES,
+  type Wishes,
+} from "../../collect/settings/repository/wishes.ts";
 import { showInvisible } from "../../finding/untrusted.ts";
 import { findCommit, findRepository } from "../../git/snapshot.ts";
 import type { Reviewer, Source } from "../../reviewer/reviewer.ts";
@@ -25,11 +29,12 @@ export function explainSettings(
     const from = { ...repository, commit };
     const settings = await readSettings(from, read.release, cancel);
     if (!settings.ok) return cannot(settings.problem);
-    const { reviewers } = settings;
+    const { reviewers, wishes } = settings;
     const head = reviewers.every(({ sources }) => sources.file === undefined)
       ? `There is no ${SETTINGS_FILE} at ${commit}.\n\n`
       : "";
     const tables = reviewers.map((one) => table(rowsOf(one)));
+    tables.push(table(rowsOfWishes(wishes)));
     return { code: 0, out: `${head}${tables.join("\n\n")}\n` };
   }, surroundings);
 }
@@ -92,6 +97,22 @@ function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
     ["", `effort ${verifier.effort}`, "release"],
   ];
 }
+
+/** Nobody but the repository says these. One that is as it always is may have been written, too. */
+const rowsOfWishes = ({ language, skipLabel, branches }: Wishes): Row[] =>
+  [
+    ["language", language, language === NO_WISHES.language],
+    ["skipLabel", skipLabel, skipLabel === NO_WISHES.skipLabel],
+    [
+      "branches",
+      ["the main branch", ...branches].join(", "),
+      branches.length === 0,
+    ],
+  ].map(([name, value, isDefault]): Row => [
+    String(name),
+    String(value),
+    isDefault === true ? "default" : SETTINGS_FILE,
+  ]);
 
 function table(rows: readonly Row[]): string {
   const wide = (at: 0 | 1): number =>

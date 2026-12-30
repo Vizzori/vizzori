@@ -134,7 +134,7 @@ const refused: readonly (readonly [string, Files | "link", RegExp])[] = [
   ],
 ];
 test.each(refused)(
-  "RULES-REVIEWERS: settings with %s stop the review before it costs something",
+  "RULES-REVIEWERS: with %s in place of settings, those of the release count, and the person hears why",
   async (_name, files, why) => {
     const repository = divides(files === "link" ? {} : files);
     if (files === "link") {
@@ -142,14 +142,22 @@ test.each(refused)(
       repository.link(SETTINGS, "other.yaml");
       repository.commit();
     }
-    const desk = await deskWith([], repository);
+    const desk = await deskWith([findings()], repository);
 
-    const { code, err } = await desk.review();
+    const ended = await desk.review();
 
-    expect(code).toBe(1);
-    expect(err).toMatch(/^The review did not happen: /);
-    expect(err).toMatch(why);
-    expect(desk.run.requests()).toEqual([]);
+    expect(ended.code).toBe(0);
+    expect(ended.err).toContain(
+      "The last settings that could be read are used",
+    );
+    expect(ended.err).toMatch(why);
+    expect(recordNamedIn(ended).record).toMatchObject({
+      settings: { mode: "on" },
+    });
+    // Whoever asks for the settings themselves gets no others in their place.
+    const asked = await explain(desk.repository.folder);
+    expect(asked.code).toBe(1);
+    expect(asked.err).toMatch(why);
   },
 );
 
@@ -183,6 +191,22 @@ test("RULES-REVIEWERS: config --explain shows every value, and where it came fro
     ["minutes", "15", "release"],
     ["turns", "40", "release"],
     ["verifier", "claude-opus-5-5", "release"],
+  ])
+    expect(rows).toContainEqual(row);
+});
+
+test("RULES-REVIEWERS: config --explain shows what holds for the repository as a whole", async () => {
+  const { folder } = divides({
+    [SETTINGS]: 'branches: ["release/*"]\nskipLabel: no robots\n',
+  });
+
+  const { out } = await explain(folder);
+
+  const rows = out.split("\n").map((line) => line.trim().split(/ {2,}/));
+  for (const row of [
+    ["language", "en", "default"],
+    ["skipLabel", "no robots", SETTINGS],
+    ["branches", "the main branch, release/*", SETTINGS],
   ])
     expect(rows).toContainEqual(row);
 });

@@ -62,6 +62,11 @@ export const TEXT: Check<string> = {
   holds: (value) => typeof value === "string",
 };
 
+export const YES_OR_NO: Check<boolean> = {
+  called: "true or false",
+  holds: (value) => typeof value === "boolean",
+};
+
 export const WHOLE_NUMBER: Check<number> = {
   called: "a whole number above zero",
   holds: (value): value is number =>

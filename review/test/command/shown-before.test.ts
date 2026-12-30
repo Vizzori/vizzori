@@ -2,21 +2,29 @@ import { expect, test } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
 import { branchOf, DIVISION, findings, verdict } from "./command.ts";
+import { listedIn } from "./message.ts";
 
 const YES = verdict("confirmed");
 const found = [findings(DIVISION), YES];
 
-/** The number and the place of each finding, and what stands two lines below. */
+/** The number, the place and the problem of each finding, or since when it is known. */
 const listed = (message: string): readonly string[] =>
+  listedIn(message).map(({ number, line, box }) => {
+    const [place = "", problem = ""] = box.split("\n");
+    const [since] = / first shown for .*/.exec(line) ?? [];
+    return `${number}. ${place} | ${(since ?? problem).trim()}`;
+  });
+
+/** What stands for a finding that the last review did not find. */
+const missedIn = (message: string): readonly string[] =>
   message
     .split("\n")
-    .flatMap((line, at, lines) =>
-      /^\d+\. /.test(line)
-        ? [`${line} | ${(lines[at + 2] ?? "").trim().replace(/\.( .*)?$/, "")}`]
-        : [],
-    );
+    .filter((line) => line.startsWith("- ") && line.includes(" first shown "));
 
 const short = (commit: string): string => commit.slice(0, 12);
+
+const since = (commit: string): string =>
+  `first shown for commit \`${commit}\`, found again`;
 
 /** Five lines that differ, and a finding about each of them. */
 const five = [1, 2, 3, 4, 5].map((line) => ({
@@ -56,17 +64,24 @@ test.each(HOSTS)(
     expect(code).toBe(0);
     const message = desk.message();
     expect(message).toContain(`commit \`${second}\``);
-    expect(message).toContain("No new findings, read 1 of 1 files.");
-    expect(message).toContain(
+    expect(message).toContain("**vizzori: no new findings.**");
+    expect(message).toContain("Read 1 of 1 changed file at");
+    const [again, ...others] = listedIn(message);
+    expect(others).toEqual([]);
+    expect(message.indexOf("**Shown before**")).toBeLessThan(
+      message.indexOf(again?.line ?? "**Shown"),
+    );
+    expect(again?.line).toMatch(
+      new RegExp(
+        `^\\*\\*1\\. Correctness, high\\*\\* · .* · first shown for commit \`${short(first)}\`, found again$`,
+      ),
+    );
+    expect(again?.box).toBe(
       [
-        "Shown before:",
-        "",
-        "1. src/price.ts:12",
-        "   correctness, severity high, confidence medium",
-        `   First shown for commit ${short(first)}. Found again.`,
-        "   Nobody looks whether the cart is empty.",
-        `   Fails with: ${DIVISION.failure}`,
-        `   What follows: ${DIVISION.consequence}`,
+        "src/price.ts:12",
+        "Nobody looks whether the cart is empty.",
+        `Fails with: ${DIVISION.failure}`,
+        `What follows: ${DIVISION.consequence}`,
       ].join("\n"),
     );
     expect(message).not.toMatch(/fixed|resolved/i);
@@ -90,18 +105,27 @@ test("REVIEW-INCREMENTAL: a finding that is not found again stays, and nobody ca
     await desk.review();
 
     const message = desk.message();
-    expect(message).toContain("No new findings, read");
-    expect(message).toContain(
-      `   First shown for commit ${short(first)}. Not found again. Its lines are those of commit ${short(first)}.\n   ${DIVISION.problem}`,
-    );
+    expect(message).toContain("**vizzori: no new findings.**");
+    expect(message).toContain("Not found again: 1");
+    expect(message).toContain("Nobody checked why.");
+    // It leads to the lines of the commit it was found in.
+    expect(missedIn(message)).toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^- Correctness, high · \\[price\\.ts, line 2\\]\\(\\S+/${first}/\\S+\\) · first shown for commit \`${short(first)}\`$`,
+        ),
+      ),
+    ]);
+    expect(listed(message)).toEqual([]);
     expect(message).not.toMatch(/fixed|resolved/i);
   }
 
   await desk.review();
 
-  expect(desk.message()).toContain(
-    `First shown for commit ${short(first)}. Found again.`,
-  );
+  expect(listed(desk.message())).toEqual([
+    `1. src/price.ts:2 | first shown for commit \`${short(first)}\`, found again`,
+  ]);
+  expect(missedIn(desk.message())).toEqual([]);
   expect(desk.message()).toContain(`commit \`${second}\``);
 });
 
@@ -122,9 +146,9 @@ test("REVIEW-INCREMENTAL: a finding is not new because its file has another name
   await desk.review();
 
   const message = desk.message();
-  expect(message).toContain("No new findings");
-  expect(message).toContain(`First shown for commit ${first}. Found again.`);
-  expect(message).toContain("1. src/money/share.ts:2");
+  expect(message).toContain("no new findings.");
+  expect(message).toContain(`first shown for commit \`${first}\`, found again`);
+  expect(message).toContain("src/money/share.ts:2");
 });
 
 test("REVIEW-BUDGET: what was shown before takes no place of the new", async () => {
@@ -143,27 +167,23 @@ test("REVIEW-BUDGET: what was shown before takes no place of the new", async () 
   await desk.review();
 
   const message = desk.message();
-  expect(message).toContain("2 new findings, read 2 of 2 files.");
+  expect(message).toContain("**vizzori: 2 new findings.**");
   expect(message).not.toContain("left out");
   expect(listed(message)).toEqual([
-    "1. a.ts:4 | Wrong on line 4",
-    "2. a.ts:5 | Wrong on line 5",
-    `3. a.ts:1 | First shown for commit ${first}`,
-    `4. a.ts:2 | First shown for commit ${first}`,
-    `5. a.ts:3 | First shown for commit ${first}`,
+    "1. a.ts:4 | Wrong on line 4.",
+    "2. a.ts:5 | Wrong on line 5.",
+    `3. a.ts:1 | ${since(first)}`,
+    `4. a.ts:2 | ${since(first)}`,
+    `5. a.ts:3 | ${since(first)}`,
   ]);
 
   // The same commit once more, by hand.
   await desk.review();
 
-  expect(desk.message()).toContain("No new findings");
+  expect(desk.message()).toContain("**vizzori: no new findings.**");
   expect(listed(desk.message())).toEqual([
-    ...[1, 2, 3].map(
-      (line) => `${line}. a.ts:${line} | First shown for commit ${first}`,
-    ),
-    ...[4, 5].map(
-      (line) => `${line}. a.ts:${line} | First shown for commit ${second}`,
-    ),
+    ...[1, 2, 3].map((line) => `${line}. a.ts:${line} | ${since(first)}`),
+    ...[4, 5].map((line) => `${line}. a.ts:${line} | ${since(second)}`),
   ]);
 });
 
@@ -180,17 +200,18 @@ test("REVIEW-FAIL-LOUD: a review that did not happen forgets nothing, and claims
   expect((await desk.review()).code).toBe(1);
 
   const message = desk.message();
-  expect(message).toContain("The review did not happen: the money");
-  expect(message).toContain(
-    `   First shown for commit ${first}. Its lines are those of commit ${first}.\n   ${DIVISION.problem}`,
-  );
+  expect(message).toContain("**vizzori: the review did not happen.**");
+  expect(message).toContain("Nobody looked whether they are still there.");
+  expect(listed(message)).toEqual([
+    `1. src/price.ts:2 | first shown for commit \`${first}\``,
+  ]);
   expect(message).not.toMatch(/found again|no (new )?findings/i);
 
   await desk.review();
 
-  expect(desk.message()).toContain(
-    `First shown for commit ${first}. Found again.`,
-  );
+  expect(listed(desk.message())).toEqual([
+    `1. src/price.ts:2 | ${since(first)}`,
+  ]);
 });
 
 test("ARCH-FINDING-IDENTITY: the same wrong line in two places is one finding that names both", async () => {
@@ -210,16 +231,16 @@ test("ARCH-FINDING-IDENTITY: the same wrong line in two places is one finding th
 
   const { out } = await desk.review();
 
-  for (const text of [out, desk.message()]) {
-    expect(text).toContain("1 finding, read 1 of 1 files.");
-    expect(text).toContain("1. a.ts:2, a.ts:4\n");
-  }
+  expect(out).toContain("1 finding, read 1 of 1 files.");
+  expect(out).toContain("1. a.ts:2, a.ts:4\n");
+  expect(desk.message()).toContain("**vizzori: 1 finding.**");
+  expect(listedIn(desk.message())[0]?.box).toMatch(/^a\.ts:2, a\.ts:4\n/);
 
   await desk.review();
-  expect(desk.message()).toContain("1. a.ts:2, a.ts:4\n");
+  expect(listedIn(desk.message())[0]?.box).toMatch(/^a\.ts:2, a\.ts:4\n/);
   await desk.review();
   // Only where somebody confirmed it.
-  expect(desk.message()).toContain("1. a.ts:4\n");
+  expect(listedIn(desk.message())[0]?.box).toMatch(/^a\.ts:4\n/);
 });
 
 const block = "read();\ncheck();\ntotal / count;\nwrite();\n}\nread(2);\n}\n";
@@ -265,11 +286,8 @@ test.each([
   async (_how, before, after, lines) => {
     const { message, first } = await afterMoving(before, after);
 
-    expect(message).toContain("No new findings");
-    expect(listed(message)).toEqual([
-      `1. a.ts:${lines} | First shown for commit ${first}`,
-    ]);
-    expect(message).toContain("Found again.");
+    expect(message).toContain("**vizzori: no new findings.**");
+    expect(listed(message)).toEqual([`1. a.ts:${lines} | ${since(first)}`]);
     // As the last review says it: the words before may be about other lines.
     expect(message).toContain(`Wrong in ${lines}.`);
   },
@@ -284,9 +302,9 @@ test.each([
   async (_what, before, after) => {
     const { message } = await afterMoving(before, after);
 
-    expect(message).toContain("1 new finding,");
-    expect(listed(message)).toHaveLength(2);
-    expect(message).toContain("Not found again.");
+    expect(message).toContain("**vizzori: 1 new finding.**");
+    expect(listed(message)).toHaveLength(1);
+    expect(missedIn(message)).toHaveLength(1);
   },
 );
 
@@ -294,10 +312,10 @@ test("REVIEW-INCREMENTAL: of two findings about nearly the same lines, one is th
   // The model takes them for two defects, so nobody hears less than that.
   const { message, first } = await afterMoving([2, 4], [1, 4], [2, 4]);
 
-  expect(message).toContain("1 new finding,");
+  expect(message).toContain("**vizzori: 1 new finding.**");
   expect(listed(message)).toEqual([
-    "1. a.ts:3-6 | Wrong in 3-6",
-    `2. a.ts:4-6 | First shown for commit ${first}`,
+    "1. a.ts:3-6 | Wrong in 3-6.",
+    `2. a.ts:4-6 | ${since(first)}`,
   ]);
 });
 
@@ -320,19 +338,15 @@ test("RULES-REVIEWERS: a reviewer that is off says nothing about what it found b
 test("REVIEW-INCREMENTAL: it stays also when nothing was looked at", async () => {
   const desk = await pullRequestDesk("GitHub", found);
   await desk.review();
-  const onMain = (text: string): void => {
-    desk.repository.write({ ".vizzori/review.yaml": text });
-    desk.repository.commit();
-  };
-  onMain("reviewers:\n  bugs:\n    mood: good\n");
+  desk.host.state.labels = ["vizzori-skip"];
 
-  expect((await desk.review()).code).toBe(1);
+  expect((await desk.review()).code).toBe(0);
 
-  expect(desk.message()).toContain("The review did not happen: ");
+  expect(desk.message()).toContain("**vizzori: not reviewed.**");
   expect(desk.message()).toContain(DIVISION.problem);
   expect(desk.message()).not.toMatch(/found again/i);
 
-  onMain("reviewers:\n  bugs:\n    mode: on\n");
+  desk.host.state.labels = [];
   // As it was before the change.
   desk.push({
     "src/price.ts": "export const share = (total, count) =>\n  total;\n",
@@ -340,7 +354,7 @@ test("REVIEW-INCREMENTAL: it stays also when nothing was looked at", async () =>
 
   expect((await desk.review()).code).toBe(0);
 
-  expect(desk.message()).toContain("Nothing to review: no file differs.");
-  expect(desk.message()).toContain("Not found again.");
-  expect(desk.message()).toContain(DIVISION.problem);
+  expect(desk.message()).toContain("**vizzori: nothing to review.**");
+  expect(desk.message()).toContain("No file differs.");
+  expect(missedIn(desk.message())).toHaveLength(1);
 });

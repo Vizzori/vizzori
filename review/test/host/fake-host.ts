@@ -30,6 +30,15 @@ export interface State {
   head: string;
   baseBranch: string;
   mainBranch: string;
+  labels: readonly string[];
+  fromFork: boolean | "gone";
+  archived: boolean;
+  /** What the token that writes may do, or nothing when the host does not say. */
+  scopes: readonly string[] | undefined;
+  /** Somebody may give it a new value. */
+  writeToken: string;
+  /** The keys of a program that is no person: the host does not tell whose they are. */
+  tokenOfNobody: boolean;
   /** Git is sent to another address, where the same repository lies. */
   gitMoved: boolean;
 }
@@ -89,6 +98,12 @@ export async function startHost(
     head: push(),
     baseBranch: "main",
     mainBranch: "main",
+    labels: [],
+    fromFork: false,
+    archived: false,
+    scopes: undefined,
+    writeToken: WRITE_TOKEN,
+    tokenOfNobody: false,
     gitMoved: false,
   };
   const host: { -readonly [Name in keyof FakeHost]: FakeHost[Name] } = {
@@ -160,13 +175,30 @@ interface Request extends Asked {
 function answerOf(dialect: Dialect, state: State, request: Request): Reply {
   const { method, token, url, body } = request;
   const route = `${method} ${url.pathname}`;
-  const writes = token === WRITE_TOKEN;
+  const writes = token === state.writeToken;
   if (!writes && token !== READ_TOKEN)
     return { status: 401, body: { message: "Bad credentials" } };
   if (route === `GET ${dialect.pullRequest}`)
     return { status: 200, body: dialect.showPullRequest(state) };
   if (route === `GET ${dialect.project}`)
-    return { status: 200, body: { id: 3, default_branch: state.mainBranch } };
+    return {
+      status: 200,
+      body: {
+        id: 3,
+        default_branch: state.mainBranch,
+        archived: state.archived,
+      },
+      headers: state.scopes === undefined ? {} : dialect.scopesIn(state.scopes),
+    };
+  if (route === `GET ${dialect.api}/personal_access_tokens/self`)
+    return state.scopes === undefined
+      ? { status: 404, body: { message: "404 Not found" } }
+      : { status: 200, body: { id: 5, scopes: state.scopes } };
+  if (route === `GET ${dialect.api}/user` && state.tokenOfNobody)
+    return {
+      status: 403,
+      body: { message: "Resource not accessible by integration" },
+    };
   if (route === `GET ${dialect.api}/user`)
     return { status: 200, body: { id: writes ? VIZZORI : 6, login: "it" } };
   if (route === `GET ${dialect.comments}`) return pageOf(dialect, state, url);

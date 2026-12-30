@@ -113,7 +113,9 @@ export async function askModel(
       connection.firstPauseMs * 2 ** (attempt - 1),
     );
     if (askedPauseMs !== undefined)
-      connection.onPause(pauseFor("the model", waitedMs));
+      connection.onPause(
+        pauseFor("the model", waitedMs, connection.address.key),
+      );
     const why = askedPauseMs === undefined ? "no answer" : "asked too often";
     if (attempt >= connection.attempts || paid >= connection.paidAttempts)
       return failed(why, end.detail);

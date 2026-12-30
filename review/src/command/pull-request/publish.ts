@@ -1,30 +1,17 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { keptCode } from "../../code/kept.ts";
 import { CEILINGS } from "../../collect/settings/merge.ts";
-import { readHostAccess, type HostAccess } from "../../host/address.ts";
+import { readWriteAccess, type HostAccess } from "../../host/address.ts";
 import type { PullRequestPlace } from "../../host/code-host.ts";
 import { checkAgain } from "../../publish/check.ts";
 import type { CodePlace } from "../../publish/fetched.ts";
-import {
-  findMessage,
-  writeMessage,
-  type Message,
-} from "../../publish/message.ts";
+import { findMessage } from "../../publish/message.ts";
 import { readOwnCheck } from "../../publish/own-check/mark.ts";
-import {
-  readRecordLine,
-  signerFor,
-  writeRecordLine,
-} from "../../publish/memory/record-line.ts";
-import {
-  compareWithShown,
-  NOTHING_SHOWN,
-  type News,
-  type Result,
-} from "../../publish/memory/shown.ts";
+import { showInvisible } from "../../finding/untrusted.ts";
 import { readRecord } from "../../record/read.ts";
 import { happened } from "../../record/record.ts";
+import { atLeast, parseJson, WHOLE_NUMBER } from "../../shape/shape.ts";
 import { NAME } from "../../reviewer/fields.ts";
 import type { Release } from "../../reviewer/release.ts";
 import {
@@ -34,9 +21,9 @@ import {
   type Answer,
   type Surroundings,
 } from "../answer.ts";
-import { indent, showEarlier, type Paragraph } from "../finding-text.ts";
-import { count, noReview, publicReportOf } from "../report.ts";
 import { releaseFor, stateFolder } from "../review/conduct.ts";
+import { notWritten, putMessage, type Outcome } from "./message/put.ts";
+import { WORDS } from "./message/words.ts";
 import type { MessageSource } from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
 
@@ -56,120 +43,86 @@ export async function publish(
     const release = await releaseFor(surroundings);
     if (!release.ok) return release.answer;
     const { definitions } = release.release;
-    const host = readHostAccess(environment, link, "write");
+    const host = readWriteAccess(environment, link);
     if (!host.ok) return notWritten(host.problem);
-    const { place, key } = host.access;
+    const { place } = host.access;
     const made =
       source.kind === "record"
         ? await fromRecord(source.file, { definitions, place }, surroundings)
-        : fromReason(source);
+        : fromElsewhere(source);
     if (!made.ok) return notWritten(made.problem);
-    const { result, settings, warning, beganAt } = made;
     const ownCheck = await readOwnCheck(
-      result.commit,
+      made.result.commit,
       codeOf(place, surroundings),
       cancel,
     );
-
-    const messages = place.messages(key);
-    const before = await findMessage(messages, patience);
-    if (!before.ok) return notWritten(whyNot(before));
-    const sign = signerFor(key, place);
-    const known =
-      before.value === undefined
-        ? NOTHING_SHOWN
-        : readRecordLine(before.value.record, sign);
-    const memory = known ?? NOTHING_SHOWN;
-    if (beganAt !== undefined && beganAt < memory.beganAt)
-      return notWritten(
-        "it already holds the result of a review that began later.",
-      );
-    const { news, shown } = compareWithShown(memory.shown, result);
-    const record = writeRecordLine(
-      { beganAt: beganAt ?? memory.beganAt, shown },
-      sign,
+    return await putMessage(
+      {
+        ...made,
+        ownCheck,
+        mistake: source.mistake,
+      },
+      host.access,
+      patience,
+      WORDS[source.language ?? "en"],
     );
-    if (record === undefined)
-      return notWritten("there are too many findings to remember.");
-
-    const notices = [
-      ...(known === undefined ? [NOT_KNOWN] : []),
-      ...(warning === undefined ? [] : [warning]),
-    ];
-    const message: Message = {
-      reviewer: made.reviewer,
-      commit: result.commit,
-      settings,
-      changedCheck: ownCheck.changed,
-      record,
-      linked: [...news.fresh, ...news.earlier],
-      report: [
-        ...notices.map((notice) => [notice]),
-        ...(ownCheck.words === undefined ? [] : [[ownCheck.words]]),
-        ...made.report(news),
-      ].map((texts) => texts.map((untrusted) => ({ untrusted }))),
-    };
-    const written = await writeMessage(messages, message, patience);
-    if (!written.ok) return notWritten(whyNot(written));
-    return {
-      code: warning === undefined ? 0 : 1,
-      out: `Message: ${written.value}\n`,
-      err: notices.map((notice) => `${notice}\n`).join(""),
-    };
   } catch (error) {
     return notWritten(cancel.aborted ? "it was stopped." : messageOf(error));
   }
 }
-
-/** Nobody can tell who it was, and a new key makes every old signature worthless. */
-const NOT_KNOWN =
-  "What this message showed before is not known: its record was changed or removed, or the key that writes is a new one. So a finding may come as new again.";
 
 /** `vizzori review publish --check`: a review nobody could be told of would cost as much as any other. */
 export async function checkAccess(
   link: string,
   surroundings: Surroundings,
 ): Promise<Answer> {
-  const host = readHostAccess(surroundings.environment, link, "write");
+  const host = readWriteAccess(surroundings.environment, link);
   if (!host.ok) return { code: 1, err: `${host.problem}\n` };
-  const { place, key } = host.access;
-  const found = await findMessage(
-    place.messages(key),
-    patienceOf(surroundings),
-  );
-  return found.ok ? { code: 0 } : { code: 1, err: `${whyNot(found)}\n` };
+  const { messages } = host.access;
+  const patience = patienceOf(surroundings);
+  const found = await findMessage(messages, patience);
+  if (!found.ok) return { code: 1, err: `${whyNot(found)}\n` };
+  const rights = await messages.rights(patience.signal);
+  // Not every host tells it of every key. Then only the message itself can show it.
+  const { missing, tooMuch } = rights.ok
+    ? rights.value
+    : { missing: undefined, tooMuch: undefined };
+  if (missing !== undefined) return { code: 1, err: `${missing}\n` };
+  if (tooMuch === undefined) return { code: 0, err: `${RIGHTS_NOT_KNOWN}\n` };
+  return {
+    code: 0,
+    err:
+      tooMuch.length === 0
+        ? ""
+        : `The token may do more than a message needs: ${showInvisible(tooMuch.join(", "))}. README.md says what is enough.\n`,
+  };
 }
 
+const RIGHTS_NOT_KNOWN =
+  "The comments can be read. Whether the token may write one, the code host does not say.";
+
 type Made =
-  | {
-      readonly ok: true;
-      /** Nothing when no reviewer came so far. */
-      readonly reviewer: string | undefined;
-      readonly result: Result;
-      readonly settings: Message["settings"];
-      /** In milliseconds. Not known when there is no record of the review. */
-      readonly beganAt: number | undefined;
-      /** For whoever runs vizzori: something is wrong with it. */
-      readonly warning: string | undefined;
-      readonly report: (news: News) => readonly Paragraph[];
-    }
+  | (Outcome & { readonly ok: true })
   | { readonly ok: false; readonly problem: string };
 
-function fromReason({
-  commit,
-  settings,
-  reason,
-}: Extract<MessageSource, { readonly kind: "reason" }>): Made {
+/** A review that did not happen, whatever the reason. */
+function fromElsewhere(
+  source: Exclude<MessageSource, { readonly kind: "record" }>,
+): Made {
+  const { commit, beganAt } = source;
   return {
     ok: true,
     reviewer: undefined,
     result: { commit, happened: false, found: [], most: 0 },
-    settings,
-    beganAt: undefined,
-    warning: undefined,
-    report: ({ earlier }) => [[noReview(reason)], ...showEarlier(earlier)],
+    settings: source.kind === "reason" ? source.settings : undefined,
+    // A time in the future would keep every later review out.
+    beganAt: beganAt === undefined ? undefined : Math.min(beganAt, Date.now()),
+    withheld: 0,
+    about: source,
   };
 }
+
+const HAS_FORMAT = atLeast({ format: WHOLE_NUMBER });
 
 async function fromRecord(
   name: string,
@@ -180,9 +133,15 @@ async function fromRecord(
   surroundings: Surroundings,
 ): Promise<Made> {
   const file = resolve(surroundings.folder, name);
-  const stored = readRecord(await readFile(file, "utf8"));
-  if (stored === undefined)
-    return { ok: false, problem: `${file} is no record that can be read.` };
+  const text = await readFile(file, "utf8");
+  const stored = readRecord(text);
+  if (stored === undefined) {
+    const other = parseJson(text);
+    const what = HAS_FORMAT.holds(other)
+      ? `has the format ${other.format}, and this version of vizzori cannot read it.`
+      : "is no record that can be read.";
+    return { ok: false, problem: `${file} ${what}` };
+  }
   // The record says which definition, and only the release says what that one may report.
   const { id, uses = id } = stored.settings;
   const definition = definitions.get(uses);
@@ -221,12 +180,16 @@ async function fromRecord(
     settings: sources.file ?? "the release",
     // A time in the future would keep every later review out.
     beganAt: Math.min(Date.parse(startedAt), Date.now()),
-    warning:
-      withheld === 0
-        ? undefined
-        : `${count(withheld, "finding")} did not pass the last check. ${withheld === 1 ? "It is" : "They are"} only in the record.`,
-    report: (news) => publicReportOf(record, news),
+    withheld,
+    about: { kind: "record", record, run: runNamed(file) },
   };
+}
+
+/** Only a name we gave: one that a person chose can say anything. */
+function runNamed(file: string): string | undefined {
+  const [, name] =
+    /^(\d{4}-\d\d-\d\dT[\d-]+Z-[0-9a-f]{8})\.json$/.exec(basename(file)) ?? [];
+  return name;
 }
 
 const codeOf = (
@@ -235,9 +198,4 @@ const codeOf = (
 ): CodePlace => ({
   code: keptCode(stateFolder(surroundings), place),
   program: gitOf(surroundings),
-});
-
-const notWritten = (problem: string): Answer => ({
-  code: 1,
-  err: `The message was not written: ${indent(problem).trimStart()}\n`,
 });

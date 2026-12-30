@@ -4,7 +4,7 @@ import {
   type Environment,
   type Key,
 } from "../access/access.ts";
-import type { PullRequestPlace } from "./code-host.ts";
+import type { Messages, PullRequestPlace } from "./code-host.ts";
 import { onGitHub } from "./github.ts";
 import { onGitLab } from "./gitlab.ts";
 
@@ -14,10 +14,22 @@ export interface HostAccess {
   readonly key: Key;
 }
 
+/** What the part that writes needs besides. */
+export interface WriteAccess extends HostAccess {
+  readonly messages: Messages;
+  /** What signs our record. A key of its own stays the same when the one for the host changes. */
+  readonly signs: Key;
+  /** Somebody said whose key it is, because the host does not tell a program. */
+  readonly accountGiven: boolean;
+}
+
 const VARIABLES = {
   read: "VIZZORI_HOST_READ_TOKEN",
   write: "VIZZORI_HOST_WRITE_TOKEN",
 } as const;
+
+const RECORD_KEY = "VIZZORI_RECORD_KEY";
+const ACCOUNT_ID = "VIZZORI_HOST_ACCOUNT_ID";
 
 /**
  * The address of the host comes from the environment, together with its key, and not from the link.
@@ -49,6 +61,47 @@ export function readHostAccess(
       problem: `${link} is no pull request of GitHub and no merge request of GitLab.`,
     };
   return { ok: true, access: { place, key: key.value } };
+}
+
+/** Both variables are for keys that live only an hour or belong to no person, such as those of an app. */
+export function readWriteAccess(
+  environment: Environment,
+  link: string,
+):
+  | { readonly ok: true; readonly access: WriteAccess }
+  | { readonly ok: false; readonly problem: string } {
+  const host = readHostAccess(environment, link, "write");
+  if (!host.ok) return host;
+  const { place, key } = host.access;
+  const signs =
+    environment[RECORD_KEY] === undefined
+      ? { ok: true as const, value: key }
+      : readKey(environment, RECORD_KEY);
+  if (!signs.ok) return signs;
+  const account = environment[ACCOUNT_ID];
+  if (account !== undefined && !/^[1-9]\d{0,14}$/.test(account))
+    return {
+      ok: false,
+      problem: `${ACCOUNT_ID} must be the number of an account.`,
+    };
+  const messages = place.messages(key);
+  return {
+    ok: true,
+    access: {
+      place,
+      key,
+      signs: signs.value,
+      accountGiven: account !== undefined,
+      messages:
+        account === undefined
+          ? messages
+          : {
+              ...messages,
+              account: () =>
+                Promise.resolve({ ok: true, value: Number(account) }),
+            },
+    },
+  };
 }
 
 /** What follows the address of the host in a link. The host itself may lie below a folder. */

@@ -15,6 +15,9 @@ export interface PullRequest {
   readonly baseBranch: string;
   /** The branch the host calls the default one. */
   readonly mainBranch: string;
+  readonly labels: readonly string[];
+  /** Whoever wrote it may have no rights in this repository. */
+  readonly fromFork: boolean;
 }
 
 export interface Comment {
@@ -72,10 +75,19 @@ export function pathInLink(path: string): string {
   return SHOWN_AS_PAGE.test(path) ? `${encoded}?plain=1` : encoded;
 }
 
+/** What a key that writes may do, as far as the host says so. */
+export interface Rights {
+  /** Why it can write no message, when that is certain. */
+  readonly missing: string | undefined;
+  /** What it may do besides, and vizzori never needs. Nothing when the host does not say. */
+  readonly tooMuch: readonly string[] | undefined;
+}
+
 /** All that is ever written to a host. There is no way to approve or to merge in it, on purpose. */
 export interface Messages {
   /** Whose key this is. */
   account(signal: AbortSignal): Promise<HostAnswer<number>>;
+  rights(signal: AbortSignal): Promise<HostAnswer<Rights>>;
   page(number: number, signal: AbortSignal): Promise<HostAnswer<Page>>;
   write(text: SafeText, signal: AbortSignal): Promise<HostAnswer<number>>;
   change(

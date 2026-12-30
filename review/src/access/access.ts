@@ -19,6 +19,11 @@ export class Key {
     return createHmac("sha256", this.#value).update(text).digest("base64");
   }
 
+  /** Tells this key from others, wherever somebody has to know which one it was. It opens nothing. */
+  get name(): string {
+    return this.sign("the name of this key").replace(/\W/g, "").slice(0, 16);
+  }
+
   /** For text from the other side, which may repeat what it was sent. */
   hideIn(text: string): string {
     return text.replaceAll(this.#value, "[key]");
@@ -45,6 +50,13 @@ export type ReadVariable<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problem: string };
 
+const notSet = (
+  name: string,
+): { readonly ok: false; readonly problem: string } => ({
+  ok: false,
+  problem: `${name} is not set.`,
+});
+
 /** Whoever sets it to 1 says that nobody listens on the way. */
 export const ALLOW_HTTP = "VIZZORI_ALLOW_HTTP";
 
@@ -57,6 +69,7 @@ export function readWebAddress(
   name: string,
 ): ReadVariable<string> {
   const value = environment[name] ?? "";
+  if (value === "") return notSet(name);
   const url = plainWebAddress(value);
   if (url === undefined)
     return {
@@ -78,12 +91,13 @@ export function readKey(
   name: string,
 ): ReadVariable<Key> {
   const value = environment[name] ?? "";
+  if (value === "") return notSet(name);
   // A line break at the end is a common slip, and the error about a bad header would show the value.
   return /^[\x21-\x7e]+$/.test(value)
     ? { ok: true, value: new Key(value) }
     : {
         ok: false,
-        problem: `${name} must be set, with no spaces and no line breaks.`,
+        problem: `${name} must have no spaces and no line breaks.`,
       };
 }
 

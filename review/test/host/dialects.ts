@@ -16,6 +16,8 @@ export interface Dialect {
   readonly comments: string;
   readonly change: { readonly method: string; readonly path: string };
   tokenOf(headers: IncomingHttpHeaders): string;
+  /** GitHub says in a header what a classic token may do. */
+  scopesIn(scopes: readonly string[]): Readonly<Record<string, string>>;
   showPullRequest(state: State): object;
   showComment(comment: Comment): object;
   inOrder(all: readonly Comment[], asked: URLSearchParams): readonly Comment[];
@@ -40,11 +42,24 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       path: "/api/v3/repos/shop/till/issues/comments",
     },
     tokenOf: ({ authorization = "" }) => authorization.replace(/^Bearer /, ""),
-    showPullRequest: ({ open, head, baseBranch, mainBranch }) => ({
+    scopesIn: (scopes) => ({ "x-oauth-scopes": scopes.join(", ") }),
+    showPullRequest: ({
+      open,
+      head,
+      baseBranch,
+      mainBranch,
+      labels,
+      fromFork,
+    }) => ({
       number: 12,
       state: open ? "open" : "closed",
       title: "Divide",
-      head: { ref: "my-branch", sha: head },
+      labels: labels.map((name, at) => ({ id: at, name, color: "ededed" })),
+      head: {
+        ref: "my-branch",
+        sha: head,
+        repo: fromFork === "gone" ? null : { id: fromFork ? 4 : 3 },
+      },
       base: {
         ref: baseBranch,
         sha: "0".repeat(40),
@@ -73,13 +88,17 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       path: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
     },
     tokenOf: (headers) => String(headers["private-token"] ?? ""),
-    showPullRequest: ({ open, head, baseBranch }) => ({
+    scopesIn: () => ({}),
+    showPullRequest: ({ open, head, baseBranch, labels, fromFork }) => ({
       iid: 12,
       state: open ? "opened" : "merged",
       title: "Divide",
       sha: head,
       source_branch: "my-branch",
       target_branch: baseBranch,
+      source_project_id: fromFork === "gone" ? null : fromFork ? 4 : 3,
+      target_project_id: 3,
+      labels,
     }),
     showComment: ({ id, author, body }) => ({
       id,

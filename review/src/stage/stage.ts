@@ -30,6 +30,16 @@ export interface StageEnd {
   readonly handedOn: unknown;
 }
 
+/** It was killed, or did not end in its time. What it had left until then is still there. */
+export class StageKilled extends Error {
+  readonly handedOn: unknown;
+
+  constructor(killedBy: string | null, handedOn: unknown) {
+    super(`a step was ended by ${killedBy}`);
+    this.handedOn = handedOn;
+  }
+}
+
 /**
  * Runs one and waits for its end. Told to stop, it gets the time to write its record: what was spent
  * so far must not get lost.
@@ -80,7 +90,7 @@ export function runStage(
     child.on("error", reject);
     child.on("close", (code, killedBy) => {
       end.removeEventListener("abort", stop);
-      if (code === null) reject(new Error(`a step was ended by ${killedBy}`));
+      if (code === null) reject(new StageKilled(killedBy, handedOn));
       else resolve({ code, out, err, handedOn });
     });
   });
@@ -92,6 +102,11 @@ const LONGEST_PAUSE_MS = 60 * 60_000;
  * Whoever took over a stage could stop everybody else with a pause that never ends. After an hour
  * somebody asks again, and is told if it is still too early.
  */
-function believed({ kind, asks, until }: Pause): Pause {
-  return { kind, asks, until: Math.min(until, Date.now() + LONGEST_PAUSE_MS) };
+function believed({ kind, asks, key, until }: Pause): Pause {
+  return {
+    kind,
+    asks,
+    key,
+    until: Math.min(until, Date.now() + LONGEST_PAUSE_MS),
+  };
 }

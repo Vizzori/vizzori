@@ -1,4 +1,4 @@
-import { readSettings } from "../../collect/settings/read.ts";
+import { lastGoodSettings } from "../../collect/settings/repository/last-good.ts";
 import {
   findCommit,
   findRepository,
@@ -11,6 +11,7 @@ import {
   answerAbout,
   conduct,
   didNotHappen,
+  olderSettings,
   orWhyNot,
   pick,
   readTools,
@@ -36,8 +37,9 @@ export function reviewBranch(
     if (!sides.ok) return didNotHappen(sides.problem);
     const { head, base } = sides;
     const from = { ...repository, commit: base };
-    const settings = await readSettings(from, release, cancel);
-    if (!settings.ok) return didNotHappen(settings.problem);
+    const settings = await lastGoodSettings(from, release, cancel);
+    if (settings.mistake !== undefined)
+      surroundings.tell(olderSettings(settings.mistake));
     const picked = pick(settings.reviewers, options);
     if (!picked.ok) return picked.answer;
     const answers: Answer[] = [];

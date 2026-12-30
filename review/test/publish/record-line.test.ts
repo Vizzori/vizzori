@@ -6,6 +6,7 @@ import {
 import type { Memory } from "../../src/publish/memory/shown.ts";
 import { isCommitSha, type CommitSha } from "../../src/git/commit.ts";
 import { createHash } from "node:crypto";
+import { deflateRawSync } from "node:zlib";
 
 const hash = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
@@ -15,6 +16,13 @@ function commit(number: number): CommitSha {
   const name = hash(`commit ${number}`).slice(0, 40);
   if (!isCommitSha(name)) throw new Error("no name of a commit");
   return name;
+}
+
+function memoryIn(line: string): Memory {
+  const read = readRecordLine(line, sign);
+  if (read === undefined || read === "of another version")
+    throw new Error("the line cannot be read");
+  return read;
 }
 
 const linkTo = (at: number): string =>
@@ -41,6 +49,7 @@ function memoryOf(findings: number, words: number): Memory {
         marks: [hash(`line ${at}`).slice(0, 8), ""],
         first: commit(at),
         last: commit(at + 1),
+        missed: false,
         links: [linkTo(at)],
         finding: {
           place,
@@ -59,7 +68,7 @@ function memoryOf(findings: number, words: number): Memory {
 
 test("ARCH-FINDING-IDENTITY: what was shown is read as it was written", () => {
   for (const memory of [memoryOf(0, 0), memoryOf(5, 40)])
-    expect(readRecordLine(writeRecordLine(memory, sign) ?? "", sign)).toEqual(
+    expect(readRecordLine(writeRecordLine(memory, sign).line, sign)).toEqual(
       memory,
     );
 });
@@ -68,32 +77,79 @@ test("ARCH-FINDING-IDENTITY: however many there are, words go and no finding doe
   for (const findings of [20, 60, 150]) {
     const memory = memoryOf(findings, 300);
 
-    const line = writeRecordLine(memory, sign) ?? "";
+    const { line, forgotten } = writeRecordLine(memory, sign);
 
     expect(line.length).toBeLessThan(30_200);
-    const read = readRecordLine(line, sign);
-    expect(read?.shown.map(({ identity }) => identity)).toEqual(
+    expect(forgotten).toBe(0);
+    const read = memoryIn(line);
+    expect(read.shown.map(({ identity }) => identity)).toEqual(
       memory.shown.map(({ identity }) => identity),
     );
     // Links and marks go together with the last words: without them, the finding is still known.
-    expect(read?.shown[0]?.links).toEqual(findings === 150 ? [] : [linkTo(0)]);
-    expect(read?.shown[0]?.marks).toHaveLength(findings === 150 ? 0 : 2);
+    expect(read.shown[0]?.links).toEqual(findings === 150 ? [] : [linkTo(0)]);
+    expect(read.shown[0]?.marks).toHaveLength(findings === 150 ? 0 : 2);
     // As many words as there is room for.
-    expect(read?.shown[0]?.finding.problem.untrusted).toMatch(
+    expect(read.shown[0]?.finding.problem.untrusted).toMatch(
       findings === 150 ? /^…$/ : /^\w{7} .*…$/,
     );
   }
 });
 
-test("with more findings than there is room for, nothing is written", () => {
-  expect(writeRecordLine(memoryOf(2_000, 0), sign)).toBeUndefined();
+test("ARCH-FINDING-IDENTITY: with more findings than there is room for, those not found again go first", () => {
+  const { beganAt, shown } = memoryOf(2_000, 0);
+  // Every second one is not found any more.
+  const memory = {
+    beganAt,
+    shown: shown.map((one, at) => ({ ...one, missed: at % 2 === 1 })),
+  };
+
+  const { line, forgotten } = writeRecordLine(memory, sign);
+
+  expect(line.length).toBeLessThan(30_200);
+  const left = memoryIn(line).shown;
+  expect(forgotten).toBeGreaterThan(1_000);
+  expect(left).toHaveLength(2_000 - forgotten);
+  expect(left.some(({ missed }) => missed)).toBe(false);
+  // The oldest went first.
+  expect(left.at(-1)?.identity).toBe(shown.at(-2)?.identity);
+});
+
+test("ARCH-FINDING-IDENTITY: of a finding that is not found again only its place takes room", () => {
+  const { beganAt, shown } = memoryOf(1, 40);
+
+  const { line } = writeRecordLine(
+    { beganAt, shown: shown.map((one) => ({ ...one, missed: true })) },
+    sign,
+  );
+
+  const [one] = memoryIn(line).shown;
+  expect(one?.finding.problem.untrusted).toBe("…");
+  expect(one?.links).toEqual([linkTo(0)]);
+});
+
+test("REVIEW-INCREMENTAL: an update reads what the version before it wrote, and accuses nobody", () => {
+  const { beganAt, shown } = memoryOf(2, 5);
+  const before = shown.map((one) => ({ ...one, missed: undefined }));
+  const written = (fields: object): string => {
+    const text = deflateRawSync(JSON.stringify(fields)).toString("base64");
+    return `<!-- vizzori: shown ${text} ${sign(text)} -->`;
+  };
+
+  expect(
+    readRecordLine(written({ format: 3, beganAt, shown: before }), sign),
+  ).toEqual({ beganAt, shown });
+  expect(readRecordLine(written({ format: 9, beganAt }), sign)).toBe(
+    "of another version",
+  );
+  // Of our own version, and not as we write it.
+  expect(readRecordLine(written({ format: 4, beganAt }), sign)).toBeUndefined();
 });
 
 test("REVIEW-MESSAGE: a line with another signature is not read", () => {
-  const line = writeRecordLine(memoryOf(1, 5), sign) ?? "";
+  const line = writeRecordLine(memoryOf(1, 5), sign).line;
 
   for (const one of [
-    writeRecordLine(memoryOf(1, 5), (text) => hash(text)) ?? "",
+    writeRecordLine(memoryOf(1, 5), (text) => hash(text)).line,
     line.replace(/ \S+ -->$/, " -->"),
     `${line} `,
     ` ${line}`,
@@ -111,10 +167,10 @@ test("REVIEW-UNTRUSTED: what is no plain address does not come back as a link", 
     "https://host.example/) @somebody",
     "/logout",
   ]) {
-    const line = writeRecordLine(
+    const { line } = writeRecordLine(
       { beganAt: 1, shown: [{ ...one, links: [link] }] },
       sign,
     );
-    expect(readRecordLine(line ?? "", sign)).toBeUndefined();
+    expect(readRecordLine(line, sign)).toBeUndefined();
   }
 });

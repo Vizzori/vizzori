@@ -1,6 +1,10 @@
 import { parseArgs } from "node:util";
 import { isCommitSha } from "../git/commit.ts";
-import type { MessageSource } from "./pull-request/message-source.ts";
+import { LABEL, LANGUAGE } from "../collect/settings/repository/wishes.ts";
+import type {
+  FromSettings,
+  MessageSource,
+} from "./pull-request/message-source.ts";
 
 export const USAGE = `usage: vizzori review --base <branch or commit> --head <branch or commit>
        vizzori review --pull-request <link>
@@ -16,13 +20,16 @@ committed is not reviewed. Nothing in the repository changes.
 
 With a link to a pull request of GitHub or a merge request of GitLab, its code
 is fetched and reviewed, and the result goes into one message there. The next
-review of it writes over the same message. One process reads the code and asks
+review of it writes over the same message, and a new finding of high or medium
+severity gets a comment of one line besides. One process reads the code and asks
 the model, and another one writes the message. Neither gets the keys of the
 other.
 
 A repository can change how it is reviewed in .vizzori/review.yaml. The file is
 read from the main branch, or from the base when two branches are compared, and
-never from the change itself.
+never from the change itself. It also names the label that skips a review, and
+the branches besides the main one to which a pull request may go. A file that
+cannot be read stops nothing: the last one that could be read is used.
 
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new
@@ -39,7 +46,14 @@ against the code again, and what looks like a key is cut out.
   --record <file>         what the message is about
   --reason <text>         in place of a record: why there was no review. It needs
                           --commit <commit>, and may have --settings <commit>
-  --check                 write nothing, only see whether the host would allow it
+                          and --began-at <milliseconds since 1970>
+  --skipped-by <label>    in place of a record: the label that skipped the
+                          review. It needs --commit <commit>, too
+  --language <language>   of the message: en
+  --settings-problem <text>  why older settings were used
+  --check                 write nothing, only see whether the comments can be
+                          read, and whether the token may write one, as far as
+                          the code host says so
 
 review replay: the old pull requests that <folder>/set.yaml lists, to measure
 the reviewer. The model then says which findings are bugs the set knows. What
@@ -76,13 +90,20 @@ A pull request needs three more:
   VIZZORI_HOST_READ_TOKEN   reads the code and the pull request
   VIZZORI_HOST_WRITE_TOKEN  reads and writes comments
 
-Two more are for special cases:
+Two more help when the write token belongs to an app or to a CI job, and not to
+an account made for vizzori:
+  VIZZORI_HOST_ACCOUNT_ID   the number of the account that its comments have
+  VIZZORI_RECORD_KEY        signs what a message remembers. Without it the write
+                            token does, and a new token forgets
+
+Two are for special cases:
   VIZZORI_FETCH_MINUTES     how long the code may take to fetch. Without it: 30
   VIZZORI_ALLOW_HTTP        1 allows an address without https that is not on this
                             computer. The key and the code can be read on the way
 
 Exit code: 0 when all of it happened, whatever was found, or when the settings
-turn the reviewer off; 1 when it did not happen; 2 when the command was not
+turn the reviewer off, when a label skips the review, or when nobody asked for
+one of that branch; 1 when it did not happen; 2 when the command was not
 understood.
 `;
 
@@ -201,29 +222,59 @@ function readPublish(args: readonly string[]): Options {
       reason: { type: "string" },
       commit: { type: "string", default: "" },
       settings: { type: "string" },
+      "began-at": { type: "string" },
+      "skipped-by": { type: "string" },
+      language: { type: "string" },
+      "settings-problem": { type: "string" },
     },
   });
   const { "pull-request": link, check, record, reason } = values;
-  const { commit, settings } = values;
+  const { commit, settings, "began-at": began } = values;
+  const { language, "skipped-by": label } = values;
   if (link === "") return wrong("--pull-request needs a link");
-  const given = [check || undefined, record, reason].filter(
+  const given = [check || undefined, record, reason, label].filter(
     (one) => one !== undefined,
   );
   if (given.length !== 1)
-    return wrong("one of --record, --reason and --check is needed");
+    return wrong(
+      "one of --record, --reason, --skipped-by and --check is needed",
+    );
   if (check) return { kind: "check", link };
+  if (language !== undefined && !LANGUAGE.holds(language))
+    return wrong(`--language must be ${LANGUAGE.called}`);
+  const mistake = values["settings-problem"];
+  const from: FromSettings = { language, mistake };
+  const publish = (source: MessageSource): Options => ({
+    kind: "publish",
+    link,
+    source,
+  });
   if (record === "") return wrong("--record needs the name of a file");
   if (record !== undefined)
-    return { kind: "publish", link, source: { kind: "record", file: record } };
-  if (reason === undefined || reason === "")
-    return wrong("--reason needs a text");
+    return publish({ ...from, kind: "record", file: record });
+  if (reason === "") return wrong("--reason needs a text");
   if (
     !isCommitSha(commit) ||
     (settings !== undefined && !isCommitSha(settings))
   )
-    return wrong("--reason needs the full names of its commits");
-  const source = { kind: "reason", commit, settings, reason } as const;
-  return { kind: "publish", link, source };
+    return wrong(
+      "--reason and --skipped-by need the full names of their commits",
+    );
+  if (began !== undefined && !/^[1-9]\d{0,14}$/.test(began))
+    return wrong("--began-at needs a time in milliseconds");
+  const beganAt = began === undefined ? undefined : Number(began);
+  if (reason !== undefined)
+    return publish({
+      ...from,
+      kind: "reason",
+      commit,
+      settings,
+      reason,
+      beganAt,
+    });
+  return LABEL.holds(label)
+    ? publish({ ...from, kind: "skipped", commit, label, beganAt })
+    : wrong(`--skipped-by needs ${LABEL.called}`);
 }
 
 function readReplay(args: readonly string[]): Options {
