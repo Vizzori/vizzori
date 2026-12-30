@@ -114,7 +114,8 @@ export function reviewWithoutMessage(
         because(reason, picked.reviewers[0]?.sources.file);
         return didNotHappen(reason);
       }
-      const order = { head, base, reviewer };
+      // The same time as in a message without a result: by it the later one of two is known.
+      const order = { head, base, reviewer, beganAt };
       const conducted = await conduct(connection, order, options, surroundings);
       if (conducted.kind === "recorded")
         handOn({ ...from, kind: "record", file: conducted.file });

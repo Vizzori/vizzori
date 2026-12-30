@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { HOSTS, type HostName } from "../host/dialects.ts";
-import { VIZZORI } from "../host/fake-host.ts";
+import { READ_TOKEN, VIZZORI } from "../host/fake-host.ts";
 import {
   pullRequestDesk,
   type PullRequestDesk,
@@ -100,6 +100,35 @@ test.each(HOSTS)(
     expect(first.code).toBe(1);
     expect(first.err).toContain("a review that began later");
     expect(desk.message()).toBe(newer.alone);
+  },
+);
+
+test.each(HOSTS)(
+  "REVIEW-MESSAGE: a review that began before a label skipped a later one does not take its place, on %s",
+  async (name) => {
+    const desk = await pullRequestDesk(
+      name,
+      [findings(about(1, "Older.")), YES],
+      branchOf({}, { "a.ts": "one();\ntwo();\n" }),
+    );
+    let later: Ended | undefined;
+    // The older one has to wait before it has the code, and the later one is done meanwhile.
+    desk.host.trouble = async ({ path, token }, carryOut) => {
+      if (token !== READ_TOKEN || !path.endsWith("/12")) return undefined;
+      desk.host.trouble = () => undefined;
+      const answer = carryOut();
+      desk.host.state.labels = ["vizzori-skip"];
+      later = await desk.review();
+      return answer;
+    };
+
+    const older = await desk.review();
+
+    expect(later?.code).toBe(0);
+    expect(older.code).toBe(1);
+    expect(older.err).toContain("a review that began later");
+    expect(desk.message()).toContain("has the label `vizzori-skip`");
+    expect(desk.messages()).toHaveLength(1);
   },
 );
 

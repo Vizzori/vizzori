@@ -39,6 +39,8 @@ export interface ReviewOrder {
   readonly head: Snapshot;
   readonly base: CommitSha;
   readonly reviewer: Reviewer;
+  /** In milliseconds, when it was ordered before the code was there. The later order counts. */
+  readonly beganAt?: number;
 }
 
 /**
@@ -54,7 +56,7 @@ export async function runReview(
   place: RecordPlace,
   cancel: AbortSignal,
 ): Promise<{ readonly ok: true; readonly record: RunRecord } | StoreProblem> {
-  const startedAt = new Date().toISOString();
+  const startedAt = new Date(order.beganAt ?? Date.now()).toISOString();
   const started = performance.now();
   const { head, base } = order;
   const { definition, sources } = order.reviewer;
