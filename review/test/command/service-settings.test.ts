@@ -25,11 +25,12 @@ async function reviewWith(
   settings: string,
   steps: readonly StubStep[],
   repository = divides(),
+  ...more: readonly string[]
 ): Promise<{ readonly ended: Ended; readonly models: readonly unknown[] }> {
   const desk = await deskWith(steps, repository);
   const file = join(emptyFolder(), "service.yaml");
   writeFileSync(file, settings);
-  const ended = await start(["review", ...BRANCHES], {
+  const ended = await start(["review", ...BRANCHES, ...more], {
     folder: repository.folder,
     environment: { ...desk.environment, VIZZORI_SERVICE_SETTINGS: file },
   }).ended;
@@ -231,4 +232,62 @@ test("RULES-REVIEWERS: settings of the service that the author of a change could
     expect(err).toMatch(/^The review did not happen: VIZZORI_SERVICE_SETTINGS/);
     expect(err).toContain(why);
   }
+});
+
+test("RULES-REVIEWERS: a second entry of a repository is no way around what the service decided", async () => {
+  const settings = [
+    "reviewers:",
+    "  bugs:",
+    '    paths: ["!src/generated/**"]',
+    "    maxFindings: 2",
+    "    limits: { usdPerRun: 1, turns: 9 }",
+  ].join("\n");
+  const wants =
+    "maxFindings: 9, limits: { usdPerRun: 5, turns: 4, minutes: 20 }";
+  const repository = branchOf(
+    {
+      ".vizzori/review.yaml": `reviewers:\n  bugs: { ${wants} }\n  mine: { uses: bugs, ${wants} }\n`,
+    },
+    { "src/a.ts": "a();\n", "src/generated/b.ts": "b();\n" },
+  );
+
+  for (const name of ["bugs", "mine"]) {
+    const { ended } = await reviewWith(
+      settings,
+      [findings()],
+      repository,
+      "--reviewer",
+      name,
+    );
+
+    expect(recordNamedIn(ended).record).toMatchObject({
+      files: { changed: ["src/a.ts"], leftOut: ["src/generated/b.ts"] },
+      settings: {
+        id: name,
+        maxFindings: 2,
+        limits: { microDollars: 1_000_000, turns: 4, timeMs: 1_200_000 },
+      },
+      sources: { maxFindings: { from: "service settings" } },
+    });
+  }
+});
+
+test("RULES-REVIEWERS: what the service turned off stays off, under every name", async () => {
+  const { ended, models } = await reviewWith(
+    "reviewers: { bugs: { mode: off } }",
+    [],
+    branchOf(
+      {
+        ".vizzori/review.yaml":
+          "reviewers:\n  bugs: { mode: on }\n  mine: { uses: bugs, mode: on }\n",
+      },
+      { "src/a.ts": "a();\n" },
+    ),
+  );
+
+  expect(ended.code).toBe(0);
+  expect(models).toEqual([]);
+  expect(recordNamedIn(ended).record).toMatchObject({
+    outcome: { kind: "off" },
+  });
 });

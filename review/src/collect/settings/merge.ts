@@ -59,7 +59,7 @@ export function withEntries(
       tune(
         before?.definition.uses === definition.uses
           ? before
-          : asReleased({ ...definition, id: name }),
+          : newEntry(name, definition, reviewers),
         { wanted, whose, models },
       ),
     );
@@ -73,6 +73,91 @@ export function withEntries(
   }));
   return withClosed(all, closedPaths, { from: whose.from });
 }
+
+/**
+ * An entry that was not there. What whoever runs vizzori decided about this definition holds for it, too:
+ * otherwise a second entry would be a way around it.
+ */
+function newEntry(
+  name: string,
+  definition: ReviewerDefinition,
+  reviewers: readonly Reviewer[],
+): Reviewer {
+  const all = reviewers.filter(
+    (one) => one.definition.uses === definition.uses,
+  );
+  const first =
+    all.find((one) => one.definition.id === definition.id) ?? all[0];
+  if (first === undefined) return asReleased({ ...definition, id: name });
+  /** The strictest of those they decided, or else what the first one has. */
+  const strictest = (of: (one: Reviewer) => Chosen<number>): Chosen<number> =>
+    all
+      .map(of)
+      .filter(({ source }) => isDecided(source))
+      .toSorted((one, other) => one.value - other.value)[0] ?? of(first);
+  const off = all.every(isOffForAll);
+  const on = all.find((one) => !isOffForAll(one)) ?? first;
+  const maxFindings = strictest(({ definition: own, sources }) => ({
+    value: own.maxFindings,
+    source: sources.maxFindings,
+  }));
+  const limit = (of: keyof RunLimits): Chosen<number> =>
+    strictest(({ definition: own, sources }) => ({
+      value: own.limits[of],
+      source: sources.limits[of],
+    }));
+  const limits = {
+    turns: limit("turns"),
+    timeMs: limit("timeMs"),
+    microDollars: limit("microDollars"),
+  };
+  const others = all
+    .flatMap((one) => pathsOf(one))
+    .filter(({ value }) => !first.definition.paths.includes(value));
+  const paths = [
+    ...pathsOf(first),
+    ...new Map(others.map((one) => [one.value, one])).values(),
+  ];
+  return {
+    definition: {
+      ...first.definition,
+      id: name,
+      mode: (off ? first : on).definition.mode,
+      paths: paths.map(({ value }) => value),
+      maxFindings: maxFindings.value,
+      limits: {
+        turns: limits.turns.value,
+        timeMs: limits.timeMs.value,
+        microDollars: limits.microDollars.value,
+      },
+    },
+    sources: {
+      ...first.sources,
+      mode: (off ? first : on).sources.mode,
+      paths: paths.map(({ source }) => source),
+      maxFindings: maxFindings.source,
+      limits: {
+        turns: limits.turns.source,
+        timeMs: limits.timeMs.source,
+        microDollars: limits.microDollars.source,
+      },
+    },
+  };
+}
+
+const isDecided = ({ from }: Source): boolean => from === "service settings";
+
+const isOffForAll = ({ definition, sources }: Reviewer): boolean =>
+  definition.mode === "off" && isDecided(sources.mode);
+
+const pathsOf = ({
+  definition,
+  sources,
+}: Reviewer): readonly Chosen<string>[] =>
+  definition.paths.map((value, at) => ({
+    value,
+    source: sources.paths[at] ?? RELEASE,
+  }));
 
 /** The same reviewers, with more files that none of them may see. */
 export function withClosed(
@@ -117,24 +202,42 @@ export function tune(
     asked === undefined
       ? { value: own, source }
       : { value: asked, source: { from } };
-  const mode = choose(definition.mode, sources.mode, wanted.mode);
+  const ofRepository = from === "settings file";
+  const mode = choose(
+    definition.mode,
+    sources.mode,
+    ofRepository && isOffForAll({ definition, sources })
+      ? undefined
+      : wanted.mode,
+  );
   const model = choose(
     definition.model,
     sources.model,
     wanted.model === undefined ? undefined : models.modelNamed(wanted.model),
   );
   const paths = narrow({ definition, sources }, wanted.paths ?? [], { from });
-  const maxFindings = atMost(
+  /** A repository may ask for less than whoever runs vizzori allows, and not for more. */
+  const number = (
+    ceiling: number,
+    own: Chosen<number>,
+    asked: number | undefined,
+  ): Chosen<number> =>
+    ofRepository && isDecided(own.source) && (asked ?? 0) >= own.value
+      ? own
+      : atMost(ceiling, choose(own.value, own.source, asked));
+  const maxFindings = number(
     CEILINGS.maxFindings,
-    choose(definition.maxFindings, sources.maxFindings, wanted.maxFindings),
+    { value: definition.maxFindings, source: sources.maxFindings },
+    wanted.maxFindings,
   );
   const limit = (
     name: keyof RunLimits,
     asked: number | undefined,
   ): Chosen<number> =>
-    atMost(
+    number(
       CEILINGS.limits[name],
-      choose(definition.limits[name], sources.limits[name], asked),
+      { value: definition.limits[name], source: sources.limits[name] },
+      asked,
     );
   const { minutes, usdPerRun } = wanted.limits ?? {};
   const turns = limit("turns", wanted.limits?.turns);
@@ -191,10 +294,7 @@ function narrow(
   wanted: ReviewerDefinition["paths"],
   source: Source,
 ): readonly Chosen<string>[] {
-  const own = definition.paths.map((value, at) => ({
-    value,
-    source: sources.paths[at] ?? RELEASE,
-  }));
+  const own = pathsOf({ definition, sources });
   const asked = wanted.map((value) => ({ value, source }));
   const only = asked.filter(({ value }) => !leavesOut(value));
   return [
