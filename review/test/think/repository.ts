@@ -3,10 +3,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
@@ -45,7 +45,10 @@ export interface TestRepository {
 
 export function makeRepository(): TestRepository {
   const folder = mkdtempSync(join(tmpdir(), "vizzori-repo-"));
-  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  // Windows removes no folder a program still runs in, and one that was killed needs a moment to go.
+  onTestFinished(() =>
+    rm(folder, { recursive: true, force: true, maxRetries: 20 }),
+  );
   const run = (args: readonly string[], input: string | Buffer = ""): string =>
     execFileSync("git", args, {
       cwd: folder,

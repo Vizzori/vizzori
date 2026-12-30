@@ -15,7 +15,9 @@ export default defineConfig({
     ],
     // Many tests start the command as a process, some of them several times, and on a busy computer
     // that takes seconds. A test about time measures it itself; this only ends one that hangs.
-    testTimeout: 30_000,
+    testTimeout: 60_000,
+    // Removing a database or a folder waits for the disk like everything else.
+    hookTimeout: 60_000,
     // Each of those processes starts git in turn. More at once is not faster, and starves the rest.
     maxWorkers: "50%",
     // No test reaches a real model. If our own address were ever lost, the SDK would go to the
