@@ -78,6 +78,8 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
       ...asVariables(call.secretSettings ?? {}),
     },
     killSignal: "SIGKILL",
+    // On Windows a step of a review has no window, and there each git would open one.
+    windowsHide: true,
     signal: AbortSignal.any([signal, timeout]),
     stdio: ["ignore", "pipe", "pipe"],
   });

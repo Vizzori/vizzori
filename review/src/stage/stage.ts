@@ -43,6 +43,10 @@ export function runStage(
     cwd: folder,
     env: { ...environment },
     stdio: ["ignore", "pipe", "pipe", "ipc"],
+    // On Windows a process takes those it started along when it is killed, except detached ones. The
+    // stage has to outlive us for a moment: it sees that the channel is closed and writes its record.
+    // Elsewhere it outlives us anyway, and detached it would not hear Ctrl+C.
+    detached: process.platform === "win32",
   });
   const stop = (): void => {
     // A word and not a signal: on Windows every signal ends a process at once, record or not. When

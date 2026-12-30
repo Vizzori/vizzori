@@ -89,55 +89,25 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
     expect(desk.messages()).toEqual([]);
   });
 
-  test.runIf(WINDOWS)(
-    "a command that is killed leaves an empty record with the name of an unfinished one (only on Windows: elsewhere the review writes it)",
-    async () => {
-      const desk = await pullRequestDesk(name, [
-        { kind: "nothing", then: "silence" },
-      ]);
-      const { process: running } = desk.start();
-      await vi.waitFor(
-        () => expect(desk.run.requests()).toHaveLength(1),
-        15_000,
-      );
+  test("ARCH-RUN-RECORD: a command that is killed leaves the record of its review", async () => {
+    const desk = await pullRequestDesk(name, [
+      { kind: "nothing", then: "silence" },
+    ]);
+    const { process: running } = desk.start();
+    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 15_000);
 
-      running.kill("SIGKILL");
+    running.kill("SIGKILL");
 
-      await vi.waitFor(() => expect(desk.run.waiting()).toBe(0), 10_000);
-      const runs = join(desk.state, "runs");
-      const [file = "", ...others] = readdirSync(runs);
-      expect(others).toEqual([]);
-      expect(file).toMatch(/\.json\.unfinished$/);
-      expect(readFileSync(join(runs, file), "utf8")).toBe("");
-    },
-  );
-
-  test.skipIf(WINDOWS)(
-    "ARCH-RUN-RECORD: a command that is killed leaves the record of its review (not on Windows: the system ends the review with it)",
-    async () => {
-      const desk = await pullRequestDesk(name, [
-        { kind: "nothing", then: "silence" },
-      ]);
-      const { process: running } = desk.start();
-      await vi.waitFor(
-        () => expect(desk.run.requests()).toHaveLength(1),
-        15_000,
-      );
-
-      running.kill("SIGKILL");
-
-      const runs = join(desk.state, "runs");
-      await vi.waitFor(() => {
-        const [file = ""] = readdirSync(runs);
-        expect(
-          JSON.parse(readFileSync(join(runs, file), "utf8")),
-        ).toMatchObject({
-          outcome: { kind: "stopped", by: "cancelled" },
-        });
-      }, 10_000);
-      expect(desk.messages()).toEqual([]);
-    },
-  );
+    const runs = join(desk.state, "runs");
+    await vi.waitFor(() => {
+      const [file = ""] = readdirSync(runs);
+      expect(file).toMatch(/\.json$/);
+      expect(JSON.parse(readFileSync(join(runs, file), "utf8"))).toMatchObject({
+        outcome: { kind: "stopped", by: "cancelled" },
+      });
+    }, 10_000);
+    expect(desk.messages()).toEqual([]);
+  });
 
   test("what the person asked for reaches the process that reviews", async () => {
     const desk = await pullRequestDesk(name, found);
