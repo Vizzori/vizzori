@@ -118,11 +118,12 @@ function unknownIn(
       else look(value, inside.fields);
     }
   };
-  const limits = (name: string) => (name in OF_LIMITS ? NO_FIELDS : undefined);
+  const limits = (name: string) =>
+    Object.hasOwn(OF_LIMITS, name) ? NO_FIELDS : undefined;
   const entry = (name: string) =>
     name === "limits"
       ? { fields: limits }
-      : name in OF_AN_ENTRY
+      : Object.hasOwn(OF_AN_ENTRY, name)
         ? NO_FIELDS
         : undefined;
   const entriesOf = (reviewers: unknown) => (name: string) =>
@@ -132,7 +133,7 @@ function unknownIn(
   look(document.contents, (name) =>
     name === "reviewers"
       ? { fields: entriesOf(document.get(name)) }
-      : name in TOP
+      : Object.hasOwn(TOP, name)
         ? NO_FIELDS
         : undefined,
   );

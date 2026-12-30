@@ -50,6 +50,24 @@ test.each([
     "reviewers:\n  bugs:\n    limits:\n      closed: [a]\n",
     4,
   ],
+  // Every object of the language has these, and no settings file.
+  ["a name every object has", "version: 1\nconstructor: [customers]\n", 2],
+  ["another such name", "version: 1\n__proto__: [customers]\n", 2],
+  [
+    "such a name below a reviewer",
+    "reviewers:\n  bugs:\n    toString: [customers]\n",
+    3,
+  ],
+  [
+    "such a name below the limits of a reviewer",
+    "reviewers:\n  bugs:\n    limits:\n      valueOf: [customers]\n",
+    4,
+  ],
+  [
+    "such a name in place of a reviewer",
+    "reviewers:\n  constructor: { mode: off }\n",
+    2,
+  ],
   ["one in a list", "reviewers:\n  - closedPaths: [a]\n", 2],
   ["a reviewer nobody knows", "reviewers:\n  bug: { mode: off }\n", 2],
   ["a line that is no YAML", "closedPaths: [b]\nreviewers: [1, 2\n", 3],
