@@ -37,7 +37,7 @@ export interface Work {
   readonly write: (entries: readonly Entry[]) => Promise<string>;
   /** Whether the journal takes this end of a run. */
   readonly fits: (value: unknown) => value is Outcome;
-  /** Is aborted, with the reason, once another core leads. Then every run belongs to that one. */
+  /** Is aborted, with the reason, once another core leads, or this one ends. Then no run is of this one. */
   readonly leads: AbortSignal;
   /** Hears the name of a run at each sign of life from it. */
   readonly alive: (name: string) => void;
@@ -48,13 +48,19 @@ export interface Work {
 }
 
 export interface Led {
-  /** The whole journal, once the task is over. */
+  /** The journal, once the task is over. */
   readonly ended: Promise<readonly Entry[]>;
+  /**
+   * And once nobody has to be asked any more what its runs cost, a day later at most. Until then the task
+   * goes on being led here. Whoever waits only for the end need not listen to it.
+   */
+  readonly priced: Promise<readonly Entry[]>;
   stop(stopped: Stopped): void;
 }
 
 /**
- * Leads one task to its end, from its first entry or from wherever its journal broke off. The engine
+ * Leads one task to its end, from its first entry or from wherever its journal broke off, and one that is
+ * over until it is known what it cost. The engine
  * decides; here it is written down, and only then done.
  */
 export function lead(all: Work, begun: Begun): Led {
@@ -84,6 +90,7 @@ export function lead(all: Work, begun: Begun): Led {
   const halts = new Map<string, (as: Halted) => void>();
   const happened = queue<Happened>();
   const over = new AbortController();
+  const allPriced = new AbortController();
   const nextTry = alarm(() => happened.add({ kind: "due" }));
   const timeEnds = alarm(() => happened.add({ kind: "out of time" }));
   const setAlarms = (): void => {
@@ -91,7 +98,9 @@ export function lead(all: Work, begun: Begun): Led {
     const works = underWay(journal).length > 0 && !isLate(journal);
     timeEnds.set(works ? timeMs - clock.workedMs() : undefined);
     nextTry.set(
-      waits && waits.pauseMs - clock.since(({ kind }) => kind === "waits"),
+      waits && !stopIn(journal)
+        ? waits.pauseMs - clock.since(({ kind }) => kind === "waits")
+        : undefined,
     );
     askCosts();
   };
@@ -106,7 +115,7 @@ export function lead(all: Work, begun: Begun): Led {
       const ended = clock.since(
         (entry) => entry.kind === "ended" && nameOf(entry.run) === nameOf(run),
       );
-      const wait = { forMs: askCostMs - ended, over: over.signal };
+      const wait = { forMs: askCostMs - ended, over: allPriced.signal };
       void costLater(work, name, wait).then((cost) => {
         if (cost) happened.add({ kind: "priced", run, ...cost });
       });
@@ -173,6 +182,15 @@ export function lead(all: Work, begun: Begun): Led {
     if (isLate(journal)) halt(lateIn(flow, journal), LATE_TASK);
   };
 
+  /** What happens until then, one after another. */
+  const hearUntil = async (done: () => boolean): Promise<void> => {
+    while (!done()) {
+      const heard = await before(leads, happened.take());
+      leads.throwIfAborted();
+      if (heard.came) await goOn(heard.value);
+    }
+  };
+
   const toTheEnd = async (): Promise<readonly Entry[]> => {
     try {
       for (const run of underWay(journal)) follow(run, limitIn(journal, run));
@@ -182,12 +200,9 @@ export function lead(all: Work, begun: Begun): Led {
       await goOn(
         carried ? undefined : { kind: "stop", stopped: { by: "an update" } },
       );
-      while (!journal.some(({ kind }) => kind === "closed")) {
-        const heard = await before(leads, happened.take());
-        leads.throwIfAborted();
-        if (heard.came) await goOn(heard.value);
-      }
-      return journal;
+      await hearUntil(() => journal.some(({ kind }) => kind === "closed"));
+      // More may be written into it, and whoever waits for the end gets it as it was then.
+      return [...journal];
     } finally {
       over.abort();
       nextTry.set(undefined);
@@ -198,8 +213,18 @@ export function lead(all: Work, begun: Begun): Led {
     }
   };
 
+  const ended = toTheEnd();
+  const priced = ended
+    .then(async () => {
+      await hearUntil(() => heldIn(journal).length === 0);
+      return journal;
+    })
+    .finally(() => allPriced.abort());
+  // When it broke before the end, `ended` says so. After it, the next core asks again.
+  priced.catch(() => {});
   return {
-    ended: toTheEnd(),
+    ended,
+    priced,
     stop: (stopped) => happened.add({ kind: "stop", stopped }),
   };
 }

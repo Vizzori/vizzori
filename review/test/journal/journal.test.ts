@@ -207,6 +207,39 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     expect((await whole.begin(at("aaaaaa4"), terms)).is).toBe("to lead");
   });
 
+  test("ARCH-CORE-MONEY: after a restart a task that is over is found again until it is known what its runs cost, and the day follows", async () => {
+    const { core } = await makeDatabase();
+    const one = await coreOn(core);
+    const terms = {
+      ...PLAYED_TERMS,
+      microDollars: 1_000,
+      microDollarsADay: 1_500,
+    };
+    const task = await one.journal.begin(WORK, terms);
+    await task.write([
+      { ...PLANNED, limit: { microDollars: 900, timeMs: 1 } },
+      ended({ status: "failed", cause: "broke", microDollars: undefined }),
+      closed,
+    ]);
+    // Whoever led it asks already.
+    expect((await one.whole.open()).unpriced).toEqual([]);
+    const newer = { ...WORK, version: "decade" };
+    expect(await one.whole.begin(newer, terms)).toMatchObject({ spent: 900 });
+    await one.shift.end();
+
+    const { shift, whole } = await coreOn(core);
+    const { tasks, unpriced } = await whole.open();
+    expect(tasks).toEqual([]);
+    expect(unpriced.map(({ name }) => name)).toEqual(["T1"]);
+    expect((await whole.open()).unpriced).toEqual([]);
+    expect((await whole.begin(WORK, terms)).is).toBe("over");
+    await unpriced[0]?.write([
+      { kind: "priced", run: PLANNED.run, microDollars: 100 },
+    ]);
+    expect((await journalOf(shift).open()).unpriced).toEqual([]);
+    expect((await whole.begin(newer, terms)).is).toBe("to lead");
+  });
+
   test("ARCH-CORE-MONEY: a task that nobody can read counts in the day with its own money, and not with that of the next one", async () => {
     const { owner, core } = await makeDatabase();
     const { whole, journal } = await coreOn(core);

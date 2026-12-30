@@ -606,6 +606,26 @@ test("ARCH-CORE-MONEY: the next try waits for what the failed runs cost, also wh
   expect(drawGraph(journal)).not.toContain("held");
 });
 
+test("ARCH-CORE-MONEY: what a run cost is heard also after the task has closed, and nothing else is", () => {
+  const journal = [...counting({ "look.b": [UNANSWERED, ok()] })];
+  expect(journal.at(-1)).toEqual({ kind: "closed", end: "ok" });
+  expect(countedIn(journal, "look")).toBe(10 + 100 + 10);
+  const run = { step: "look", item: "b", number: 1 };
+  const priced = { kind: "priced", run, microDollars: 20 } as const;
+  expect(next(COUNTING, journal, priced)).toEqual([priced]);
+  journal.push(priced);
+  expect(countedIn(journal, "look")).toBe(10 + 20 + 10);
+  const stopped = { by: "a newer task" } as const;
+  for (const happened of [
+    priced,
+    { kind: "due" },
+    { kind: "out of time" },
+    { kind: "stop", stopped },
+    { kind: "late", run },
+  ] as const)
+    expect(next(COUNTING, journal, happened)).toEqual([]);
+});
+
 test("ARCH-CORE-MONEY: when nobody can ever say what the failed runs cost, the task fails for a reason that can pass", () => {
   const journal = counting(BOTH_AWAY, { microDollars: 280 });
   expect(runsIn(journal).filter((run) => run.startsWith("look"))).toEqual([

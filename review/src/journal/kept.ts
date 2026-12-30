@@ -103,6 +103,29 @@ export async function readEntries(
     : { ok: false, problem: "it does not say how it began" };
 }
 
+/**
+ * The tasks that are over and in which a run ended without a price for a reason that can pass, and nobody
+ * has said since what it cost. The engine has the last word on whether it is still asked for.
+ */
+export async function withoutPrice(
+  database: Database,
+): Promise<readonly number[]> {
+  const rows = await database.ask(
+    `select distinct task as number from core.entries as ended
+     where entry ->> 'kind' = 'ended' and not (entry -> 'outcome' ? 'microDollars')
+       and (entry #>> '{outcome,status}' = 'lost' or entry #>> '{outcome,cause}' in ('broke', 'pause'))
+       and exists (
+         select from core.entries where task = ended.task and entry ->> 'kind' = 'closed'
+       ) and not exists (
+         select from core.entries as priced
+         where task = ended.task and entry ->> 'kind' = 'priced'
+           and priced.entry -> 'run' = ended.entry -> 'run'
+       ) order by task`,
+  );
+  return rows.map((row) => checked(row, TASK).number);
+}
+const TASK = objectOf({ number: WHOLE_NUMBER });
+
 /** Until the settings name a time zone. */
 const MIDNIGHT = "date_trunc('day', clock_timestamp(), 'UTC')";
 const MONEY = objectOf({

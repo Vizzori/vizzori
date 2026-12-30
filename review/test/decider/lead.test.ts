@@ -315,7 +315,11 @@ test("CORE-TASK: the pause before another try goes on after a restart, and does 
 });
 
 /** Two reviewers with the sums of a release, and a gateway that goes away while both work. */
-function withoutGateway(begun?: readonly Entry[], askCostMs = 60_000) {
+function withoutGateway(
+  begun?: readonly Entry[],
+  askCostMs = 60_000,
+  leads = new AbortController().signal,
+) {
   const gateway = { away: true };
   const terms = {
     ...termsFor({ reviewers: [{ name: "bugs" }, { name: "naming" }] }),
@@ -324,6 +328,7 @@ function withoutGateway(begun?: readonly Entry[], askCostMs = 60_000) {
     askCostMs,
   };
   const task = reviewOf(CASES["all-well"], {
+    leads,
     begun: begun ?? [{ kind: "begun", terms }],
     unlike: ({ run }) =>
       run.step === "look" && run.number === 1
@@ -371,6 +376,50 @@ test("ARCH-CORE-MONEY: after a restart what the failed runs cost is asked for ag
   second.gateway.away = false;
   await second.task.led.ended;
   expect(second.task.log).toEqual(expect.arrayContaining(LOOKS_AGAIN));
+});
+
+test("ARCH-CORE-MONEY: what the runs of a task cost is asked for also after it was stopped and has closed, and then that is what counts", async () => {
+  const { task, gateway } = withoutGateway();
+  await expect.poll(() => task.log).toContain("ended message/1");
+  task.led.stop({ by: "a newer task" });
+  const ended = await task.led.ended;
+  expect(ended.at(-1)).toEqual({ kind: "closed", end: "stopped" });
+  expect(countedIn(ended, "look")).toBe(4_000_000);
+  gateway.away = false;
+  const priced = await task.led.priced;
+  expect(countedIn(priced, "look")).toBe(800_000);
+  expect(task.log.slice(-2).toSorted()).toEqual([
+    "priced look.bugs/1",
+    "priced look.naming/1",
+  ]);
+
+  // The core was started again before anybody answered.
+  const after = withoutGateway(ended);
+  expect(await after.task.led.ended).toEqual(ended);
+  expect(after.task.log).toEqual([]);
+  after.gateway.away = false;
+  expect(countedIn(await after.task.led.priced, "look")).toBe(800_000);
+  expect(after.task.calls).toEqual([]);
+});
+
+test("ARCH-CORE-MONEY: the asking after the end of a task has an end, too", async () => {
+  const { task } = withoutGateway(undefined, 150);
+  await expect.poll(() => task.log).toContain("ended message/1");
+  task.led.stop({ by: "a newer task" });
+  await task.led.ended;
+  expect(countedIn(await task.led.priced, "look")).toBe(4_000_000);
+  expect(task.log).toContain("priced look.bugs/1");
+});
+
+test("ARCH-CORE-DATABASE: a core that was replaced asks for no price any more", async () => {
+  const leads = new AbortController();
+  const { task } = withoutGateway(undefined, 60_000, leads.signal);
+  await expect.poll(() => task.log).toContain("ended message/1");
+  task.led.stop({ by: "a newer task" });
+  await task.led.ended;
+  const replaced = new Error("another core has led since");
+  leads.abort(replaced);
+  await expect(task.led.priced).rejects.toBe(replaced);
 });
 
 test("ARCH-CORE-MONEY: the wait for what a run cost has an end, and then its whole limit is spent", async () => {

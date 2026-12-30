@@ -190,6 +190,11 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
     journal.push(...more);
   }
   if (journal.at(-1)?.kind !== "closed") problems.add("not closed");
+  for (const run of heldIn(journal)) {
+    const priced = { kind: "priced", run, microDollars: 0 } as const;
+    if (!isDeepStrictEqual(next(flow, journal, priced), [priced]))
+      problems.add("the price of a run is not heard after the end");
+  }
   return { journal, problems: [...problems, ...problemsIn(flow, journal)] };
 }
 

@@ -66,7 +66,9 @@ function hear(
   journal: readonly Entry[],
   happened: Happened,
 ): Entry | undefined {
-  if (journal.some(({ kind }) => kind === "closed")) return undefined;
+  const closed = journal.some(({ kind }) => kind === "closed");
+  // What a run cost may be known only after the end of the task, and the money of the day follows it.
+  if (closed && happened.kind !== "priced") return undefined;
   const stopped = stopIn(journal);
   if (happened.kind === "stop")
     return stopped ? undefined : { kind: "stopped", stopped: happened.stopped };
