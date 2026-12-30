@@ -1,11 +1,13 @@
 import type { Reporter, TestCase, TestModule } from "vitest/node";
 
-type Why = "no Postgres" | "Windows" | "elsewhere" | "unknown";
+type Why = "no Postgres" | "Ctrl+C" | "Windows" | "elsewhere" | "unknown";
 
 /** What a skipped test needs, by where it is and by what its name says. */
 function whySkipped({ fullName, module }: TestCase): Why {
   if (/\(not on Windows: /.test(fullName)) return "Windows";
   if (/\(only on Windows: /.test(fullName)) return "elsewhere";
+  if (/\(not where the tests were told to ignore it\)/.test(fullName))
+    return "Ctrl+C";
   return /\/test\/journal\//.test(module.moduleId.replaceAll("\\", "/"))
     ? "no Postgres"
     : "unknown";
@@ -14,9 +16,11 @@ function whySkipped({ fullName, module }: TestCase): Why {
 const WORDS: Readonly<Record<Why, string>> = {
   "no Postgres":
     "need a Postgres, so nothing is known about the journal: set VIZZORI_TEST_DATABASE_URL, see AGENTS.md",
+  "Ctrl+C":
+    "press Ctrl+C, which the shell told all programs to ignore: PowerShell does not",
   Windows: "need what Windows does not have",
   elsewhere: "are only for Windows",
-  unknown: "do not say why",
+  unknown: "were left out by hand, or do not say why",
 };
 
 /** One line about what did not run. Undefined when all did. */
@@ -26,7 +30,7 @@ export function lineAbout(skipped: readonly Why[]): string | undefined {
     const count = skipped.filter((one) => one === why).length;
     return count === 0 ? [] : [`${count} ${words}`];
   });
-  return `NOT CHECKED: ${skipped.length} tests were skipped. ${parts.join("; ")}.`;
+  return `NOT CHECKED, tests that were skipped: ${skipped.length}. ${parts.join("; ")}.`;
 }
 
 /**

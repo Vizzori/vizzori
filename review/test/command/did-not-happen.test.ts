@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, inject, test, vi } from "vitest";
 import type { StubStep } from "../model/stub.ts";
 import {
   BRANCHES,
@@ -14,7 +14,7 @@ import {
   verdict,
   type Ended,
 } from "./command.ts";
-import { WINDOWS } from "../windows.ts";
+import { pressCtrlC } from "./ctrl-c.ts";
 
 /** Why there was no review. It is said where errors go, and nothing looks like a result. */
 function whyNot({ code, out, err }: Ended): string {
@@ -116,15 +116,15 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
   });
 });
 
-test.skipIf(WINDOWS)(
-  "Ctrl+C ends the review at once, and the record says so (not on Windows: no program can press Ctrl+C there)",
+test.skipIf(!inject("hearsCtrlC"))(
+  "Ctrl+C ends the review at once, and the record says so (not where the tests were told to ignore it)",
   async () => {
     const desk = await deskWith([{ kind: "nothing", then: "silence" }]);
     const { process: running, ended } = desk.start();
     await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
 
+    await pressCtrlC(running);
     const asked = performance.now();
-    running.kill("SIGINT");
     const end = await ended;
 
     expect(whyNot(end)).toMatch("it was stopped");

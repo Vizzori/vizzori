@@ -33,8 +33,9 @@ docker run -d --rm --name vizzori-test-db -e POSTGRES_PASSWORD=test-only -p 127.
 export VIZZORI_TEST_DATABASE_URL=postgres://postgres:test-only@127.0.0.1:55432/postgres
 ```
 
-On Windows the gate runs, too. It skips the few tests of what is not there (Ctrl+C from a program, a
-script in place of git, the mode of a file), and each says so in its name. All of it, from the root in Git Bash:
+On Windows the gate runs, too. It skips the few tests of what is not there (a script in place of git, the
+mode of a file), and each says so in its name. From PowerShell it also presses Ctrl+C; some shells, such as Git
+Bash, may tell all programs to ignore that, and then these tests are skipped, too. All of it, from the root in Git Bash:
 
 ```bash
 MSYS_NO_PATHCONV=1 docker run --rm --init -v "$(pwd -W):/from:ro" \

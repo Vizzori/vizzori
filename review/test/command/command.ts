@@ -43,6 +43,8 @@ export function start(
     env: { PATH: process.env["PATH"] ?? "", ...where.environment },
     stdio: ["ignore", "pipe", "pipe", ...(hear ? ["ipc" as const] : [])],
     timeout: 20_000,
+    // On Windows this gives it a console of its own. Ctrl+C there must not reach the tests.
+    windowsHide: true,
   });
   if (hear) child.on("message", hear);
   let out = "";

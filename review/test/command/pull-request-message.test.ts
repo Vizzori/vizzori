@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, inject, test, vi } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
 import { VIZZORI } from "../host/fake-host.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
 import { DIVISION, findings, recordNamedIn, verdict } from "./command.ts";
-import { WINDOWS } from "../windows.ts";
+import { pressCtrlC } from "./ctrl-c.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
 
@@ -121,8 +121,8 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
     expect(record).toMatchObject({ settings: { limits: { timeMs: 30_000 } } });
   });
 
-  test.skipIf(WINDOWS)(
-    "Ctrl+C leaves the message as it was (not on Windows: no program can press Ctrl+C there)",
+  test.skipIf(!inject("hearsCtrlC"))(
+    "Ctrl+C leaves the message as it was (not where the tests were told to ignore it)",
     async () => {
       const desk = await pullRequestDesk(name, [
         { kind: "nothing", then: "silence" },
@@ -135,7 +135,7 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
         10_000,
       );
 
-      running.kill("SIGINT");
+      await pressCtrlC(running);
 
       const { code, out, err } = await ended;
       expect(code).toBe(1);

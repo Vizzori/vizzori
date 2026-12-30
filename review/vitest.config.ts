@@ -4,7 +4,8 @@ import { SkippedReporter } from "./test/skipped.ts";
 export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
-    // The second one speaks last.
+    globalSetup: ["test/command/hears-ctrl-c.ts"],
+    // Ours speaks last.
     reporters: [
       "default",
       ...(process.env["GITHUB_ACTIONS"] === undefined
