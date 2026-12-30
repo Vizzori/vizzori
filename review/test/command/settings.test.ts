@@ -91,7 +91,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     const [message] = desk.messages();
     expect(message).toContain(`settings of commit \`${main}\``);
     expect(message).toContain("**vizzori: 1 finding.**");
-    expect(message).toContain("Read 1 of 1 changed file at");
+    expect(message).toContain("Read 1 of 2 changed files at");
     expect(message).toContain("1 more was left out");
     expect(message).toContain("Left out by the settings: docs/price.md");
     const file = { from: "settings file" };

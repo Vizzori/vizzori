@@ -108,7 +108,7 @@ function told(record: Told, { commit, news }: Telling, words: Words): Headed {
             ours: [
               words.read(
                 files.read.length,
-                files.changed.length + closed.length,
+                files.changed.length + files.leftOut.length + closed.length,
                 commit,
               ),
               ...(fresh.length === 0

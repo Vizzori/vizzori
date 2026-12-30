@@ -100,6 +100,8 @@ test("REVIEW-MESSAGE: files that were not read are named, those of the check fir
 
   await desk.review();
 
+  // Also those that nobody was to read: "1 of 1" would say that all of it was reviewed.
+  expect(desk.message()).toContain("Read 1 of 32 changed files at commit");
   expect(desk.message()).toMatch(
     /Left out by the settings: ci\/\.gitlab-ci\.yml, a\//,
   );
