@@ -12,6 +12,8 @@ import {
   type Case,
 } from "../../src/decider/review/cases.ts";
 import { contentsOf } from "../../src/decider/review/contents.ts";
+import { termsFor } from "../../src/decider/review/terms.ts";
+import { countedIn } from "../../src/flow/engine/money.ts";
 import { REVIEW } from "../../src/decider/review/flow.ts";
 import { underWay } from "../../src/flow/engine/reading.ts";
 import type { Flow } from "../../src/flow/flow.ts";
@@ -263,6 +265,80 @@ test("CORE-TASK: the pause before another try goes on after a restart, and does 
   expect((await early.led.ended).at(-1)).toEqual({
     kind: "closed",
     end: "stopped",
+  });
+});
+
+/** Two reviewers with the sums of a release, and a gateway that goes away while both work. */
+function withoutGateway(begun?: readonly Entry[], askCostMs = 60_000) {
+  const gateway = { away: true };
+  const terms = {
+    ...termsFor({ reviewers: [{ name: "bugs" }, { name: "naming" }] }),
+    task: "played",
+    pausesMs: [1, 1],
+    askCostMs,
+  };
+  const task = reviewOf(CASES["all-well"], {
+    begun: begun ?? [{ kind: "begun", terms }],
+    unlike: ({ run }) =>
+      run.step === "look" && run.number === 1
+        ? { status: "failed", cause: "broke", microDollars: undefined }
+        : undefined,
+    way: (door) => ({
+      ...door,
+      cost: async () => {
+        if (gateway.away) throw new Error("the gateway does not answer");
+        return { microDollars: 400_000 };
+      },
+    }),
+  });
+  return { task, gateway };
+}
+
+const LOOKS_AGAIN = ["start look.bugs/2", "start look.naming/2"];
+
+test("ARCH-CORE-MONEY: the gateway goes away in the middle, and the second try is paid from the money that was held and came back", async () => {
+  const { task, gateway } = withoutGateway();
+  await expect.poll(() => task.log).toContain("ended message/1");
+  // The pause of one millisecond is long over.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(task.log).not.toContain("another try");
+  gateway.away = false;
+  const journal = await task.led.ended;
+  const again = task.log.indexOf("another try");
+  expect(task.log.slice(0, again)).toEqual(
+    expect.arrayContaining(["priced look.bugs/1", "priced look.naming/1"]),
+  );
+  expect(task.log.slice(again)).toEqual(expect.arrayContaining(LOOKS_AGAIN));
+  expect(contentsOf(journal)).toMatchObject({ end: "ok", gaps: [] });
+  // Twice 0.40 for the runs that failed, and twice 0.40 for those that did it.
+  expect(countedIn(journal, "look")).toBe(1_600_000);
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
+});
+
+test("ARCH-CORE-MONEY: after a restart what the failed runs cost is asked for again", async () => {
+  const first = withoutGateway();
+  await expect.poll(() => first.task.log).toContain("ended message/1");
+  first.task.led.stop({ by: "a newer task" });
+  const journal = await first.task.led.ended;
+  const stopped = journal.findIndex(({ kind }) => kind === "stopped");
+  const second = withoutGateway(journal.slice(0, stopped));
+  second.gateway.away = false;
+  await second.task.led.ended;
+  expect(second.task.log).toEqual(expect.arrayContaining(LOOKS_AGAIN));
+});
+
+test("ARCH-CORE-MONEY: the wait for what a run cost has an end, and then its whole limit is spent", async () => {
+  const { task } = withoutGateway(undefined, 50);
+  const journal = await task.led.ended;
+  expect(journal).toContainEqual({
+    kind: "priced",
+    run: { step: "look", item: "bugs", number: 1 },
+    microDollars: undefined,
+  });
+  expect(journal.at(-1)).toEqual({
+    kind: "closed",
+    end: "failed",
+    cause: "can pass",
   });
 });
 

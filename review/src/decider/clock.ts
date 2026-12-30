@@ -19,8 +19,8 @@ export interface Begun {
 export interface Clock {
   /** Entries that were just written. */
   note(entries: readonly Entry[]): void;
-  /** How long ago the last entry of this kind was written, also while the service did not run. */
-  since(kind: Entry["kind"]): number;
+  /** How long ago the last of these entries was written, also while the service did not run. */
+  since(is: (entry: Entry) => boolean): number;
   /** How long the task was at work, or one run of it. */
   workedMs(run?: Run): number;
 }
@@ -34,8 +34,8 @@ export function clockFrom({ entries, now }: Begun): Clock {
       const stamp = { at: at(), core: now.core };
       times.push(...more.map((entry) => ({ entry, ...stamp })));
     },
-    since: (kind) => {
-      const last = times.findLast(({ entry }) => entry.kind === kind);
+    since: (is) => {
+      const last = times.findLast(({ entry }) => is(entry));
       return last === undefined ? 0 : at() - last.at;
     },
     workedMs: (run) => workedMs(times, { at: at(), core: now.core }, run),

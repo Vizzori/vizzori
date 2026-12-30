@@ -1,5 +1,6 @@
 import type { Fact, Item, Step } from "../flow.ts";
-import type { Because, Entry, Outcome, Run } from "../journal.ts";
+import type { Because, Entry, Outcome, Run, WhyNot } from "../journal.ts";
+import { canPass } from "./reading.ts";
 import { factsOf, ruleFor, type Standing } from "../rules.ts";
 
 /** So often in a row a run may be lost in one try of the task. Then it counts as failed there. */
@@ -58,31 +59,38 @@ export function standingOf(
 ): Branch {
   const tries = triesIn(step.id, part?.item, entries);
   const last = tries.at(-1);
-  const given = entries.some(
-    (entry, at) =>
-      entry.kind === "not started" &&
-      entry.step === step.id &&
-      (entry.item === undefined || entry.item === part?.item) &&
-      // The step before it may do better in this try.
-      (entry.why !== "a step before it failed" || at > since),
-  );
+  /** But when there was a result already, nothing is done again for a better one. */
+  const held = (why: WhyNot, at: number): boolean =>
+    why === "failed runs hold its money" &&
+    !usable(tries.filter((one) => one.at < at));
+  const given = entries.flatMap((entry, at) => {
+    if (
+      entry.kind !== "not started" ||
+      entry.step !== step.id ||
+      (entry.item !== undefined && entry.item !== part?.item)
+    )
+      return [];
+    const passes = held(entry.why, at);
+    // What kept it from starting may be another one in this try.
+    const old = passes || entry.why === "a step before it failed";
+    return at <= since && old ? [] : [{ passes }];
+  });
   // What an earlier run brought stays, also when the next one never began.
-  if (given) return overWith("partial");
+  if (given.length > 0)
+    return {
+      state: "over",
+      end: usable(tries) ? "partial" : "failed",
+      passes: given.some(({ passes }) => passes),
+    };
   const stands = standingBy(step, part, tries);
-  if (stands.state !== "over" || last === undefined || last.at > since)
-    return stands;
+  if (last === undefined || last.at > since) return stands;
+  // It was to follow the run before it at once, and there was no money for it then.
+  if (stands.state === "waits") return { ...stands, because: "another try" };
+  if (stands.state !== "over") return stands;
   const because = anew ?? (stands.passes ? "another try" : undefined);
   return because === undefined
     ? stands
     : { state: "waits", number: last.run.number + 1, after: last.run, because };
-
-  function overWith(end: "partial"): Branch {
-    return {
-      state: "over",
-      end: usable(tries) ? end : "failed",
-      passes: false,
-    };
-  }
 }
 
 /** Where it stands by its own runs. */
@@ -127,7 +135,7 @@ function standingBy(
     return {
       state: "over",
       end: usable(tries) ? well : "failed",
-      passes: canPass(tries),
+      passes: mayPass(tries),
     };
   }
 
@@ -181,13 +189,12 @@ const usable = (tries: readonly Tried[]): boolean =>
  * stays the same however often it is tried. And a run that was there at each of three restarts may be
  * what ends the core, so it does not begin once more by itself.
  */
-function canPass(tries: readonly Tried[]): boolean {
+function mayPass(tries: readonly Tried[]): boolean {
   const own = inThisTry(tries);
   const { outcome } = own.at(-1) ?? {};
-  if (usable(own)) return false;
-  if (outcome?.status === "failed") return outcome.cause === "broke";
+  if (usable(own) || !canPass(outcome)) return false;
   return (
-    outcome?.status === "lost" &&
+    outcome?.status !== "lost" ||
     own.some((one) => one.outcome?.status === "lost" && !one.outcome.by)
   );
 }

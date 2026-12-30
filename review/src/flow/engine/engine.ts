@@ -4,6 +4,8 @@ import {
   cameOf,
   endOf,
   handedBy,
+  hasNoPrice,
+  heldIn,
   isLate,
   originOf,
   stopIn,
@@ -28,6 +30,12 @@ export type Happened =
   | { readonly kind: "ended"; readonly run: Run; readonly outcome: Outcome }
   /** A run that was given up answered after all. */
   | { readonly kind: "late"; readonly run: Run }
+  /** What a run cost that had ended without a price. Undefined when nobody can say it. */
+  | {
+      readonly kind: "priced";
+      readonly run: Run;
+      readonly microDollars: number | undefined;
+    }
   /** The pause before another try is over. */
   | { readonly kind: "due" }
   /** The time of the task is used up. */
@@ -66,11 +74,16 @@ function hear(
     return stopped || isLate(journal) ? undefined : { kind: "out of time" };
   if (happened.kind === "due") {
     const { waits } = tryIn(journal);
-    return waits && !stopped
+    // What the runs before it cost may be what pays for it.
+    return waits && !stopped && heldIn(journal).length === 0
       ? { kind: "another try", number: waits.next }
       : undefined;
   }
   const { run } = happened;
+  if (happened.kind === "priced")
+    return hasNoPrice(run, journal)
+      ? { kind: "priced", run, microDollars: happened.microDollars }
+      : undefined;
   const name = nameOf(run);
   const works = underWay(journal).some((one) => nameOf(one) === name);
   if (happened.kind === "ended")
@@ -133,9 +146,11 @@ function following(flow: Flow, journal: readonly Entry[]): Entry | undefined {
   if (now.waits && !stopped) return undefined;
   // Without the steps it began with, only its runs are left, and each of them has to end.
   if (underWay(journal).length > 0) return undefined;
+  if (stopped) return { kind: "closed", end: "stopped" };
   return {
     kind: "closed",
-    end: stopped === undefined ? sofar.over : "stopped",
+    end: sofar.over,
+    ...(sofar.passes ? { cause: "can pass" as const } : {}),
   };
 }
 
@@ -229,9 +244,17 @@ function inStep(
   // Waiting does not help, and the others need not wait for it.
   if (needs > 0 && needs > most)
     return { ...no, item, from, why: "no money", money: { needs, most } };
-  if (limit.microDollars > 0 && limit.microDollars > freeFor(at, flow, journal))
+  if (needs > 0 && needs > freeFor(at, flow, journal)) {
     // Most runs cost less than was set aside for them, so what is under way may still make room.
-    return busy > 0 ? "waits" : { ...no, item, from, why: "no money" };
+    if (busy > 0) return "waits";
+    const held = needs <= freeFor(at, flow, journal, "hoped");
+    return {
+      ...no,
+      item,
+      from,
+      why: held ? "failed runs hold its money" : "no money",
+    };
+  }
   const run = { step: step.id, item, number: branch.number };
   const { because } = branch;
   return { kind: "planned", run, from, because, limit };

@@ -34,6 +34,9 @@ test.each([
   (count, microDollars) => {
     const terms = termsFor(chosen(count));
     expect(terms).toMatchObject({
+      // An hour of work. The two pauses between the tries are not in it.
+      timeMs: 60 * 60_000,
+      pausesMs: [10 * 60_000, 60 * 60_000],
       microDollars,
       microDollarsADay: 3 * microDollars,
     });

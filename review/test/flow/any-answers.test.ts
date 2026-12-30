@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { next } from "../../src/flow/engine/engine.ts";
-import { underWay } from "../../src/flow/engine/reading.ts";
+import { heldIn, underWay } from "../../src/flow/engine/reading.ts";
 import {
   CAUSES,
   MISSING,
@@ -80,6 +80,7 @@ const anyTerms = (dice: Dice, { steps }: Flow): Terms => ({
   microDollars: dice(2_000),
   timeMs: 1_000,
   microDollarsADay: 1_000_000,
+  askCostMs: 1_000,
   pausesMs: [1_000, 2_000].slice(dice(3)),
   atOnce: 1 + dice(4),
   lists: {
@@ -121,12 +122,18 @@ function anyEnd(dice: Dice, run: Run, { limits }: Terms): Outcome {
 function counted(journal: readonly Entry[]): number {
   let sum = 0;
   const ends = new Map<string, Outcome>();
+  const prices = new Map<string, number | undefined>();
+  for (const entry of journal)
+    if (entry.kind === "priced")
+      prices.set(nameOf(entry.run), entry.microDollars);
   for (const entry of journal)
     if (entry.kind === "ended") ends.set(nameOf(entry.run), entry.outcome);
   for (const entry of journal)
     if (entry.kind === "planned")
       sum +=
-        ends.get(nameOf(entry.run))?.microDollars ?? entry.limit.microDollars;
+        ends.get(nameOf(entry.run))?.microDollars ??
+        prices.get(nameOf(entry.run)) ??
+        entry.limit.microDollars;
   return sum;
 }
 
@@ -143,6 +150,14 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
   const journal: Entry[] = [{ kind: "begun", terms }];
   journal.push(...next(flow, journal));
   while (journal.at(-1)?.kind !== "closed") {
+    const [held] = heldIn(journal);
+    if (held && (dice(4) === 0 || underWay(journal).length === 0)) {
+      const most = terms.limits[held.step]?.microDollars ?? 0;
+      const microDollars = dice(3) === 0 ? undefined : dice(most + 1);
+      const priced = { kind: "priced", run: held, microDollars } as const;
+      journal.push(...next(flow, journal, priced));
+      continue;
+    }
     if (underWay(journal).length === 0) {
       const due = next(flow, journal, { kind: "due" });
       if (due.length === 0) break;

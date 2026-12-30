@@ -151,6 +151,36 @@ export async function answersLate(
 }
 
 /**
+ * What a run cost that failed because somebody did not answer. They are asked until they do, and for
+ * `forMs` at most: then nobody can say it. Without an answer when it was `over` before.
+ */
+export async function costLater(
+  { door, fits, answerMs, graceMs }: Way,
+  name: string,
+  { forMs, over }: { readonly forMs: number; readonly over: AbortSignal },
+): Promise<{ readonly microDollars: number | undefined } | undefined> {
+  const ends = AbortSignal.any([over, AbortSignal.timeout(waitable(forMs))]);
+  while (!ends.aborted) {
+    const said = await answerTo(() => door.cost(name), answerMs, ends);
+    const cost = said.came ? costIn(said.value, fits) : undefined;
+    if (cost) return cost;
+    await pause(graceMs, ends);
+  }
+  return over.aborted ? undefined : { microDollars: undefined };
+}
+
+/** Nothing when it is no price. What is left out is no price either: only `undefined` says so. */
+function costIn(
+  value: unknown,
+  fits: Way["fits"],
+): { readonly microDollars: number | undefined } | undefined {
+  if (typeof value !== "object" || value === null || !("microDollars" in value))
+    return undefined;
+  const price = { status: "lost", microDollars: value.microDollars };
+  return fits(price) ? { microDollars: price.microDollars } : undefined;
+}
+
+/**
  * One result that the journal does not take is the failure of one run, and not the end of the task.
  * Its price counts when that alone is good.
  */

@@ -55,6 +55,7 @@ export function termsFor(chosen: Chosen): Omit<Terms, "task"> {
     microDollarsADay,
     timeMs: minutes(60),
     pausesMs: PAUSES_MS,
+    askCostMs: minutes(24 * 60),
     atOnce: Math.max(4, chosen.reviewers.length),
     lists: {
       [REVIEWERS]: chosen.reviewers.map(({ name }) => ({ item: name })),

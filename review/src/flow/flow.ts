@@ -1,4 +1,7 @@
-/** Why a run gave less than it was asked for, or nothing. A program says it, never an agent. */
+/**
+ * Why a run gave less than it was asked for, or nothing. A program says it, never an agent. `broke`:
+ * somebody it needs did not answer.
+ */
 export const CAUSES = ["broke", "refused", "limit", "unreadable"] as const;
 export type Cause = (typeof CAUSES)[number];
 

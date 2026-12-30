@@ -115,6 +115,16 @@ export const CASES = {
       "look.naming": [SILENT, SILENT, NOTHING],
     },
   },
+  "price-not-known": {
+    ends: {
+      ...BUG,
+      "look.naming": [
+        { ...SILENT, microDollars: undefined },
+        { ...SILENT, microDollars: undefined },
+        NOTHING,
+      ],
+    },
+  },
   "session-too-long": {
     ends: {
       "look.bugs": [
@@ -160,6 +170,7 @@ export const PLAYED_TERMS: Terms = {
   microDollarsADay: 12_000_000,
   timeMs: 3_600_000,
   pausesMs: PAUSES_MS,
+  askCostMs: 86_400_000,
   atOnce: 4,
   lists: { [REVIEWERS]: [{ item: "bugs" }, { item: "naming" }] },
   limits: {

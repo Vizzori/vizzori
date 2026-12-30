@@ -125,6 +125,10 @@ const EXPECTED: Readonly<Record<CaseName, readonly [string, object]>> = {
     `${LOOKED} look.bugs/2 look.naming/2 message/1 look.bugs/3 look.naming/3 sort/1 verify.f1/1 select/1 message/2`,
     { end: "ok", shown: ["f1"], gaps: [], tries: { number: 2, of: 3 } },
   ],
+  "price-not-known": [
+    `${LOOKED} look.naming/2 sort/1 verify.f1/1 select/1 message/1 look.naming/3 sort/2 select/2 message/2`,
+    { end: "ok", shown: ["f1"], gaps: [], tries: { number: 2, of: 3 } },
+  ],
   "session-too-long": [
     VERIFIED,
     {

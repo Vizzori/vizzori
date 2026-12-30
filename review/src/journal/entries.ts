@@ -209,6 +209,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     microDollarsADay: AMOUNT,
     timeMs: AMOUNT,
     pausesMs: listOf(AMOUNT),
+    askCostMs: AMOUNT,
     atOnce: WHOLE_NUMBER,
     limits: eachOf(BRANCH, LIMIT),
     lists: eachOf(
@@ -255,6 +256,11 @@ function formsWith(objectOf: ObjectOf): Forms {
       run: RUN,
       outcome,
     }),
+    priced: objectOf<OfKind<"priced">>({
+      kind: oneOf(["priced"]),
+      run: RUN,
+      microDollars: maybe(AMOUNT),
+    }),
     reacted: objectOf<OfKind<"reacted">>({
       kind: oneOf(["reacted"]),
       run: RUN,
@@ -298,6 +304,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     closed: objectOf<OfKind<"closed">>({
       kind: oneOf(["closed"]),
       end: oneOf(["ok", "partial", "failed", "stopped"]),
+      cause: maybe(oneOf(["can pass"])),
     }),
   };
 

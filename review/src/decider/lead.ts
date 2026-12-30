@@ -1,5 +1,6 @@
 import { next, type Happened } from "../flow/engine/engine.ts";
 import {
+  heldIn,
   isLate,
   stopIn,
   termsOf,
@@ -21,6 +22,7 @@ import type { Door, Order } from "./door.ts";
 import {
   answersLate,
   before,
+  costLater,
   endOfRun,
   LATE_TASK,
   STOPPED,
@@ -59,7 +61,7 @@ export function lead(all: Work, begun: Begun): Led {
   const { write, leads } = all;
   const work = { ...all, door: whileLeading(all) };
   const journal = begun.entries.map(({ entry }) => entry);
-  const { task, flow: began, timeMs } = termsOf(journal);
+  const { task, flow: began, timeMs, askCostMs } = termsOf(journal);
   const carried = all.flows.find(
     ({ name, version }) => name === began.name && version === began.version,
   );
@@ -88,7 +90,27 @@ export function lead(all: Work, begun: Begun): Led {
     const { waits } = tryIn(journal);
     const works = underWay(journal).length > 0 && !isLate(journal);
     timeEnds.set(works ? timeMs - clock.workedMs() : undefined);
-    nextTry.set(waits && waits.pauseMs - clock.since("waits"));
+    nextTry.set(
+      waits && waits.pauseMs - clock.since(({ kind }) => kind === "waits"),
+    );
+    askCosts();
+  };
+
+  const asked = new Set<string>();
+  /** Beside all else: a repeat that still fits does not wait for it. */
+  const askCosts = (): void => {
+    for (const run of heldIn(journal)) {
+      const name = nameOutside(run);
+      if (asked.has(name)) continue;
+      asked.add(name);
+      const ended = clock.since(
+        (entry) => entry.kind === "ended" && nameOf(entry.run) === nameOf(run),
+      );
+      const wait = { forMs: askCostMs - ended, over: over.signal };
+      void costLater(work, name, wait).then((cost) => {
+        if (cost) happened.add({ kind: "priced", run, ...cost });
+      });
+    }
   };
 
   const follow = (run: Run, limit: Limit, order?: Order): void => {

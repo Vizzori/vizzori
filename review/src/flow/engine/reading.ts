@@ -50,6 +50,49 @@ export function endOf(
   return undefined;
 }
 
+/**
+ * Whether a run failed for a reason that can pass. All else stays the same however often it is tried.
+ */
+export const canPass = (outcome: Outcome | undefined): boolean =>
+  outcome?.status === "lost" ||
+  (outcome?.status === "failed" && outcome.cause === "broke");
+
+const pricedIn = (run: Run, journal: readonly Entry[]) =>
+  journal.find(
+    (entry): entry is Extract<Entry, { kind: "priced" }> =>
+      entry.kind === "priced" && nameOf(entry.run) === nameOf(run),
+  );
+
+/** What a run cost, whenever that was learned. */
+export const costOf = (
+  run: Run,
+  journal: readonly Entry[],
+): number | undefined =>
+  endOf(run, journal)?.microDollars ?? pricedIn(run, journal)?.microDollars;
+
+/** Whether this run ended without a price, and nobody was heard about it since. */
+export function hasNoPrice(run: Run, journal: readonly Entry[]): boolean {
+  const end = endOf(run, journal);
+  return (
+    end !== undefined &&
+    end.microDollars === undefined &&
+    pricedIn(run, journal) === undefined
+  );
+}
+
+/**
+ * The runs whose limit is held: they failed because somebody did not answer, and that one may still say
+ * what they cost.
+ */
+export const heldIn = (journal: readonly Entry[]): readonly Run[] =>
+  journal.flatMap((entry) =>
+    entry.kind === "ended" &&
+    canPass(entry.outcome) &&
+    hasNoPrice(entry.run, journal)
+      ? [entry.run]
+      : [],
+  );
+
 /** Which try of the task this is. */
 export interface Try {
   readonly number: number;

@@ -1,4 +1,5 @@
-import { endOf, termsOf, tryIn } from "../engine/reading.ts";
+import { countedIn } from "../engine/money.ts";
+import { costOf, endOf, heldIn, termsOf, tryIn } from "../engine/reading.ts";
 import {
   branchOf,
   nameOf,
@@ -6,6 +7,7 @@ import {
   type Limit,
   type NotStarted,
   type Outcome,
+  type Run,
 } from "../journal.ts";
 
 type Planned = Extract<Entry, { kind: "planned" }>;
@@ -69,10 +71,7 @@ function headline(
   const of = pausesMs.length + 1;
   let end = waits ? `waits for try ${waits.next} of ${of}` : "under way";
   let by = "";
-  let counted = 0;
   for (const entry of journal) {
-    if (entry.kind === "planned")
-      counted += countedFor(endOf(entry.run, journal), entry.limit);
     if (entry.kind === "stopped") {
       const { stopped } = entry;
       by = ` by ${stopped.by === "a person" ? (names.get(stopped.person) ?? stopped.by) : stopped.by}`;
@@ -80,11 +79,11 @@ function headline(
     if (entry.kind === "closed") ({ end } = entry);
   }
   const tries = number > 1 ? `, try ${number} of ${of}` : "";
-  return `${task}, ${flow.name} ${flow.version}: ${end}${by}${tries}, ${dollars(counted)} of ${dollars(microDollars)}`;
+  const held = countedIn(journal) - countedIn(journal, undefined, "hoped");
+  const waiting =
+    heldIn(journal).length > 0 ? `, ${dollars(held)} of it held` : "";
+  return `${task}, ${flow.name} ${flow.version}: ${end}${by}${tries}, ${dollars(countedIn(journal))} of ${dollars(microDollars)}${waiting}`;
 }
-
-const countedFor = (outcome: Outcome | undefined, limit: Limit): number =>
-  outcome?.microDollars ?? limit.microDollars;
 
 function nodeOf(
   { run, from, because, limit }: Planned,
@@ -94,7 +93,7 @@ function nodeOf(
   const outcome = endOf(run, journal);
   const why = because === "flow" ? "" : ` because of ${because}`;
   const lines = [
-    `${name}${why}: ${endingOf(outcome)}${priceOf(outcome, limit)}`,
+    `${name}${why}: ${endingOf(outcome)}${priceOf(run, limit, journal)}`,
     ...detailsOf(outcome, name),
   ];
   for (const entry of journal) {
@@ -146,13 +145,15 @@ function endingOf(outcome: Outcome | undefined): string {
 }
 
 /** A program costs nothing, and says nothing about it. */
-function priceOf(outcome: Outcome | undefined, limit: Limit): string {
+function priceOf(run: Run, limit: Limit, journal: readonly Entry[]): string {
   if (limit.microDollars === 0) return "";
   const most = dollars(limit.microDollars);
-  if (outcome === undefined) return `, at most ${most}`;
-  return outcome.microDollars === undefined
-    ? `, price unknown, ${most} counted`
-    : `, ${dollars(outcome.microDollars)} of ${most}`;
+  if (endOf(run, journal) === undefined) return `, at most ${most}`;
+  const cost = costOf(run, journal);
+  if (cost !== undefined) return `, ${dollars(cost)} of ${most}`;
+  return heldIn(journal).some((one) => nameOf(one) === nameOf(run))
+    ? `, price not known yet, ${most} held`
+    : `, price unknown, ${most} counted`;
 }
 
 function detailsOf(

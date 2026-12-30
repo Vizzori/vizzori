@@ -124,6 +124,11 @@ export interface Terms {
    * Before each further try of what failed for a reason that can pass. Without any there is one try.
    */
   readonly pausesMs: readonly number[];
+  /**
+   * So long the core asks what a run cost that failed because somebody did not answer. After that its
+   * whole limit counts as spent, so that the wait for the next try has an end.
+   */
+  readonly askCostMs: number;
   /** How many runs go on at the same time. */
   readonly atOnce: number;
   /** By the name of a branch, such as `look.bugs`, or of a step, for all of its branches. */
@@ -153,6 +158,7 @@ export interface Origin {
 /** Why something was not started. Entries stay for good, so a reason is only ever added. */
 export const WHY_NOT = [
   "no money",
+  "failed runs hold its money",
   "no time",
   "a step before it failed",
   "stopped",
@@ -193,6 +199,15 @@ export type Entry =
       readonly limit: Limit;
     }
   | { readonly kind: "ended"; readonly run: Run; readonly outcome: Outcome }
+  /**
+   * What a run cost, learned after its end: nothing when it never came so far that it could spend.
+   * Undefined when nobody can say it. Then its whole limit is spent.
+   */
+  | {
+      readonly kind: "priced";
+      readonly run: Run;
+      readonly microDollars: number | undefined;
+    }
   /** What follows the answer of a run, by which place in which rule. */
   | {
       readonly kind: "reacted";
@@ -216,4 +231,9 @@ export type Entry =
   /** A result of a run that another one has replaced. It counts for nothing. */
   | { readonly kind: "too late"; readonly run: Run }
   | { readonly kind: "stopped"; readonly stopped: Stopped }
-  | { readonly kind: "closed"; readonly end: End };
+  | {
+      readonly kind: "closed";
+      readonly end: End;
+      /** Something in it failed for a reason that can pass, so whoever asks again later may get more. */
+      readonly cause?: "can pass";
+    };

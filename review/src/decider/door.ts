@@ -32,6 +32,12 @@ export interface Door {
    */
   stop(name: string): Promise<void>;
   state(name: string): Promise<State>;
+  /**
+   * What a run cost that ended without a price, as `{ microDollars }`: zero when it never came so far
+   * that it could spend, and undefined when nobody can ever say. As long as it is only not known yet,
+   * this fails. It comes from outside, too.
+   */
+  cost(name: string): Promise<unknown>;
   /** How it ended, once it has. It comes from outside, so it counts only after a check. */
   result(name: string): Promise<unknown>;
 }

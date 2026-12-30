@@ -12,7 +12,11 @@ export interface StandIn {
 }
 
 /** Takes the place of whoever does the work. It knows only what it is told through the door. */
-export function standIn(behaves: (order: Order) => Behaviour): StandIn {
+export function standIn(
+  behaves: (order: Order) => Behaviour,
+  /** What a run cost that had ended without a price. It throws as long as that is not known. */
+  cost: (name: string) => number | undefined = () => undefined,
+): StandIn {
   const calls: string[] = [];
   const runs = new Map<string, Kept>();
   const never = new Set<string>();
@@ -61,6 +65,12 @@ export function standIn(behaves: (order: Order) => Behaviour): StandIn {
       if (run === undefined) return "unknown";
       return run.outcome === undefined ? "under way" : "ended";
     },
+    cost: async (name) => ({
+      // One that nobody knows never came so far that it could spend.
+      microDollars: runs.has(name)
+        ? (runs.get(name)?.outcome?.microDollars ?? cost(name))
+        : 0,
+    }),
     result: async (name) => {
       const { outcome } = runOf(name);
       if (outcome === undefined) throw new Error(`${name} has not ended`);
