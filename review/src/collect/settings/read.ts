@@ -55,10 +55,12 @@ export async function readSettings(
   const read = readSettingsFile(text, release);
   if (!read.ok)
     return refused(`${SETTINGS_FILE}, line ${read.line}`, read.problem);
-  const reviewers = withEntries(release, read.reviewers, {
-    from: "settings file",
-    commit: at.commit,
-  });
+  const { reviewers: wanted, closedPaths } = read;
+  const reviewers = withEntries(
+    release,
+    { entries: wanted, closedPaths },
+    { from: "settings file", commit: at.commit },
+  );
   const on = reviewers.filter(({ definition }) => definition.mode === "on");
   return on.length > MOST_ON
     ? refused(

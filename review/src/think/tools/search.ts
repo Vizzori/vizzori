@@ -1,13 +1,24 @@
 import { type RepoPath, ROOT, shownPath, toRepoPath } from "../../git/path.ts";
 import { searchText } from "../../git/search.ts";
 import { findEntry, type Snapshot } from "../../git/snapshot.ts";
-import { absent, BAD_PATH } from "./answers.ts";
+import { absent, BAD_PATH, closed, type Reach } from "./answers.ts";
 import { defineTool, shorten, type Tool } from "./tool.ts";
 
 const MAX_MATCHES = 100;
 const MAX_LINE_LENGTH = 300;
 
-export function searchTool(snapshot: Snapshot): Tool {
+export function searchTool(snapshot: Snapshot, reach: Reach): Tool {
+  /** Nothing found there does not mean that nothing is there. */
+  const notSearched = (under: RepoPath | undefined): readonly string[] => {
+    const inside = [...reach.closed.files].filter(
+      (path) => under === undefined || path.startsWith(`${under}/`),
+    ).length;
+    return inside === 0
+      ? []
+      : [
+          `${inside} closed ${inside === 1 ? "file was" : "files were"} not searched. No tool opens ${inside === 1 ? "it" : "them"}.`,
+        ];
+  };
   return defineTool(
     {
       name: "search",
@@ -40,6 +51,7 @@ export function searchTool(snapshot: Snapshot): Tool {
         const path = toRepoPath(input.path);
         if (path === undefined) return BAD_PATH;
         if (path !== ROOT) {
+          if (reach.closed.files.has(path)) return closed(path, reach);
           if ((await findEntry(snapshot, path, signal)) === undefined)
             return absent(path);
           under = path;
@@ -47,7 +59,7 @@ export function searchTool(snapshot: Snapshot): Tool {
       }
       const found = await searchText(
         snapshot,
-        { pattern, regex, under },
+        { pattern, regex, under, closed: reach.closed },
         signal,
       );
       switch (found.kind) {
@@ -63,7 +75,10 @@ export function searchTool(snapshot: Snapshot): Tool {
           };
         case "matches": {
           if (found.matches.length === 0 && !found.cut)
-            return { ok: true, text: "Nothing found." };
+            return {
+              ok: true,
+              text: ["Nothing found.", ...notSearched(under)].join("\n"),
+            };
           const lines = found.matches
             .slice(0, MAX_MATCHES)
             .map(
@@ -75,6 +90,7 @@ export function searchTool(snapshot: Snapshot): Tool {
               "There are more matches. Narrow the pattern or give a path.",
             );
           }
+          lines.push(...notSearched(under));
           return { ok: true, text: lines.join("\n") };
         }
       }

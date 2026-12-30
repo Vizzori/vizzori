@@ -7,23 +7,19 @@ import {
   type Tool,
   type ToolAnswer,
 } from "./tool.ts";
-import { absent, BAD_PATH } from "./answers.ts";
+import {
+  absent,
+  BAD_PATH,
+  closed,
+  type Reach,
+  type Reading,
+} from "./answers.ts";
 
 const MAX_FILE_BYTES = 5_000_000;
 const MAX_LINES = 1_000;
 const MAX_CHARACTERS = 60_000;
 
-/** Lines of a file that the model has seen. */
-export interface Reading {
-  readonly path: string;
-  readonly from: number;
-  readonly to: number;
-}
-
-export function readFileTool(
-  snapshot: Snapshot,
-  onRead: (reading: Reading) => void,
-): Tool {
+export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
   return defineTool(
     {
       name: "read_file",
@@ -48,6 +44,7 @@ export function readFileTool(
     async (input, signal) => {
       const path = toRepoPath(input.path);
       if (path === undefined || path === ROOT) return BAD_PATH;
+      if (reach.closed.files.has(path)) return closed(path, reach);
       const entry = await findEntry(snapshot, path, signal);
       if (entry === undefined) return absent(path);
       const name = shownPath(path);
@@ -80,7 +77,7 @@ export function readFileTool(
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
           const shown = showLines(name, content.toString("utf8"), { from, to });
-          if (shown.lines !== undefined) onRead({ path, ...shown.lines });
+          if (shown.lines !== undefined) reach.onRead({ path, ...shown.lines });
           return shown.answer;
         }
       }

@@ -27,6 +27,7 @@ import {
   type FinderEnd,
 } from "./finder/finder.ts";
 import { readOnlyTools } from "./read-only-tools.ts";
+import type { Reach } from "./tools/answers.ts";
 import { selectFindings } from "./selection.ts";
 import { toldToVerifier } from "./verifier/verifier.ts";
 import { verifyFindings } from "./verifier/verify-findings.ts";
@@ -87,9 +88,15 @@ export function instructionsHash(
   definition: ReviewerDefinition,
   head: Snapshot,
 ): string {
-  const tools = readOnlyTools(head, () => {}).map(
-    ({ name, description, inputSchema }) => [name, description, inputSchema],
-  );
+  const tools = readOnlyTools(head, {
+    closed: { patterns: [], files: new Set() },
+    onRead: () => {},
+    onClosed: () => {},
+  }).map(({ name, description, inputSchema }) => [
+    name,
+    description,
+    inputSchema,
+  ]);
   const told = JSON.stringify([
     toldToFinder(definition),
     toldToVerifier(definition.verifier),
@@ -111,28 +118,53 @@ type Result = Pick<
 
 async function review(
   connection: ModelConnection,
-  { head, base, reviewer: { definition } }: ReviewOrder,
+  order: ReviewOrder,
   meter: RunMeter,
 ): Promise<Result> {
-  if (definition.mode === "off") return without({ kind: "off" });
+  if (order.reviewer.definition.mode === "off") return without({ kind: "off" });
+  const asked = new Set<string>();
+  const onClosed = (path: string): void => void asked.add(path);
+  const { files, ...result } = await think(
+    connection,
+    { ...order, onClosed },
+    meter,
+  );
+  return { ...result, files: { ...files, closedAsked: [...asked] } };
+}
+
+/** What both agents make of the change. */
+async function think(
+  connection: ModelConnection,
+  {
+    head,
+    base,
+    reviewer: { definition },
+    onClosed,
+  }: ReviewOrder & Pick<Reach, "onClosed">,
+  meter: RunMeter,
+): Promise<Result> {
   let change: Change | undefined;
   try {
-    const { paths, kinds, verifier, maxFindings } = definition;
-    const got = await readChange(head, { base, paths }, meter.signal);
+    const { paths, closedPaths, kinds, verifier, maxFindings } = definition;
+    const got = await readChange(
+      head,
+      { base, paths, closed: closedPaths },
+      meter.signal,
+    );
     if (!got.ok)
       return without({ kind: "failed", reason: got.reason, detail: "" });
     ({ change } = got);
     if (change.files.length === 0)
       return without({ kind: "nothing to review" }, change);
 
-    const input = { definition, change, head };
+    const input = { definition, change, head, onClosed };
     const { end, ...reading } = await proposeFindings(connection, input, meter);
     if (end.kind !== "answered") return without(end, change, reading);
     const { proposals, missing } = end.value;
     const { kept, dropped } = checkProposals(proposals, { kinds, change });
     const findings = await verifyFindings(
       connection,
-      { verifier, change, head },
+      { verifier, change, head, onClosed },
       // From here on in this order. The run may reach a limit before the second agent saw all of them.
       kept.toSorted(byRank),
       meter,
@@ -183,6 +215,7 @@ function without(
     files: {
       changed: change?.files.map(({ path }) => path) ?? [],
       leftOut: change?.leftOut ?? [],
+      closed: change?.closed.changed.map(({ path }) => path) ?? [],
       ...reading,
     },
     findings: [],

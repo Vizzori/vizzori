@@ -9,11 +9,13 @@ import { readAnswer, type AnswerForm } from "../answer-form.ts";
 import { converse, type ConversationEnd } from "../conversation.ts";
 import { HOW_TO_READ, showChange } from "../material/change-text.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
+import type { Reach } from "../tools/answers.ts";
 
 export interface VerifierInput {
   readonly verifier: AgentDefinition;
   readonly change: Change;
   readonly head: Snapshot;
+  readonly onClosed: Reach["onClosed"];
 }
 
 /** What the model answers. */
@@ -68,7 +70,7 @@ export function toldToVerifier(verifier: AgentDefinition): readonly unknown[] {
 /** Asks the second agent about one finding, in a conversation of its own. */
 export function verifyFinding(
   connection: ModelConnection,
-  { verifier, change, head }: VerifierInput,
+  { verifier, change, head, onClosed }: VerifierInput,
   finding: Finding,
   meter: RunMeter,
 ): Promise<ConversationEnd<Judgement>> {
@@ -84,7 +86,11 @@ export function verifyFinding(
         `The change under review:\n\n${showChange(change).text}`,
         `The finding:\n\n${claimOf(finding)}`,
       ],
-      tools: readOnlyTools(head, () => {}),
+      tools: readOnlyTools(head, {
+        closed: change.closed,
+        onRead: () => {},
+        onClosed,
+      }),
       form: VERDICT_FORM,
     },
     meter,

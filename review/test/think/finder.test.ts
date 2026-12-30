@@ -35,11 +35,11 @@ async function reviewOf(before: Files, after: Files): Promise<FinderInput> {
   const head = opened.snapshot;
   const change = await readChange(
     head,
-    { base, paths: definition.paths },
+    { base, paths: definition.paths, closed: definition.closedPaths },
     signal,
   );
   if (!change.ok) throw new Error(change.reason);
-  return { definition, change: change.change, head };
+  return { definition, change: change.change, head, onClosed: () => {} };
 }
 
 const LINES = Array.from({ length: 30 }, (_, at) => `line${at + 1}();`);

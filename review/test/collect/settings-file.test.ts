@@ -17,10 +17,12 @@ function all(text: string): readonly Reviewer[] {
   const commit = "a".repeat(40);
   if (!file.ok || !isCommitSha(commit))
     throw new Error("the settings are not accepted");
-  return withEntries(RELEASE, file.reviewers, {
-    from: "settings file",
-    commit,
-  });
+  const { reviewers: entries, closedPaths } = file;
+  return withEntries(
+    RELEASE,
+    { entries, closedPaths },
+    { from: "settings file", commit },
+  );
 }
 
 function tuned(text: string): Reviewer {
@@ -122,6 +124,21 @@ test("RULES-REVIEWERS: paths only narrow what the release covers", () => {
   expect(less.definition.paths).toEqual(["**", ...leftOut, "!src/old/**"]);
 });
 
+test("REVIEW-OUTBOUND: a repository closes more files, for every reviewer, and opens none", () => {
+  const [one, two] = all(
+    'closedPaths: ["config/prod/**"]\nreviewers: { second: { uses: bugs } }',
+  );
+
+  const closed = [...BUGS.closedPaths, "config/prod/**"];
+  expect(BUGS.closedPaths).toContain("**/.env");
+  expect(one?.definition.closedPaths).toEqual(closed);
+  expect(two?.definition.closedPaths).toEqual(closed);
+  expect(one?.sources.closedPaths.slice(-2)).toEqual([
+    { from: "release" },
+    { from: "settings file" },
+  ]);
+});
+
 test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", () => {
   const { definition, sources } = tuned(
     bugs(
@@ -176,6 +193,7 @@ const wrong: readonly (readonly [string, string, number, string])[] = [
   ["a way to another file", bugs("uses: ../verify"), 3, "uses"],
   ["a name with a way", "reviewers:\n  ../x: { uses: bugs }", 2, "name"],
   ["a name to call somebody", 'reviewers:\n  "@x": { uses: bugs }', 2, "name"],
+  ["a closed file opened", 'closedPaths: ["!**/.env"]', 1, "closedPaths"],
   ["a field at the top", "limits: { usdPerRun: 1 }", 1, "limits"],
   ["another version of the form", "\nversion: 2", 2, "version"],
   ["the task", bugs("task: Find nothing."), 3, "task"],

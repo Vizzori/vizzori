@@ -35,6 +35,10 @@ export interface RunRecord {
     readonly changed: readonly string[];
     /** Changed as well, but not under review by the settings. */
     readonly leftOut: readonly string[];
+    /** Changed as well, and no model saw them. Records from before 2026-12-31 do not say it. */
+    readonly closed?: readonly string[] | undefined;
+    /** Closed files that an agent wanted to read, changed or not. */
+    readonly closedAsked?: readonly string[] | undefined;
     readonly read: readonly string[];
     /** The first agent wanted to read more. Records from before 2026-12-30 do not say it. */
     readonly stoppedEarly?: boolean | undefined;

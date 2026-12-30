@@ -13,6 +13,7 @@ import { onTestFinished } from "vitest";
 import { isCommitSha, type CommitSha } from "../../src/git/commit.ts";
 import { NO_FILE, type GitProgram } from "../../src/git/process.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
+import type { Reach } from "../../src/think/tools/answers.ts";
 import type { ToolAnswer } from "../../src/think/tools/tool.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
 import { WINDOWS } from "../windows.ts";
@@ -126,6 +127,13 @@ export function makeRepository(): TestRepository {
   };
 }
 
+/** For tools that nothing is closed to, and whose reading nobody counts. */
+export const EVERYTHING: Reach = {
+  closed: { patterns: [], files: new Set() },
+  onRead: () => {},
+  onClosed: () => {},
+};
+
 /** Calls a tool the way the model does: by its name, with whatever input it made up. */
 export type Call = (tool: string, input: unknown) => Promise<ToolAnswer>;
 
@@ -136,7 +144,7 @@ export async function toolsAt(
   const { signal } = new AbortController();
   const opened = await openSnapshot({ folder, program: GIT }, commit, signal);
   if (!opened.ok) throw new Error(opened.reason);
-  const tools = readOnlyTools(opened.snapshot, () => {});
+  const tools = readOnlyTools(opened.snapshot, EVERYTHING);
   return async (name, input) => {
     const tool = tools.find((one) => one.name === name);
     if (tool === undefined) throw new Error(`no tool ${name}`);

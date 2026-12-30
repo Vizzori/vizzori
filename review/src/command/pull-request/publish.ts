@@ -185,9 +185,10 @@ async function fromRecord(
     return { ok: false, problem: `${file} is no record that can be read.` };
   // The record says which definition, and only the release says what that one may report.
   const { id, uses = id } = stored.settings;
-  const kinds = definitions.get(uses)?.kinds;
-  if (kinds === undefined || !NAME.holds(id))
+  const definition = definitions.get(uses);
+  if (definition === undefined || !NAME.holds(id))
     return { ok: false, problem: `${file} names a reviewer nobody knows.` };
+  const { kinds } = definition;
   // The record may say what it likes, so what it could do harm with has a limit here.
   const most = Math.min(stored.settings.maxFindings, CEILINGS.maxFindings);
   const record = {
@@ -199,6 +200,7 @@ async function fromRecord(
     {
       ...codeOf(place, surroundings),
       kinds,
+      closed: definition.closedPaths,
       linkToLines: place.linkToLines,
     },
     surroundings.cancel,

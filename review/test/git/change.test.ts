@@ -18,12 +18,14 @@ async function read(
   { folder }: TestRepository,
   base: CommitSha,
   head: CommitSha,
-  paths: readonly string[] = ["**"],
+  paths: readonly string[] | { readonly closed: readonly string[] } = ["**"],
 ): Promise<ReadChange> {
   const { signal } = new AbortController();
   const opened = await openSnapshot({ folder, program: GIT }, head, signal);
   if (!opened.ok) throw new Error(opened.reason);
-  return readChange(opened.snapshot, { base, paths }, signal);
+  const from =
+    "closed" in paths ? { paths: ["**"], ...paths } : { paths, closed: [] };
+  return readChange(opened.snapshot, { base, ...from }, signal);
 }
 
 async function changeOf(...args: Parameters<typeof read>): Promise<Change> {
@@ -251,4 +253,40 @@ test("a change too large to read is refused, not cut", async () => {
     ok: false,
     reason: "too large",
   });
+});
+
+test("REVIEW-OUTBOUND: a closed file is named and none of its lines are read, wherever it lies and wherever it moved", async () => {
+  const repository = makeRepository();
+  const key = Array.from({ length: 9 }, (_, at) => `KEY_${at}=s3cret${at}\n`);
+  repository.write({
+    ".env": key.join(""),
+    "old.env": key.toReversed().join(""),
+    "gone/.env": "GONE=s3cret\n",
+    "plain.txt": `${key.join("")}more\n`,
+    "src/a.ts": "one();\n",
+  });
+  const base = repository.commit();
+  repository.git("rm", "--quiet", "old.env", "gone/.env", "plain.txt");
+  repository.write({
+    ".env": `${key.join("")}NEW=s3cret\n`,
+    // Moved out of a closed place, and into one.
+    "moved.txt": key.toReversed().join(""),
+    "deep/er/.ENV": `${key.join("")}more\n`,
+    "src/a.ts": "two();\n",
+  });
+
+  const change = await changeOf(repository, base, repository.commit(), {
+    closed: ["**/*.env", "**/.env"],
+  });
+
+  expect(change.files.map(({ path }) => path)).toEqual(["src/a.ts"]);
+  expect(JSON.stringify(change)).not.toContain("s3cret");
+  expect(change.leftOut).toEqual([]);
+  expect(change.closed.changed.map(({ path }) => path).toSorted()).toEqual([
+    ".env",
+    "deep/er/.ENV",
+    "gone/.env",
+    "moved.txt",
+  ]);
+  expect(change.closed.files).toContain("moved.txt");
 });

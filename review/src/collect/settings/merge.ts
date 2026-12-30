@@ -36,7 +36,14 @@ export type Whose =
  */
 export function withEntries(
   { reviewers, definitions, models }: Known & Pick<Release, "reviewers">,
-  entries: Entries,
+  {
+    entries,
+    closedPaths = [],
+  }: {
+    readonly entries: Entries;
+    /** More files that no model may see, for every reviewer. */
+    readonly closedPaths?: readonly string[] | undefined;
+  },
   whose: Whose,
 ): readonly Reviewer[] {
   const named = new Map(reviewers.map((one) => [one.definition.id, one]));
@@ -57,11 +64,20 @@ export function withEntries(
       ),
     );
   }
-  return [...named.values()].map((one) =>
-    whose.from === "settings file"
-      ? { ...one, sources: { ...one.sources, file: whose.commit } }
-      : one,
-  );
+  return [...named.values()].map(({ definition, sources }) => ({
+    definition: {
+      ...definition,
+      closedPaths: [...definition.closedPaths, ...closedPaths],
+    },
+    sources: {
+      ...sources,
+      ...(whose.from === "settings file" ? { file: whose.commit } : {}),
+      closedPaths: [
+        ...sources.closedPaths,
+        ...closedPaths.map((): Source => ({ from: whose.from })),
+      ],
+    },
+  }));
 }
 
 /** What was there first, then the entry, then the ceilings of the release. */
@@ -133,6 +149,7 @@ export function tune(
       mode: mode.source,
       model: model.source,
       paths: paths.map(({ source }) => source),
+      closedPaths: sources.closedPaths,
       maxFindings: maxFindings.source,
       limits: {
         turns: turns.source,

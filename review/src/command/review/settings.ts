@@ -42,7 +42,7 @@ const cannot = (problem: string): Answer => ({
 type Row = readonly [name: string, value: string, from: string];
 
 function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
-  const { kinds, paths, limits, verifier } = definition;
+  const { kinds, paths, closedPaths, limits, verifier } = definition;
   /** `inFile` turns the unit of a run into the one people write. */
   const from = (source: Source, inFile = (value: number) => value): string => {
     const file =
@@ -70,6 +70,11 @@ function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
       at === 0 ? "paths" : "",
       showInvisible(path),
       from(sources.paths[at] ?? { from: "release" }),
+    ]),
+    ...closedPaths.map((path, at): Row => [
+      at === 0 ? "closedPaths" : "",
+      showInvisible(path),
+      from(sources.closedPaths[at] ?? { from: "release" }),
     ]),
     ["maxFindings", String(definition.maxFindings), from(sources.maxFindings)],
     [

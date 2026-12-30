@@ -186,6 +186,15 @@ reviewers:
 - **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files, such as
   `package-lock.json` and `go.sum`, and generated ones stay out, whatever the file says.
 
+**Closed files.** Files that often hold secrets, such as `.env`, `*.pem` and `*.tfvars`, are shown to no
+model: not in the change, and not when a reviewer asks for one with a tool. The result names those of the
+change. The whole list stands in [`review/service.yaml`](review/service.yaml). A repository can close more,
+and can open none:
+
+```yaml
+closedPaths: ["config/prod/**", "**/*.secret.json"]
+```
+
 **Several reviewers.** Each entry under `reviewers` has a name of its own, of small letters, digits and dashes,
 and `uses` says which definition of [`review/reviewers`](review/reviewers) it works by. So the same reviewer
 can work twice, here on two models:
@@ -224,6 +233,7 @@ models: # dollars for a million tokens
 aliases:
   strong: anthropic/claude-opus-5-5
   verifier: anthropic/claude-opus-5-5 # the second agent
+closedPaths: ["**/.env", "**/*.pem"] # what no model may see
 reviewers: # those every repository has, with the fields a repository may use
   bugs: {}
 ```

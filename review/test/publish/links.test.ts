@@ -57,6 +57,7 @@ test("REVIEW-UNTRUSTED: a name that would lead elsewhere gets no link", () => {
         change: {
           base: commit,
           leftOut: [],
+          closed: { patterns: [], files: new Set(), changed: [] },
           files: [
             {
               path,

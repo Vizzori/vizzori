@@ -1,6 +1,7 @@
 import { isCommitSha, type CommitSha } from "../commit.ts";
 import { GitFailure } from "../process.ts";
 import { askGit, outputOf, type Snapshot } from "../snapshot.ts";
+import { closedAt, without, type ClosedFiles } from "./closed.ts";
 import { parseDiff, parseList } from "./parse-diff.ts";
 
 /** What a branch did since it left the main one. */
@@ -10,6 +11,7 @@ export interface Change {
   readonly files: readonly ChangedFile[];
   /** Files that changed as well, and that the patterns leave out. */
   readonly leftOut: readonly string[];
+  readonly closed: ClosedFiles;
 }
 
 export interface ListedFile {
@@ -54,16 +56,24 @@ const MAX_DIFF_BYTES = 20_000_000;
  * Reads what happened between the base and the commit of the snapshot. Git compares with the last
  * commit both have, so what others did on the main branch meanwhile is not taken for a part of it.
  *
- * `paths` are patterns such as `src/**`. One that begins with `!` leaves files out.
+ * `paths` are patterns such as `src/**`. One that begins with `!` leaves files out. `closed` are those
+ * of files nobody may show, and no line of such a file is in the result.
  */
 export async function readChange(
   head: Snapshot,
-  from: { readonly base: CommitSha; readonly paths: readonly string[] },
+  from: {
+    readonly base: CommitSha;
+    readonly paths: readonly string[];
+    readonly closed: readonly string[];
+  },
   signal: AbortSignal,
 ): Promise<ReadChange> {
   const base = await commonCommit(head, from.base, signal);
   if (base === undefined) return { ok: false, reason: "no common commit" };
-  const [diff, names] = await Promise.all([
+  const { closed: patterns } = from;
+  const [before, after, diff, names] = await Promise.all([
+    closedAt(head, base, patterns, signal),
+    closedAt(head, head.commit, patterns, signal),
     compare(
       head,
       base,
@@ -75,7 +85,7 @@ export async function readChange(
           "--no-ext-diff",
           "--no-textconv",
         ],
-        paths: from.paths.map(pathspec),
+        paths: [...from.paths.map(pathspec), ...without(patterns)],
       },
       signal,
     ),
@@ -83,13 +93,32 @@ export async function readChange(
   ]);
   if (diff === undefined || names === undefined)
     return { ok: false, reason: "too large" };
-  const files = parseDiff(diff);
-  const covered = new Set(files.map(({ path }) => path));
-  const leftOut = parseList(names)
+  const all = parseList(names);
+  // A file that was moved into a closed place, or out of one, held the same before and after.
+  const changed = all.filter((file) =>
+    namesOf(file).some((name) => before.has(name) || after.has(name)),
+  );
+  const closed = new Set(changed.flatMap(namesOf));
+  const files = parseDiff(diff).filter(
+    (file) => !namesOf(file).some((name) => closed.has(name)),
+  );
+  const known = new Set([...files.map(({ path }) => path), ...closed]);
+  const leftOut = all
     .map(({ path }) => path)
-    .filter((path) => !covered.has(path));
-  return { ok: true, change: { base, files, leftOut } };
+    .filter((path) => !known.has(path));
+  return {
+    ok: true,
+    change: {
+      base,
+      files,
+      leftOut,
+      closed: { patterns, files: new Set([...after, ...closed]), changed },
+    },
+  };
 }
+
+const namesOf = ({ path, before }: ListedFile): readonly string[] =>
+  before === undefined ? [path] : [path, before];
 
 /** The same without the lines, and for all the files there are. */
 export async function listChanged(

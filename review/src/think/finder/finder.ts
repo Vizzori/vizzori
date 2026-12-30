@@ -5,7 +5,7 @@ import type { RunMeter } from "../../model/meter.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { converse, type ConversationEnd } from "../conversation.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
-import type { Reading } from "../tools/read-file.ts";
+import type { Reading, Reach } from "../tools/answers.ts";
 import type { Tool, ToolAnswer } from "../tools/tool.ts";
 import { HOW_TO_READ, showChange } from "../material/change-text.ts";
 import { filesRead } from "../material/files-read.ts";
@@ -16,6 +16,8 @@ export interface FinderInput {
   readonly change: Change;
   /** The commit under review. The reviewer reads the code around the change there. */
   readonly head: Snapshot;
+  /** Hears of each closed file the reviewer wanted to read. */
+  readonly onClosed: Reach["onClosed"];
 }
 
 export interface FinderEnd {
@@ -94,7 +96,7 @@ export function toldToFinder(
 /** Asks one reviewer about one change. */
 export async function proposeFindings(
   connection: ModelConnection,
-  { definition, change, head }: FinderInput,
+  { definition, change, head, onClosed }: FinderInput,
   meter: RunMeter,
 ): Promise<FinderEnd> {
   const readings: Reading[] = [];
@@ -109,7 +111,11 @@ export async function proposeFindings(
       system: systemText(definition),
       texts: [`The change under review:\n\n${text}`],
       tools: whileEnoughIsLeft(
-        readOnlyTools(head, (reading) => readings.push(reading)),
+        readOnlyTools(head, {
+          closed: change.closed,
+          onRead: (reading) => readings.push(reading),
+          onClosed,
+        }),
         meter,
         () => (stoppedEarly = true),
       ),

@@ -48,6 +48,8 @@ interface OwnDefinition extends AgentDefinition {
 /** A reviewer as the release ships it: what it is told, what it may report, and its limits. */
 export interface ReviewerDefinition extends OwnDefinition {
   readonly verifier: AgentDefinition;
+  /** Patterns of files that no model may see, neither in the change nor through a tool. */
+  readonly closedPaths: readonly string[];
 }
 
 /** Everything but the texts. They are long, and the hash of the instructions names them. */
@@ -80,7 +82,10 @@ export async function definitionNames(): Promise<readonly string[]> {
 /** `id` is one of the names above. */
 export async function readDefinition(
   id: string,
-  models: ModelTable,
+  {
+    models,
+    closedPaths,
+  }: Pick<ReviewerDefinition, "closedPaths"> & { readonly models: ModelTable },
 ): Promise<Read<ReviewerDefinition>> {
   const own = parseDefinition(await textOf(id), models);
   if (!own.ok) return refused(`${id}: ${own.problem}`);
@@ -90,7 +95,11 @@ export async function readDefinition(
   if (!verifier.ok) return refused(`${VERIFIER}: ${verifier.problem}`);
   return {
     ok: true,
-    definition: { ...own.definition, verifier: verifier.definition },
+    definition: {
+      ...own.definition,
+      verifier: verifier.definition,
+      closedPaths,
+    },
   };
 }
 

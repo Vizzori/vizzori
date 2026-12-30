@@ -1,5 +1,5 @@
 import type { Change, ChangedFile } from "../../git/change/change.ts";
-import type { Reading } from "../tools/read-file.ts";
+import type { Reading } from "../tools/answers.ts";
 import { isShownWhole } from "./change-text.ts";
 
 /**

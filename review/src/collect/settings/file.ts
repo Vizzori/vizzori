@@ -1,5 +1,6 @@
 import type { Release } from "../../reviewer/release.ts";
 import {
+  CLOSED_PATHS,
   LIMITS,
   MODE,
   modelIn,
@@ -39,10 +40,17 @@ export interface Wanted {
 export type Entries = Readonly<Record<string, Wanted>>;
 
 type ReadSettings =
-  { readonly ok: true; readonly reviewers: Entries } | Mistaken;
+  | {
+      readonly ok: true;
+      readonly reviewers: Entries;
+      readonly closedPaths: readonly string[];
+    }
+  | Mistaken;
 
 interface Written {
   readonly version: 1 | undefined;
+  /** Besides those of the service, which stay closed. */
+  readonly closedPaths: readonly string[] | undefined;
   readonly reviewers: Entries | undefined;
 }
 
@@ -78,6 +86,7 @@ export const entriesWith = ({ definitions, models }: Known): Check<Entries> =>
 
 const writtenWith = (known: Known): Shape<Written> => ({
   version: VERSION,
+  closedPaths: maybe(CLOSED_PATHS),
   reviewers: maybe(entriesWith(known)),
 });
 
@@ -86,7 +95,9 @@ export function readSettingsFile(text: string, release: Release): ReadSettings {
   const read = readYaml(text, writtenWith(release), ({ reviewers = {} }) =>
     withoutDefinition(reviewers, [...release.definitions.keys(), ...names]),
   );
-  return read.ok ? { ok: true, reviewers: read.value.reviewers ?? {} } : read;
+  if (!read.ok) return read;
+  const { reviewers = {}, closedPaths = [] } = read.value;
+  return { ok: true, reviewers, closedPaths };
 }
 
 /** The first entry of which nobody can tell what it is: a mistyped name, more often than a new one. */

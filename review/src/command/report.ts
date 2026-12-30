@@ -120,7 +120,8 @@ export function noReview(reason: string): string {
 function headline(record: Told, others: boolean): string {
   const { findings, selection, files, missing = [] } = record;
   const shown = selection.shown.length;
-  const all = files.changed.length + files.leftOut.length;
+  const { closed = [] } = files;
+  const all = files.changed.length + files.leftOut.length + closed.length;
   const what = others ? "new finding" : "finding";
   const read = `read ${files.read.length} of ${all} files.`;
   return [
@@ -219,13 +220,16 @@ function isOff({ settings: { id }, sources: { mode } }: Told): string {
 }
 
 function nothingToReview({ settings, files }: Told): string {
-  return files.leftOut.length === 0
+  if (files.leftOut.length > 0)
+    return `Nothing to review: ${settings.id} reads none of the files.`;
+  return (files.closed ?? []).length === 0
     ? "Nothing to review: no file differs."
-    : `Nothing to review: ${settings.id} reads none of the files.`;
+    : "Nothing to review: every file that differs is closed.";
 }
 
 /** What the reader has to know about the result besides the findings. */
 function notes({ settings, files, findings, dropped }: Told): string {
+  const { closed = [], closedAsked = [] } = files;
   const read = new Set(files.read);
   const notRead = files.changed.filter((path) => !read.has(path));
   const others = findings
@@ -242,6 +246,10 @@ function notes({ settings, files, findings, dropped }: Told): string {
       : `Dropped, and only in the record: ${numbered(dropped.map(({ why }) => WHY[why]))}.`,
     named("Not read", notRead),
     named(`Left out by the settings of ${settings.id}`, files.leftOut),
+    named("Closed, so no model saw it", closed),
+    closedAsked.length === 0
+      ? ""
+      : `${count(closedAsked.length, "closed file")} that a model asked for ${were(closedAsked.length)} not opened.`,
   ]
     .filter((line) => line !== "")
     .join("\n");

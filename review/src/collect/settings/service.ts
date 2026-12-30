@@ -10,6 +10,7 @@ import {
   readDefinition,
   type ReviewerDefinition,
 } from "../../reviewer/definition.ts";
+import { CLOSED_PATHS } from "../../reviewer/fields.ts";
 import type { Release } from "../../reviewer/release.ts";
 import {
   mapOf,
@@ -36,6 +37,8 @@ interface Written<Reviewers = unknown> {
   /** The only models that get anything, and their prices. */
   readonly models: Readonly<Record<string, Price>> | undefined;
   readonly aliases: Readonly<Record<string, string>> | undefined;
+  /** Patterns of files that no model may see. A repository can only add to them. */
+  readonly closedPaths: readonly string[] | undefined;
   /** The ones every repository has. A repository can change each of them, and add others. */
   readonly reviewers: Reviewers | undefined;
 }
@@ -67,6 +70,7 @@ const writtenWith = <T>(reviewers: Check<T>): Shape<Written<T>> => ({
   version: VERSION,
   models: maybe(mapOf(MODEL_NAME, PRICE)),
   aliases: maybe(mapOf(TEXT, MODEL_NAME)),
+  closedPaths: maybe(CLOSED_PATHS),
   reviewers: maybe(reviewers),
 });
 
@@ -98,9 +102,10 @@ export async function readRelease(
   if (typeof models === "string")
     return { ok: false, problem: `${file ?? "service.yaml"}: ${models}` };
 
+  const { closedPaths = [] } = written;
   const definitions = new Map<string, ReviewerDefinition>();
   for (const name of await definitionNames()) {
-    const read = await readDefinition(name, models);
+    const read = await readDefinition(name, { models, closedPaths });
     if (!read.ok)
       return {
         ok: false,
@@ -113,7 +118,7 @@ export async function readRelease(
   if (!entries.ok) return refused(from.name, entries);
   const reviewers = withEntries(
     { reviewers: [], definitions, models },
-    entries.value.reviewers ?? {},
+    { entries: entries.value.reviewers ?? {} },
     { from: "service settings" },
   );
   return reviewers.length === 0

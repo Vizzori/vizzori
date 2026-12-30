@@ -4,13 +4,16 @@ import {
   parseVerifier as parseAgent,
   readDefinition,
 } from "../../src/reviewer/definition.ts";
-import { MODELS } from "./release.ts";
+import { BUGS, MODELS } from "./release.ts";
 
 const parseDefinition = (text: string) => parse(text, MODELS);
 const parseVerifier = (text: string) => parseAgent(text, MODELS);
 
 test("RULES-REVIEWERS: bugs ships with its task, its kinds, its model and its limits", async () => {
-  const read = await readDefinition("bugs", MODELS);
+  const read = await readDefinition("bugs", {
+    models: MODELS,
+    closedPaths: BUGS.closedPaths,
+  });
 
   expect(read).toMatchObject({
     ok: true,

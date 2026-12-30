@@ -12,7 +12,7 @@ import {
   type AnswerStep,
 } from "../model/fake.ts";
 import { MODEL } from "../model/names.ts";
-import { GIT, makeRepository } from "./repository.ts";
+import { EVERYTHING, GIT, makeRepository } from "./repository.ts";
 
 const call = (
   tool: string,
@@ -57,7 +57,7 @@ async function toolsOver(
     new AbortController().signal,
   );
   if (!opened.ok) throw new Error(opened.reason);
-  return readOnlyTools(opened.snapshot, () => {});
+  return readOnlyTools(opened.snapshot, EVERYTHING);
 }
 
 /** What the model received, one body per request. */
