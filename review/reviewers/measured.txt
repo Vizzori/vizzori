@@ -1,5 +1,9 @@
 # The version of each reviewer that somebody has accepted: its settings, its task, the forms of its
-# answers and its tools. A test fails when one is another than here. A word in a task can cost bugs
-# that it found before, so first compare both with `vizzori review replay`. Then call
-# `npm run reviewers:accept`, which writes this file, and say in the commit what the replay showed.
+# answers and its tools; then all that it and the second agent hear in a review that is always the same,
+# with the texts of the tools, what is hidden and where reading ends; and last the settings, such as the
+# models, of the reviewers every repository has. A test fails when one is another than here. A word in a
+# task can cost bugs that it found before, so first compare both with `vizzori review replay`. Then
+# call `npm run reviewers:accept`, which writes this file, and say in the commit what the replay showed.
 bugs f06e72edab7853b6a1da1ef5ec4150bcd6f391b7aa867d5364453121b4da223f
+bugs-hears 553d102752059d87feac53d8cfbba56395cca3d183d513b65d4ff980d7792dcc
+every-repository 518e674d71bf5e00428ac2d1af3409bab054257f59e5e518d82033f63ebf51dd
