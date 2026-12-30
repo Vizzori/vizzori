@@ -101,6 +101,32 @@ export function objectOf<T>(shape: Shape<T>): Check<T> {
   };
 }
 
+/** An object whose fields somebody else names, each with a value of the same kind. */
+export function mapOf<T>(
+  name: Check<string>,
+  item: Check<T>,
+): Check<Readonly<Record<string, T>>> {
+  const inside = (value: unknown): Mistake | undefined => {
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+      return { path: [], called: undefined };
+    for (const [field, one] of Object.entries(value)) {
+      if (!name.holds(field)) return { path: [field], called: name.called };
+      if (item.holds(one)) continue;
+      const within = item.inside?.(one);
+      return within === undefined || within.path.length === 0
+        ? { path: [field], called: item.called }
+        : { ...within, path: [field, ...within.path] };
+    }
+    return undefined;
+  };
+  return {
+    called: `fields, each ${name.called}`,
+    holds: (value): value is Readonly<Record<string, T>> =>
+      inside(value) === undefined,
+    inside,
+  };
+}
+
 /** An object of a stranger. It may have more fields than we read. */
 export function atLeast<T>(shape: Shape<T>): Check<T> {
   const checks = Object.entries<Check<unknown>>(shape);

@@ -1,7 +1,7 @@
 import type { CommitSha } from "../../git/commit.ts";
 import { toRepoPath, ROOT } from "../../git/path.ts";
 import { listFolder, readObject, type Snapshot } from "../../git/snapshot.ts";
-import type { ReviewerDefinition } from "../../reviewer/definition.ts";
+import type { Release } from "../../reviewer/release.ts";
 import { asReleased, type Reviewer } from "../../reviewer/reviewer.ts";
 import { readSettingsFile, SETTINGS_FILE } from "./file.ts";
 import { tune } from "./merge.ts";
@@ -20,7 +20,7 @@ const MAX_BYTES = 64_000;
 /** The reviewer as the settings file of this commit wants it, or as the release has it. */
 export async function readSettings(
   at: Snapshot,
-  definition: ReviewerDefinition,
+  { definition, models }: Release,
   signal: AbortSignal,
 ): Promise<SettingsRead> {
   const refused = (path: string, what: string): SettingsRead => ({
@@ -48,12 +48,12 @@ export async function readSettings(
       `it is too large, more than ${MAX_BYTES} bytes`,
     );
   const text = (await readObject(at, file, signal)).toString("utf8");
-  const read = readSettingsFile(text);
+  const read = readSettingsFile(text, models);
   if (!read.ok)
     return refused(`${SETTINGS_FILE}, line ${read.line}`, read.problem);
   const { wanted } = read;
   return {
     ok: true,
-    reviewer: tune(definition, { commit: at.commit, wanted }),
+    reviewer: tune(definition, { commit: at.commit, wanted, models }),
   };
 }

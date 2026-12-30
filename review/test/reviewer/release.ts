@@ -1,0 +1,9 @@
+import { readRelease } from "../../src/collect/settings/service.ts";
+
+const read = await readRelease(undefined);
+if (!read.ok) throw new Error(read.problem);
+
+/** As it is shipped, with nothing set by anybody. */
+export const RELEASE = read.release;
+export const MODELS = RELEASE.models;
+export const BUGS = RELEASE.definition;

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { readChange } from "../../src/git/change/change.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
-import { readDefinition } from "../../src/reviewer/definition.ts";
 import { checkProposals } from "../../src/think/finder/check.ts";
 import {
   proposeFindings,
@@ -14,6 +13,7 @@ import {
   type AnswerStep,
   type Step,
 } from "../model/fake.ts";
+import { BUGS as definition } from "../reviewer/release.ts";
 import type { Stub } from "../model/stub.ts";
 import { GIT, makeRepository } from "./repository.ts";
 
@@ -32,9 +32,6 @@ async function reviewOf(before: Files, after: Files): Promise<FinderInput> {
     signal,
   );
   if (!opened.ok) throw new Error(opened.reason);
-  const read = await readDefinition("bugs");
-  if (!read.ok) throw new Error(read.problem);
-  const { definition } = read;
   const head = opened.snapshot;
   const change = await readChange(
     head,

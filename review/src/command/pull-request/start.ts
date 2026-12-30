@@ -3,7 +3,12 @@ import { readHostAccess } from "../../host/address.ts";
 import { runStage, type StageEnd } from "../../stage/stage.ts";
 import type { Answer, Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
-import { didNotHappen, orWhyNot, readTools } from "../review/conduct.ts";
+import {
+  didNotHappen,
+  orWhyNot,
+  readTools,
+  SERVICE_SETTINGS,
+} from "../review/conduct.ts";
 import { MESSAGE_SOURCE, optionsFor } from "./message-source.ts";
 
 /** What a step gets from the environment. Everything else stays with the process that starts it. */
@@ -22,6 +27,7 @@ const FOR_EVERY_STEP = [
   "https_proxy",
   "no_proxy",
   "VIZZORI_HOST_URL",
+  SERVICE_SETTINGS,
 ];
 
 interface Step {

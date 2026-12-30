@@ -1,4 +1,4 @@
-import { modelNamed, MODEL_NAMES } from "../model/prices.ts";
+import type { ModelTable } from "../model/prices.ts";
 import {
   maybe,
   oneOf,
@@ -12,11 +12,11 @@ import {
 
 export const MODE = oneOf(["on", "off"]);
 
-export const MODEL: Check<string> = {
-  called: `one of ${MODEL_NAMES.join(", ")}`,
+export const modelIn = (models: ModelTable): Check<string> => ({
+  called: `one of ${models.names.join(", ")}`,
   holds: (value): value is string =>
-    typeof value === "string" && modelNamed(value) !== undefined,
-};
+    typeof value === "string" && models.modelNamed(value) !== undefined,
+});
 
 /**
  * Patterns for git, from the root of the repository. One that begins with `!` leaves files out. Git

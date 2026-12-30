@@ -1,14 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { SETTINGS_FILE } from "../../collect/settings/file.ts";
+import { readRelease } from "../../collect/settings/service.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import type { ModelConnection } from "../../model/ask.ts";
 import type { RunRecord } from "../../record/record.ts";
 import { takePlace } from "../../record/store.ts";
-import {
-  readDefinition,
-  type ReviewerDefinition,
-} from "../../reviewer/definition.ts";
+import type { Release } from "../../reviewer/release.ts";
 import { withTimeLimit, type Reviewer } from "../../reviewer/reviewer.ts";
 import { runReview, type ReviewOrder } from "../../think/runner.ts";
 import {
@@ -41,7 +39,7 @@ export async function orWhyNot(
 /** What every review needs, whatever it is about. */
 export interface Tools {
   /** As the release has it. What a repository wants comes on top. */
-  readonly definition: ReviewerDefinition;
+  readonly release: Release;
   readonly connection: ModelConnection;
 }
 
@@ -52,26 +50,30 @@ export async function readTools(
   | { readonly ok: true; readonly tools: Tools }
   | { readonly ok: false; readonly answer: Answer }
 > {
-  const release = await readRelease();
-  if (!release.ok) return release;
-  const { definition } = release;
-  const model = connectionOf(surroundings);
+  const read = await releaseFor(surroundings);
+  if (!read.ok) return read;
+  const { release } = read;
+  const model = connectionOf(surroundings, release.models);
   return model.ok
-    ? { ok: true, tools: { definition, connection: model.connection } }
+    ? { ok: true, tools: { release, connection: model.connection } }
     : { ok: false, answer: didNotHappen(model.problem) };
 }
 
-export async function readRelease(): Promise<
-  | { readonly ok: true; readonly definition: ReviewerDefinition }
+/** The variable that names the settings of whoever runs vizzori. */
+export const SERVICE_SETTINGS = "VIZZORI_SERVICE_SETTINGS";
+
+export async function releaseFor({
+  folder,
+  environment,
+}: Surroundings): Promise<
+  | { readonly ok: true; readonly release: Release }
   | { readonly ok: false; readonly answer: Answer }
 > {
-  const read = await readDefinition("bugs");
-  return read.ok
-    ? read
-    : {
-        ok: false,
-        answer: didNotHappen(`the reviewer cannot be read: ${read.problem}`),
-      };
+  const file = environment[SERVICE_SETTINGS] || undefined;
+  const read = await readRelease(
+    file === undefined ? undefined : resolve(folder, file),
+  );
+  return read.ok ? read : { ok: false, answer: didNotHappen(read.problem) };
 }
 
 /** The person may be in more of a hurry than the settings are, and never in less. */

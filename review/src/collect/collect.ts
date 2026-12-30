@@ -11,7 +11,7 @@ import {
 } from "../git/snapshot.ts";
 import type { PullRequestPlace } from "../host/code-host.ts";
 import { patiently, type HostProblem, type Patience } from "../host/request.ts";
-import type { ReviewerDefinition } from "../reviewer/definition.ts";
+import type { Release } from "../reviewer/release.ts";
 import { readSettings, type SettingsRead } from "./settings/read.ts";
 
 export type Collected =
@@ -37,7 +37,7 @@ export type NotCollected =
 export async function collect(
   { place, key }: { readonly place: PullRequestPlace; readonly key: Key },
   { state, program }: { readonly state: string; readonly program: GitProgram },
-  definition: ReviewerDefinition,
+  release: Release,
   patience: Patience,
 ): Promise<Collected> {
   const { signal } = patience;
@@ -70,7 +70,7 @@ export async function collect(
   // The newest settings, also for a base that is older. Else whoever opens a pull request could
   // choose a base from the time when the reviewer was off.
   const settings = (await isPartOf({ ...snapshot, commit: base }, main, signal))
-    ? await readSettings({ ...snapshot, commit: main }, definition, signal)
+    ? await readSettings({ ...snapshot, commit: main }, release, signal)
     : NOT_ON_MAIN;
   return { ok: true, head: snapshot, base, settings };
 }

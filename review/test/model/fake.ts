@@ -5,6 +5,7 @@ import {
   type RunLimits,
   type RunMeter,
 } from "../../src/model/meter.ts";
+import { MODELS } from "../reviewer/release.ts";
 import { TOKEN } from "./names.ts";
 import { startStub, type Say, type Stub, type StubStep } from "./stub.ts";
 
@@ -31,6 +32,7 @@ export async function fakeModel(
     run,
     connection: {
       address: read.address,
+      models: MODELS,
       attempts: 3,
       paidAttempts: 3,
       firstPauseMs: 10,

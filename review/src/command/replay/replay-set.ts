@@ -4,7 +4,7 @@ import { marksFileIn, readMarks } from "../../replay/compare/marks.ts";
 import { runReplay } from "../../replay/replay.ts";
 import { folderFor } from "../../replay/results.ts";
 import { readSet } from "../../replay/set.ts";
-import { readDefinition } from "../../reviewer/definition.ts";
+import { releaseFor } from "../review/conduct.ts";
 import { instructionsHash } from "../../think/runner.ts";
 import {
   connectionOf,
@@ -41,17 +41,16 @@ async function replay(
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { cancel, tell } = surroundings;
-  const reviewer = await readDefinition("bugs");
-  if (!reviewer.ok)
-    return didNotBegin(`the reviewer cannot be read: ${reviewer.problem}`);
-  const { definition } = reviewer;
+  const released = await releaseFor(surroundings);
+  if (!released.ok) return released.answer;
+  const { definition, models } = released.release;
   const most = definition.limits.microDollars;
   if (budget < most)
     return misunderstood(
       `--budget has to be enough for one run: at least $${dollars(most, 2)}`,
       USAGE,
     );
-  const model = connectionOf(surroundings);
+  const model = connectionOf(surroundings, models);
   if (!model.ok) return didNotBegin(model.problem);
 
   const home = resolve(surroundings.folder, set);

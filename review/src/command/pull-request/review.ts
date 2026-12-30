@@ -34,7 +34,7 @@ export function reviewWithoutMessage(
   return orWhyNot(async () => {
     const ready = await readTools(surroundings);
     if (!ready.ok) return ready.answer;
-    const { definition, connection } = ready.tools;
+    const { release, connection } = ready.tools;
     const host = readHostAccess(environment, link, "read");
     if (!host.ok) return didNotHappen(host.problem);
     const { place } = host.access;
@@ -43,7 +43,7 @@ export function reviewWithoutMessage(
     const collected = await collect(
       host.access,
       { state: stateFolder(surroundings), program: gitOf(surroundings) },
-      definition,
+      release,
       patienceOf(surroundings),
     );
     if (!collected.ok) return didNotHappen(whyNotCollected(collected.why));

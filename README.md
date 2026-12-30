@@ -193,6 +193,28 @@ node <this repository>/review/src/cli.ts review config --explain              # 
 node <this repository>/review/src/cli.ts review config --explain --base main  # or any other
 ```
 
+## Set up the service
+
+Whoever runs vizzori decides which models may get the code. The values of this release stand in
+[`review/service.yaml`](review/service.yaml). To change some, name a file of the same form:
+
+```bash
+export VIZZORI_SERVICE_SETTINGS=/etc/vizzori/service.yaml
+```
+
+```yaml
+models: # dollars for a million tokens
+  anthropic/claude-opus-5-5: { input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20 }
+aliases:
+  strong: anthropic/claude-opus-5-5
+  verifier: anthropic/claude-opus-5-5 # the second agent
+```
+
+- **A repository chooses among these models.** Any other name in its `model` stops the review, and the
+  message names the line. No request is sent.
+- **A field that is there replaces the one of the release,** with all that is in it. The others stay.
+- **A mistake in the file stops every review,** before it costs something.
+
 ## Measure it
 
 `vizzori review replay` lets the reviewer read old pull requests, to see what it finds in them. It needs

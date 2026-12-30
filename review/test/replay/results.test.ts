@@ -1,14 +1,11 @@
 import { expect, test } from "vitest";
 import { folderFor } from "../../src/replay/results.ts";
-import { readDefinition } from "../../src/reviewer/definition.ts";
 import { instructionsHash } from "../../src/think/runner.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
+import { BUGS as definition } from "../reviewer/release.ts";
 import { GIT, makeRepository } from "../think/repository.ts";
 
 test("REVIEW-REPLAY: what one reviewer found is never counted for another reviewer", async () => {
-  const read = await readDefinition("bugs");
-  if (!read.ok) throw new Error(read.problem);
-  const { definition } = read;
   const { verifier } = definition;
   const repository = makeRepository();
   const opened = await openSnapshot(

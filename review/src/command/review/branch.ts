@@ -26,7 +26,7 @@ export function reviewBranch(
   return orWhyNot(async () => {
     const ready = await readTools(surroundings);
     if (!ready.ok) return ready.answer;
-    const { definition, connection } = ready.tools;
+    const { release, connection } = ready.tools;
     const program = gitOf(surroundings);
     const repository = await findRepository({ folder, program }, cancel);
     if (repository === undefined)
@@ -35,7 +35,7 @@ export function reviewBranch(
     if (!sides.ok) return didNotHappen(sides.problem);
     const { head, base } = sides;
     const from = { ...repository, commit: base };
-    const settings = await readSettings(from, definition, cancel);
+    const settings = await readSettings(from, release, cancel);
     if (!settings.ok) return didNotHappen(settings.problem);
     const limited = inTime(settings.reviewer, options);
     if (!limited.ok) return limited.answer;

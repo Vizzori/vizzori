@@ -35,7 +35,7 @@ import {
 } from "../answer.ts";
 import { indent, showEarlier, type Paragraph } from "../finding-text.ts";
 import { count, noReview, publicReportOf } from "../report.ts";
-import { readRelease, stateFolder } from "../review/conduct.ts";
+import { releaseFor, stateFolder } from "../review/conduct.ts";
 import type { MessageSource } from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
 
@@ -52,9 +52,9 @@ export async function publish(
   const { environment, cancel } = surroundings;
   const patience = patienceOf(surroundings);
   try {
-    const release = await readRelease();
+    const release = await releaseFor(surroundings);
     if (!release.ok) return release.answer;
-    const { definition } = release;
+    const { definition } = release.release;
     const host = readHostAccess(environment, link, "write");
     if (!host.ok) return notWritten(host.problem);
     const { place, key } = host.access;

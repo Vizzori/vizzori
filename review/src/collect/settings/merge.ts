@@ -1,6 +1,6 @@
 import type { CommitSha } from "../../git/commit.ts";
 import type { RunLimits } from "../../model/meter.ts";
-import { modelNamed } from "../../model/prices.ts";
+import type { ModelTable } from "../../model/prices.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { microDollarsOf, msOf } from "../../reviewer/fields.ts";
 import {
@@ -30,12 +30,17 @@ export function tune(
   {
     commit,
     wanted,
-  }: { readonly commit: CommitSha; readonly wanted: Partial<Wanted> },
+    models,
+  }: {
+    readonly commit: CommitSha;
+    readonly wanted: Partial<Wanted>;
+    readonly models: ModelTable;
+  },
 ): Reviewer {
   const mode = choose(definition.mode, wanted.mode);
   const model = choose(
     definition.model,
-    wanted.model === undefined ? undefined : modelNamed(wanted.model),
+    wanted.model === undefined ? undefined : models.modelNamed(wanted.model),
   );
   const paths = narrow(definition.paths, wanted.paths ?? []);
   const maxFindings = atMost(

@@ -3,7 +3,7 @@ import { pauseFor, type OnPause } from "../pause/pause.ts";
 import type { ModelAddress } from "./address.ts";
 import { send } from "./anthropic/send.ts";
 import type { RunMeter, Stop } from "./meter.ts";
-import { costOf, priceOf } from "./prices.ts";
+import { costOf, type ModelTable } from "./prices.ts";
 import {
   failed,
   type Answer,
@@ -13,6 +13,8 @@ import {
 
 export interface ModelConnection {
   readonly address: ModelAddress;
+  /** No other model gets a request, whoever names it. */
+  readonly models: ModelTable;
   /** How often one question is asked at most. */
   readonly attempts: number;
   /**
@@ -41,9 +43,12 @@ export async function askModel(
   question: Question,
   meter: RunMeter,
 ): Promise<Reply> {
-  const price = priceOf(question.model);
+  const price = connection.models.priceOf(question.model);
   if (price === undefined)
-    return failed("no price", `${question.model} is not in the price table`);
+    return failed(
+      "no price",
+      `${question.model} is not one of the allowed models`,
+    );
 
   let waitedMs = 0;
   let paid = 0;

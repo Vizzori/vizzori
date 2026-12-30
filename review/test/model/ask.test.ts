@@ -4,6 +4,7 @@ import { askModel, type ModelConnection } from "../../src/model/ask.ts";
 import type { RunMeter } from "../../src/model/meter.ts";
 import type { Pause } from "../../src/pause/pause.ts";
 import type { Question } from "../../src/model/question.ts";
+import { MODELS } from "../reviewer/release.ts";
 import { fakeModel, meterOf, say, type Step } from "./fake.ts";
 import { MODEL, TOKEN } from "./names.ts";
 import { wire } from "./stub.ts";
@@ -137,13 +138,11 @@ describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
   });
 
   test("the command bears an overloaded model for minutes, and longer each time", () => {
-    const read = connectionOf({
-      ...NOBODY,
-      environment: {
-        VIZZORI_MODEL_URL: "http://127.0.0.1:9",
-        VIZZORI_MODEL_TOKEN: TOKEN,
-      },
-    });
+    const environment = {
+      VIZZORI_MODEL_URL: "http://127.0.0.1:9",
+      VIZZORI_MODEL_TOKEN: TOKEN,
+    };
+    const read = connectionOf({ ...NOBODY, environment }, MODELS);
     if (!read.ok) throw new Error(read.problem);
     const { attempts, firstPauseMs, paidAttempts } = read.connection;
 

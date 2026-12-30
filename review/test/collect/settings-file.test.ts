@@ -1,33 +1,29 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { readSettingsFile } from "../../src/collect/settings/file.ts";
+import { readSettingsFile as readFile } from "../../src/collect/settings/file.ts";
 import { tune } from "../../src/collect/settings/merge.ts";
-import { readDefinition } from "../../src/reviewer/definition.ts";
 import type { Reviewer } from "../../src/reviewer/reviewer.ts";
 import { isCommitSha } from "../../src/git/commit.ts";
+import { BUGS, MODELS } from "../reviewer/release.ts";
+
+const readSettingsFile = (text: string) => readFile(text, MODELS);
 
 /** Fields of `bugs`, each on a line of its own from line 3 on. */
 const bugs = (...lines: readonly string[]): string =>
   ["reviewers:", "  bugs:", ...lines.map((line) => `    ${line}`)].join("\n");
 
-async function tuned(text: string): Promise<Reviewer> {
-  const [release, file] = [
-    await readDefinition("bugs"),
-    readSettingsFile(text),
-  ];
+function tuned(text: string): Reviewer {
+  const file = readSettingsFile(text);
   const commit = "a".repeat(40);
-  if (!release.ok || !file.ok || !isCommitSha(commit))
+  if (!file.ok || !isCommitSha(commit))
     throw new Error("the settings are not accepted");
-  return tune(release.definition, { commit, wanted: file.wanted });
+  return tune(BUGS, { commit, wanted: file.wanted, models: MODELS });
 }
 
-test("RULES-REVIEWERS: what the file does not name stays as the release has it", async () => {
-  const release = await readDefinition("bugs");
-  if (!release.ok) throw new Error(release.problem);
-
+test("RULES-REVIEWERS: what the file does not name stays as the release has it", () => {
   for (const text of ["", "# nothing yet\n", "version: 1", "reviewers: {}"]) {
-    const { definition, sources } = await tuned(text);
-    expect(definition).toEqual(release.definition);
+    const { definition, sources } = tuned(text);
+    expect(definition).toEqual(BUGS);
     expect(sources).toMatchObject({
       file: "a".repeat(40),
       mode: { from: "release" },
@@ -36,8 +32,8 @@ test("RULES-REVIEWERS: what the file does not name stays as the release has it",
   }
 });
 
-test("RULES-REVIEWERS: the file changes whether it is on, the model, the paths, the limits and the number of findings", async () => {
-  const { definition, sources } = await tuned(
+test("RULES-REVIEWERS: the file changes whether it is on, the model, the paths, the limits and the number of findings", () => {
+  const { definition, sources } = tuned(
     bugs(
       "mode: off",
       "model: anthropic/claude-opus-5-6",
@@ -80,14 +76,12 @@ test.each([
     expect(readSettingsFile(saved(text))).toEqual(readSettingsFile(text));
 });
 
-test("RULES-REVIEWERS: paths only narrow what the release covers", async () => {
-  const release = await readDefinition("bugs");
-  if (!release.ok) throw new Error(release.problem);
-  const [all, ...leftOut] = release.definition.paths;
+test("RULES-REVIEWERS: paths only narrow what the release covers", () => {
+  const [all, ...leftOut] = BUGS.paths;
   expect(all).toBe("**");
   expect(leftOut).toContain("!**/*.lock");
 
-  const wide = await tuned(bugs('paths: ["src/**", "!src/old/**"]'));
+  const wide = tuned(bugs('paths: ["src/**", "!src/old/**"]'));
   expect(wide.definition.paths).toEqual(["src/**", ...leftOut, "!src/old/**"]);
   expect(wide.sources.paths.map(({ from }) => from)).toEqual([
     "settings file",
@@ -95,12 +89,12 @@ test("RULES-REVIEWERS: paths only narrow what the release covers", async () => {
     "settings file",
   ]);
 
-  const less = await tuned(bugs('paths: ["!src/old/**"]'));
+  const less = tuned(bugs('paths: ["!src/old/**"]'));
   expect(less.definition.paths).toEqual(["**", ...leftOut, "!src/old/**"]);
 });
 
-test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", async () => {
-  const { definition, sources } = await tuned(
+test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", () => {
+  const { definition, sources } = tuned(
     bugs(
       "maxFindings: 11",
       "limits: { usdPerRun: 50, minutes: 61, turns: 201 }",
@@ -120,21 +114,19 @@ test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", async () 
     },
   });
 
-  const exact = await tuned(bugs("maxFindings: 10"));
+  const exact = tuned(bugs("maxFindings: 10"));
   expect(exact.sources.maxFindings).toEqual({ from: "settings file" });
 });
 
-test("RULES-REVIEWERS: the README shows every field with the value it has by itself", async () => {
+test("RULES-REVIEWERS: the README shows every field with the value it has by itself", () => {
   const readme = readFileSync(
     new URL("../../../README.md", import.meta.url),
     "utf8",
   );
   const [, example = ""] = /```yaml\n(version: 1\n.*?)```/s.exec(readme) ?? [];
-  const release = await readDefinition("bugs");
+  const { definition, sources } = tuned(example);
 
-  const { definition, sources } = await tuned(example);
-
-  expect(release).toEqual({ ok: true, definition });
+  expect(BUGS).toEqual(definition);
   const file = { from: "settings file" };
   expect(sources).toMatchObject({
     mode: file,

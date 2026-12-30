@@ -4,7 +4,7 @@ import { showInvisible } from "../../finding/untrusted.ts";
 import { findCommit, findRepository } from "../../git/snapshot.ts";
 import type { Reviewer, Source } from "../../reviewer/reviewer.ts";
 import { gitOf, type Answer, type Surroundings } from "../answer.ts";
-import { orWhyNot, placeOf, readRelease } from "./conduct.ts";
+import { orWhyNot, placeOf, releaseFor } from "./conduct.ts";
 
 /** `vizzori review config --explain`: how a change to this commit would be reviewed, and why so. */
 export function explainSettings(
@@ -13,8 +13,8 @@ export function explainSettings(
 ): Promise<Answer> {
   const { folder, cancel } = surroundings;
   return orWhyNot(async () => {
-    const release = await readRelease();
-    if (!release.ok) return release.answer;
+    const read = await releaseFor(surroundings);
+    if (!read.ok) return read.answer;
     const program = gitOf(surroundings);
     const repository = await findRepository({ folder, program }, cancel);
     if (repository === undefined)
@@ -23,7 +23,7 @@ export function explainSettings(
     if (commit === undefined)
       return cannot(`there is no branch or commit ${base} in this repository.`);
     const from = { ...repository, commit };
-    const settings = await readSettings(from, release.definition, cancel);
+    const settings = await readSettings(from, read.release, cancel);
     if (!settings.ok) return cannot(settings.problem);
     const { reviewer } = settings;
     const head =
