@@ -33,17 +33,22 @@ export class SafeText {
    * Each paragraph is cleaned alone, so what is planted in one of them takes nothing away from the next.
    */
   static composing(parts: readonly Part[], { most, width }: Room): SafeText {
-    // Cut only when all is clean: half a key does not look like one any more.
+    // Cut only when all is clean: half a key does not look like one any more. And only when the lines
+    // are broken: each of them begins with the spaces of the first, and that takes room, too.
     const quoted = fitInto(
       most,
       parts.map((part) =>
-        "ours" in part ? [] : part.quoted.map(cleanParagraph),
+        "ours" in part
+          ? []
+          : part.quoted.map((texts) =>
+              cleanParagraph(texts).map((text) => wrapped(text, width)),
+            ),
       ),
     );
     return new SafeText(
       parts
         .map((part, at) =>
-          "ours" in part ? part.ours : fenced(wrapped(quoted[at] ?? "", width)),
+          "ours" in part ? part.ours : fenced(quoted[at] ?? ""),
         )
         .join("\n\n"),
     );
@@ -69,13 +74,15 @@ function wrapped(text: string, width: number): string {
   const lines = text.split("\n").map((line) => {
     if (line.length <= width) return line;
     const [space = ""] = /^ */.exec(line) ?? [];
+    // A deeper one would leave no room for words in the lines below.
+    const below = space.slice(0, width / 2);
     let length = 0;
     return line
       .slice(space.length)
       .split(" ")
       .map((word) => {
         const fits = length === 0 || length + 1 + word.length <= width;
-        const before = length === 0 ? space : fits ? " " : `\n${space}`;
+        const before = length === 0 ? space : fits ? " " : `\n${below}`;
         length = (fits ? length : 0) + before.length + word.length;
         return before + word;
       })

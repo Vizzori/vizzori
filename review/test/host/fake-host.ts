@@ -223,6 +223,7 @@ function answerOf(dialect: Dialect, state: State, request: Request): Reply {
     };
   if (route === `GET ${dialect.comments}`) return pageOf(dialect, state, url);
   if (!writes) return { status: 403, body: { message: "read only" } };
+  if (isTooLong(body)) return TOO_LONG;
   if (route === `POST ${dialect.comments}`) {
     // Never one that was there before, also when that is gone.
     const id = 1_000 + state.written++;
@@ -244,6 +245,10 @@ function answerOf(dialect: Dialect, state: State, request: Request): Reply {
   comment.body = body;
   return { status: 200, body: dialect.showComment(comment) };
 }
+
+/** Of GitHub. GitLab takes more, and a message that fits here fits there. */
+const isTooLong = (body: string): boolean => body.length > 65_536;
+const TOO_LONG: Reply = { status: 422, body: { message: "Body is too long" } };
 
 /** Both hosts give thirty or twenty at a time, and at most a hundred. */
 function pageOf(dialect: Dialect, state: State, url: URL): Reply {

@@ -190,6 +190,22 @@ test("REVIEW-MESSAGE: only long texts are cut, and each says so in its place", (
   expect(text.split("x").length).toBe(text.split("y").length);
 });
 
+test.each([4, 32, 80, 200])(
+  "REVIEW-MESSAGE: what is measured is what is sent, with an indent of %i",
+  (indent) => {
+    const untrusted = `x\n${" ".repeat(indent)}${"/a bc ".repeat(12_000)}`;
+
+    const text = SafeText.composing([{ quoted: [[{ untrusted }]] }], {
+      most: 59_000,
+      width: 90,
+    }).reveal();
+
+    expect(text.length).toBeLessThanOrEqual(59_000 + "```text\n\n```".length);
+    expect(text.length).toBeGreaterThan(58_000);
+    expect(text).toContain(NOTE);
+  },
+);
+
 test("what fits is not cut, up to the last character", () => {
   const texts = [["one", "two"], ["three"]];
   const whole = "one\ntwo\n\nthree";

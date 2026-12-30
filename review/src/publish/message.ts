@@ -8,7 +8,7 @@ const MARK = "<!-- vizzori: review -->";
 
 const MAX_PAGES = 100;
 
-/** GitHub takes 65,536 characters. The rest is for the marks around quotations, and for broken lines. */
+/** GitHub takes 65,536 characters. The rest is for what a host counts in another way than we do. */
 const MAX_LENGTH = 62_000;
 
 /** About as much as fits into a line on the page of a pull request. */
@@ -174,11 +174,13 @@ const linesOf = (body: string): readonly string[] => body.split(/\r?\n/);
 function textOf({ parts, record }: Message): SafeText {
   const all: readonly Part[] = [...parts, { ours: `${record}\n${MARK}` }];
   const taken = all.reduce(
-    (sum, part) => sum + ("ours" in part ? part.ours.length : MARKS),
+    (sum, part) => sum + BETWEEN + ("ours" in part ? part.ours.length : MARKS),
     0,
   );
   return SafeText.composing(all, { most: MAX_LENGTH - taken, width: WIDTH });
 }
 
-/** What the marks around one quotation take, with the lines between it and the next. */
+/** The empty line between a part and the next. */
+const BETWEEN = 2;
+/** What the marks around one quotation take, at most. */
 const MARKS = 40;

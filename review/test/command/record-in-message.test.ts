@@ -212,6 +212,25 @@ test("REVIEW-MESSAGE: a row of marks as long as a finding does not make the mess
   expect(desk.message()).toContain(`${"`".repeat(10)}… very very`);
 });
 
+test("REVIEW-MESSAGE: a deep indent that each broken line repeats does not make the message too long", async () => {
+  const deep = `x\n${" ".repeat(80)}${"word ".repeat(2_500)}end.`;
+  const long = five.map((one) => ({ ...one, problem: deep, failure: deep }));
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings(...long), YES, YES, YES, YES, YES],
+    branchOf({}, { "a.ts": fiveLines }),
+  );
+
+  const { code, err } = await desk.review();
+
+  expect(err).not.toContain("not written");
+  expect(code).toBe(0);
+  expect(desk.message().length).toBeLessThan(65_536);
+  expect(listedIn(desk.message())).toHaveLength(3);
+  // Nothing is left out in silence.
+  expect(desk.message()).toContain("[The rest is in the record.]");
+});
+
 test("REVIEW-MESSAGE: a review that began earlier does not write over a later one", async () => {
   const desk = await pullRequestDesk("GitHub", [...found, findings()]);
   const begin = (...args: string[]) =>
