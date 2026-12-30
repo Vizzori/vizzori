@@ -98,6 +98,11 @@ const LONGEST_PAUSE_MS = 60 * 60_000;
  * Whoever took over a stage could stop everybody else with a pause that never ends. After an hour
  * somebody asks again, and is told if it is still too early.
  */
-function believed({ kind, asks, until }: Pause): Pause {
-  return { kind, asks, until: Math.min(until, Date.now() + LONGEST_PAUSE_MS) };
+function believed({ kind, asks, key, until }: Pause): Pause {
+  return {
+    kind,
+    asks,
+    key,
+    until: Math.min(until, Date.now() + LONGEST_PAUSE_MS),
+  };
 }

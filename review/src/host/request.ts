@@ -35,6 +35,7 @@ interface Refusal {
 }
 
 interface AskedTooOften {
+  readonly key: Key;
   readonly ok: false;
   readonly reason: "asked too often";
   readonly detail: string;
@@ -97,6 +98,7 @@ export async function ask<T>(
         : {
             ok: false,
             reason: "asked too often",
+            key,
             detail: shown(detail),
             pauseMs,
           };
@@ -193,7 +195,7 @@ export async function patiently<T>(
     if (answer.reason === "asked too often") {
       // Whoever is refused once more came too early, whatever it was told.
       askedMs = Math.max(answer.pauseMs, askedMs * 2, MIN_PAUSE_MS);
-      onPause(pauseFor("the code host", askedMs));
+      onPause(pauseFor("the code host", askedMs, answer.key));
       waitedMs += askedMs;
       if (waitedMs <= LONGEST_WAIT_MS) pause = askedMs;
     }

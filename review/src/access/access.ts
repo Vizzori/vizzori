@@ -19,6 +19,11 @@ export class Key {
     return createHmac("sha256", this.#value).update(text).digest("base64");
   }
 
+  /** Tells this key from others, wherever somebody has to know which one it was. It opens nothing. */
+  get name(): string {
+    return this.sign("the name of this key").replace(/\W/g, "").slice(0, 16);
+  }
+
   /** For text from the other side, which may repeat what it was sent. */
   hideIn(text: string): string {
     return text.replaceAll(this.#value, "[key]");

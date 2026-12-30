@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { Key } from "../../src/access/access.ts";
 import type { HostName } from "../host/dialects.ts";
 import {
   READ_TOKEN,
@@ -11,6 +12,7 @@ import {
   pullRequestDesk,
   type PullRequestDesk,
 } from "../host/pull-request-desk.ts";
+import { TOKEN } from "../model/names.ts";
 import { PAUSE_OF_AN_HOUR, type Raw } from "../model/stub.ts";
 import { DIVISION, findings, start, verdict, type Started } from "./command.ts";
 
@@ -174,7 +176,12 @@ describe("ARCH-PAUSE-PASSED-ON: whoever starts reviews hears of a pause while it
 
     expect(running.exitCode).toBeNull();
     expect(heard).toEqual([
-      { kind: "pause", asks: "the code host", until: expect.any(Number) },
+      {
+        kind: "pause",
+        asks: "the code host",
+        key: new Key(WRITE_TOKEN).name,
+        until: expect.any(Number),
+      },
     ]);
     // GitHub wants a minute at least from who was not told.
     expect(untilOf(heard)).toBeGreaterThanOrEqual(began + 60_000);
@@ -201,7 +208,13 @@ describe("ARCH-PAUSE-PASSED-ON: whoever starts reviews hears of a pause while it
     expect(err).toContain(`The review did not happen: ${why}`);
     expect(desk.message()).toContain(`was not reviewed: ${why}`);
     expect(heard).toEqual([
-      { kind: "pause", asks: "the model", until: expect.any(Number) },
+      {
+        kind: "pause",
+        asks: "the model",
+        // Whoever has several of them goes on with the others.
+        key: new Key(TOKEN).name,
+        until: expect.any(Number),
+      },
     ]);
   });
 
