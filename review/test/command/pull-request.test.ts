@@ -20,6 +20,7 @@ import { TOKEN } from "../model/names.ts";
 import {
   branchOf,
   DIVISION,
+  emptyFolder,
   findings,
   recordNamedIn,
   start,
@@ -278,8 +279,9 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
       const desk = await pullRequestDesk(name, [findings()]);
       const log = join(desk.folder, "calls");
       const path = process.env["PATH"] ?? "";
-      // In place of git, one that notes how it was called.
-      const git = join(desk.folder, "git");
+      // In place of git, one that notes how it was called. One in the current folder would not be started.
+      const bin = emptyFolder();
+      const git = join(bin, "git");
       writeFileSync(
         git,
         `#!/bin/sh\necho "$@" >> '${log}'\nPATH='${path}' exec git "$@"\n`,
@@ -290,7 +292,7 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
         ["review", "--pull-request", desk.host.link],
         {
           folder: desk.folder,
-          environment: { ...desk.environment, PATH: `${desk.folder}:${path}` },
+          environment: { ...desk.environment, PATH: `${bin}:${path}` },
         },
       ).ended;
 

@@ -73,7 +73,7 @@ async function fetchAlone(
       {
         program: { ...program, timeLimitMs: fetchLimitMs },
         folder: where,
-        args: [...safeSettings(where), ...args],
+        args: [...safeSettings(folder), ...args],
         maxBytes: 100_000,
         secretSettings,
         noProxy,

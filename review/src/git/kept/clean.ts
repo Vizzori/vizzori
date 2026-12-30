@@ -34,7 +34,7 @@ export async function cleanFetched(
       {
         program: slow,
         folder: where,
-        args: [...safeSettings(where), ...args],
+        args: [...safeSettings(folder), ...args],
         maxBytes: MAX_NAMES_BYTES,
       },
       signal,
