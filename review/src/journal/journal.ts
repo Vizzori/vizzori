@@ -7,7 +7,7 @@ import {
   checked,
   clockOf,
   readEntries,
-  spentInADay,
+  spentToday,
 } from "./kept.ts";
 import type { Database } from "./postgres/database.ts";
 import type { Row, Shift } from "./postgres/shift.ts";
@@ -61,10 +61,14 @@ export interface Open {
 export interface Journal {
   /**
    * The task for this work: a new one, or the one that is there already. When that one is over, there
-   * is a further one only if a person asks for it, or if the last one ended because of an update.
+   * is a further one only if a person asks for it, or if the last one ended because of an update. A
+   * person gets one, too, when nobody can read the last one.
    */
   begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Found>;
-  /** The tasks that have not ended and that nobody here leads, the oldest first. */
+  /**
+   * The tasks that have not ended and that nobody here leads, the oldest first. One that was set aside
+   * and has a further one after it stays as it is: at most one is under way for the same work.
+   */
   open(): Promise<Open>;
 }
 
@@ -139,13 +143,15 @@ export function journalOf(shift: Shift): Journal {
           if (there) {
             const last = checked(there, ATTEMPT);
             const task = await find(database, last.number, current);
+            const asked = origin.person !== undefined;
             const again =
-              task.is === "over" &&
-              (origin.person !== undefined || task.stopped?.by === "an update");
+              task.is === "over"
+                ? asked || task.stopped?.by === "an update"
+                : task.is === "set aside" && asked;
             if (!again) return task;
             attempt = last.attempt + 1;
           }
-          const spent = await spentInADay(database, origin, terms.microDollars);
+          const spent = await spentToday(database, origin, terms.microDollars);
           const most = terms.microDollarsADay;
           if (spent + terms.microDollars > most)
             return { is: "no money today", spent, most };
@@ -171,6 +177,11 @@ export function journalOf(shift: Shift): Journal {
         const rows = await database.ask(
           `select number from core.tasks where not exists (
              select from core.entries where task = tasks.number and entry ->> 'kind' = 'closed'
+           ) and not exists (
+             select from core.tasks as later
+             where (later.host, later.repository, later.subject, later.version)
+               = (tasks.host, tasks.repository, tasks.subject, tasks.version)
+               and later.attempt > tasks.attempt
            ) order by number`,
         );
         const found: Found[] = [];

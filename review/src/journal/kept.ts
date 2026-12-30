@@ -36,10 +36,11 @@ const millisecondsOf = (time: string): string =>
   `extract(epoch from ${time})::double precision * 1000`;
 
 /** By the clock that the times of entries come from. */
-export async function clockOf(database: Database): Promise<number> {
-  const [row] = await database.ask(
-    `select ${millisecondsOf("clock_timestamp()")} as at`,
-  );
+export const clockOf = (database: Database): Promise<number> =>
+  timeOf(database, "clock_timestamp()");
+
+async function timeOf(database: Database, time: string): Promise<number> {
+  const [row] = await database.ask(`select ${millisecondsOf(time)} as at`);
   return checked(row, NOW).at;
 }
 
@@ -76,14 +77,15 @@ function whyUnreadable(form: number, entry: unknown): string | undefined {
   return READABLE.holds(entry) ? undefined : problemOf(entry, READABLE);
 }
 
-const DAY_MS = 86_400_000;
+/** Until the settings name a time zone. */
+const MIDNIGHT = "date_trunc('day', clock_timestamp(), 'UTC')";
 const TASK = objectOf({ number: WHOLE_NUMBER });
 
 /**
- * What all tasks about this subject cost in the last day, whatever the state they were about. One that
+ * What all tasks about this subject cost since midnight, whatever the state they were about. One that
  * goes on may still cost all of its money, and so may one that cannot be read: `unknown` counts for it.
  */
-export async function spentInADay(
+export async function spentToday(
   database: Database,
   { host, repository, subject }: Origin,
   unknown: number,
@@ -92,11 +94,11 @@ export async function spentInADay(
     `select number from core.tasks
      where host = $1 and repository = $2 and subject = $3 and exists (
        select from core.entries
-       where task = tasks.number and at > clock_timestamp() - interval '1 day'
+       where task = tasks.number and at >= ${MIDNIGHT}
      )`,
     [host, repository, subject],
   );
-  const since = (await clockOf(database)) - DAY_MS;
+  const since = await timeOf(database, MIDNIGHT);
   let spent = 0;
   for (const row of rows) {
     const kept = await readEntries(database, checked(row, TASK).number);
@@ -106,7 +108,7 @@ export async function spentInADay(
     }
     const all = kept.entries.map(({ entry }) => entry);
     const inTheDay = kept.entries
-      .filter(({ entry, at }) => entry.kind !== "planned" || at > since)
+      .filter(({ entry, at }) => entry.kind !== "planned" || at >= since)
       .map(({ entry }) => entry);
     spent += countedIn(inTheDay);
     const goesOn = !all.some(

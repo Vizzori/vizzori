@@ -183,7 +183,9 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     expect((await whole.begin(at("aaaaaa4"), terms)).is).toBe("no money today");
     await using(owner, (database) =>
       database.ask(
-        "update core.entries set at = at - interval '25 hours' where task = 1",
+        // One minute before the day began.
+        `update core.entries set at = date_trunc('day', clock_timestamp(), 'UTC')
+           - interval '1 minute' where task = 1`,
       ),
     );
     expect(await whole.begin(at("aaaaaa4"), terms)).toMatchObject({
@@ -193,6 +195,24 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
       database.ask("update core.entries set at = at - interval '25 hours'"),
     );
     expect((await whole.begin(at("aaaaaa4"), terms)).is).toBe("to lead");
+  });
+
+  test("CORE-TASK: when nobody can read a task, a person gets a further one, and only that one is led", async () => {
+    const { owner, core } = await makeDatabase();
+    const { whole, journal } = await coreOn(core);
+    (await journal.begin(WORK, PLAYED_TERMS)).leave();
+    const setForm = (form: number) =>
+      using(owner, (database) =>
+        database.ask("update core.entries set form = $1 where task = 1", [
+          form,
+        ]),
+      );
+    await setForm(99);
+    expect((await whole.begin(WORK, PLAYED_TERMS)).is).toBe("set aside");
+    expect((await journal.begin(BY_ANN, PLAYED_TERMS)).name).toBe("T2");
+    // A later release could read it, and the work is under way already.
+    await setForm(1);
+    expect((await journal.open()).map(({ name }) => name)).toEqual(["T2"]);
   });
 
   test("ARCH-CORE-VERSIONS: when an update ended the task, the round gets one further one", async () => {
