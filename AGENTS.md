@@ -19,11 +19,14 @@ repository holds code, one folder per program. Today there is one: `review/`.
 ```bash
 cd review
 npm ci
-npm run gate   # format, lint, types, tests, build: the same command CI runs
+npm run gate   # format, lint, types, build, tests: the same command CI runs
 ```
 
-The tests of the journal need a real Postgres. Without one they are skipped, so a green gate on a
-laptop says nothing about them. CI has one. To have one here:
+It needs Node.js 22.23.3 and Git 2.45, or newer ones.
+
+The tests of the journal need a real Postgres. Without one they are skipped, and a green gate on a
+laptop says nothing about them. Its last line begins with `NOT CHECKED` then, and says how many tests
+were skipped and why. CI has a database, and is red without one. To have one here:
 
 ```bash
 docker run -d --rm --name vizzori-test-db -e POSTGRES_PASSWORD=test-only -p 127.0.0.1:55432:5432 postgres:16-alpine

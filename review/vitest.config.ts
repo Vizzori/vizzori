@@ -1,8 +1,17 @@
 import { defineConfig } from "vitest/config";
+import { SkippedReporter } from "./test/skipped.ts";
 
 export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
+    // The second one speaks last.
+    reporters: [
+      "default",
+      ...(process.env["GITHUB_ACTIONS"] === undefined
+        ? []
+        : ["github-actions"]),
+      new SkippedReporter(),
+    ],
     // Many tests start the command as a process, some of them several times, and on a busy computer
     // that takes seconds. A test about time measures it itself; this only ends one that hangs.
     testTimeout: 30_000,
