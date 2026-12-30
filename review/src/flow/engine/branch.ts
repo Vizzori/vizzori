@@ -144,8 +144,9 @@ function standingBy(
     if (lostInARow(tries) >= LOSSES) return rule.do.length - 1;
     const used = tries
       .flatMap((one) => one.reacted)
-      .filter((one) => ruleFor(step, one).rule === rule && one.do === "repeat");
-    return Math.min(used.length, rule.do.length - 1);
+      .filter((one) => ruleFor(step, one).rule === rule)
+      .map((one) => (one.do === "repeat" ? one.place + 1 : one.place));
+    return Math.min(Math.max(0, ...used), rule.do.length - 1);
   }
 }
 

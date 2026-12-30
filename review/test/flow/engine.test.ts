@@ -471,6 +471,16 @@ test("ARCH-CORE-RESTART: losses of earlier tries do not keep a run from the last
   expect(endIn(journal)).toBe("ok");
 });
 
+test("ARCH-CORE-ENGINE: after three losses the place in the list does not go back in the next try", () => {
+  const lost = { status: "lost", microDollars: 0 } as const;
+  const journal = counting({ "look.b": [lost, lost, lost, NO_ANSWER, ok()] });
+  expect(reactionsIn(journal)).toEqual([
+    "look.b/3 broke fail default",
+    "look.b/4 broke fail default",
+  ]);
+  expect(endIn(journal)).toBe("ok");
+});
+
 test("CORE-TASK: a pause that somebody asked for is not answered with a repeat at once, but with another try", () => {
   const paused = { status: "failed", cause: "pause", microDollars: 0 } as const;
   const journal = counting({ "look.b": [paused, ok()] });
