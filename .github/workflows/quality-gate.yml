@@ -1,23 +1,23 @@
 # Every program in this repository has a job here with its own gate. A job runs the same command a
-# person runs, so a change that is green on a laptop is green here.
+# person runs, so a change that is green on a laptop with a Postgres is green here.
 name: quality-gate
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: quality-gate-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: quality-gate-${{ github.event_name }}-${{ github.ref }}
+  # Of a branch only the newest commit matters. On main each one keeps its result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   review:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +32,7 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 2s --health-retries 30
     env:
+      # Without it the tests of the journal cannot run, and then the gate is red here.
       VIZZORI_TEST_DATABASE_URL: postgres://postgres:test-only@127.0.0.1:5432/postgres
     defaults:
       run:
@@ -45,5 +46,43 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
           cache-dependency-path: review/package-lock.json
+      - run: git --version # 2.45 or newer, or a test is red and says so
       - run: npm ci
       - run: npm run gate
+
+  review-on-windows:
+    runs-on: windows-2025
+    # Starting a process takes longer there, and the tests start many.
+    timeout-minutes: 40
+    env:
+      # The runner has a Postgres that is switched off. The password is a public one of the runner:
+      # https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md
+      VIZZORI_TEST_DATABASE_URL: postgres://postgres:root@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: review
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: review/package-lock.json
+      - name: Start the Postgres of the runner
+        run: Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service
+      - run: git --version
+      - run: npm ci
+      - run: npm run gate
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: docker build --tag vizzori review
+      # It looks for git before it does anything, and is refused when that is too old.
+      - run: docker run --rm --init vizzori review clean
