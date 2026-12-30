@@ -28,7 +28,12 @@ test("records and code of more than 90 days go, and the rest stays", async () =>
   expect((await desk.review()).code).toBe(0);
   const runs = join(desk.state, "runs");
   const [young = ""] = readdirSync(runs);
-  for (const name of ["old.json", "killed.json.unfinished", "notes.txt"]) {
+  for (const name of [
+    "old.json",
+    "killed.json.unfinished",
+    "killed.json.unfinished.new",
+    "notes.txt",
+  ]) {
     writeFileSync(join(runs, name), "{}");
     setAge(join(runs, name), 91);
   }
@@ -38,7 +43,7 @@ test("records and code of more than 90 days go, and the rest stays", async () =>
 
   expect(first).toMatchObject({ code: 0, err: "" });
   expect(first.out).toMatch(
-    /^Deleted 2 records and the code of 0 projects, older than 90 days, in /,
+    /^Deleted 3 records and the code of 0 projects, older than 90 days, in /,
   );
   expect(first.out).toMatch(/^Left alone the code of 1 project,/m);
   expect(readdirSync(runs).toSorted()).toEqual([young, "notes.txt"].toSorted());

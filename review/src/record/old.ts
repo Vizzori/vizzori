@@ -11,7 +11,8 @@ export async function deleteRecords(
 ): Promise<number> {
   let deleted = 0;
   for (const one of await entriesOf(folder)) {
-    if (!one.isFile() || !/\.json(\.unfinished)?$/.test(one.name)) continue;
+    if (!one.isFile() || !/\.json(\.unfinished(\.new)?)?$/.test(one.name))
+      continue;
     const file = join(folder, one.name);
     if ((await stat(file)).mtimeMs >= before.getTime()) continue;
     await rm(file, { force: true });

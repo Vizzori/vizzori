@@ -94,7 +94,8 @@ in a folder you named with `--record`, nor the results of a replay.
 previous version, what the change is meant to do, something that has to be run. The result names up to five of
 these things below the findings. Nobody acts on it yet.
 
-A record that ends in `.unfinished` is from a review that still runs, or was killed. It holds only what the review
+A record that ends in `.unfinished` is from a review that still runs, was killed, or could not write its record, such as
+on a full disk. It holds only what the review
 cost until then, without a request that was under way. When the command for a pull request is killed, such as in the
 Task Manager, the review in its other process notices that, stops and still writes a whole record. Ctrl+C is no such
 end: every review writes its record then.
