@@ -1,4 +1,6 @@
 import { collect, type NotCollected } from "../../collect/collect.ts";
+import { SETTINGS_FILE } from "../../collect/settings/file.ts";
+import { showInvisible } from "../../finding/untrusted.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import { readHostAccess } from "../../host/address.ts";
 import {
@@ -13,12 +15,14 @@ import {
   conduct,
   didNotHappen,
   inTime,
+  olderSettings,
   orWhyNot,
   readTools,
   stateFolder,
 } from "../review/conduct.ts";
 import {
   BROKE,
+  NO_SETTINGS,
   type Began,
   type MessageSource,
   type Silent,
@@ -40,9 +44,10 @@ export function reviewWithoutMessage(
   let commit: CommitSha | undefined;
   const handOn = (source: MessageSource | Began | Silent): void =>
     surroundings.handOn(source);
+  let from = NO_SETTINGS;
   const because = (reason: string, settings?: CommitSha): void => {
     if (commit !== undefined)
-      handOn({ kind: "reason", commit, settings, reason, beganAt });
+      handOn({ ...from, kind: "reason", commit, settings, reason, beganAt });
   };
   return orWhyNot(async () => {
     const ready = await readTools(surroundings);
@@ -69,16 +74,31 @@ export function reviewWithoutMessage(
       );
       if (!collected.ok) {
         const { why } = collected;
+        // Nobody asked for reviews there, so nothing went wrong.
+        if (why.kind === "other branch") {
+          handOn({ kind: "silent" });
+          return { code: 0, err: `Not reviewed: ${whyNotCollected(why)}\n` };
+        }
         // Closed, or pushed to again and again: nobody waits for a word about this commit.
         if (why.kind === "not open" || why.kind === "head gone")
           handOn({ kind: "silent" });
         else because(inPublic(why));
         return didNotHappen(whyNotCollected(why));
       }
-      const { head, base, settings } = collected;
-      if (!settings.ok) {
-        because(settings.problem, settings.commit);
-        return didNotHappen(settings.problem);
+      const { head, base, settings, skipped } = collected;
+      const { mistake, wishes } = settings;
+      from = { language: wishes.language, mistake };
+      if (mistake !== undefined) tell(olderSettings(mistake));
+      if (skipped) {
+        const { skipLabel: label } = wishes;
+        handOn({
+          ...from,
+          kind: "skipped",
+          commit: head.commit,
+          label,
+          beganAt,
+        });
+        return { code: 0, err: `Not reviewed: it has the label ${label}.\n` };
       }
       const limited = inTime(settings.reviewer, options);
       if (!limited.ok) {
@@ -89,7 +109,7 @@ export function reviewWithoutMessage(
       const order = { head, base, reviewer };
       const conducted = await conduct(connection, order, options, surroundings);
       if (conducted.kind === "recorded")
-        handOn({ kind: "record", file: conducted.file });
+        handOn({ ...from, kind: "record", file: conducted.file });
       else because("its record cannot be stored.", reviewer.sources.file);
       return answerAbout(conducted);
     } catch (error) {
@@ -111,6 +131,7 @@ function inPublic(why: NotCollected): string {
       return "its code cannot be fetched.";
     case "not open":
     case "head gone":
+    case "other branch":
       return whyNotCollected(why);
   }
 }
@@ -121,6 +142,8 @@ function whyNotCollected(why: NotCollected): string {
       return `the pull request cannot be read: ${whyNot(why.problem)}`;
     case "not open":
       return "the pull request is not open.";
+    case "other branch":
+      return `it goes to ${showInvisible(why.branch)}, and that is neither the main branch nor one of the "branches" in ${SETTINGS_FILE}.`;
     case "head gone":
       return "its head changed while it was read. The same command reads the new one.";
     case "no code":

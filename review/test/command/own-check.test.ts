@@ -146,11 +146,6 @@ test("REVIEW-CHECK-CHANGED: what others did on the main branch meanwhile is not 
 const silent: readonly (readonly [string, Files, string])[] = [
   ["the reviewer is off", { [SETTINGS]: off }, "Nothing was reviewed."],
   [
-    "the settings are wrong",
-    { [SETTINGS]: "reviewers:\n  bugs:\n    mood: good\n" },
-    "the review did not happen.",
-  ],
-  [
     "it reads none of the files",
     { [SETTINGS]: 'reviewers:\n  bugs:\n    paths: ["lib/**"]\n' },
     "nothing to review.",

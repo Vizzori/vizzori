@@ -30,6 +30,7 @@ export interface State {
   head: string;
   baseBranch: string;
   mainBranch: string;
+  labels: readonly string[];
   /** Git is sent to another address, where the same repository lies. */
   gitMoved: boolean;
 }
@@ -89,6 +90,7 @@ export async function startHost(
     head: push(),
     baseBranch: "main",
     mainBranch: "main",
+    labels: [],
     gitMoved: false,
   };
   const host: { -readonly [Name in keyof FakeHost]: FakeHost[Name] } = {

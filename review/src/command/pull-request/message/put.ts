@@ -32,7 +32,7 @@ export interface Outcome extends Pick<Telling, "settings" | "about"> {
   readonly withheld: number;
 }
 
-type ToSay = Outcome & Pick<Telling, "reviewer" | "ownCheck">;
+type ToSay = Outcome & Pick<Telling, "reviewer" | "ownCheck" | "mistake">;
 
 /** Other reviews of the same pull request may write as well. Nobody pushes this often in a minute. */
 const MOST_TRIES = 5;

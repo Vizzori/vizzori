@@ -316,19 +316,15 @@ test("RULES-REVIEWERS: a reviewer that is off says nothing about what it found b
 test("REVIEW-INCREMENTAL: it stays also when nothing was looked at", async () => {
   const desk = await pullRequestDesk("GitHub", found);
   await desk.review();
-  const onMain = (text: string): void => {
-    desk.repository.write({ ".vizzori/review.yaml": text });
-    desk.repository.commit();
-  };
-  onMain("reviewers:\n  bugs:\n    mood: good\n");
+  desk.host.state.labels = ["vizzori-skip"];
 
-  expect((await desk.review()).code).toBe(1);
+  expect((await desk.review()).code).toBe(0);
 
-  expect(desk.message()).toContain("**vizzori: the review did not happen.**");
+  expect(desk.message()).toContain("**vizzori: not reviewed.**");
   expect(desk.message()).toContain(DIVISION.problem);
   expect(desk.message()).not.toMatch(/found again/i);
 
-  onMain("reviewers:\n  bugs:\n    mode: on\n");
+  desk.host.state.labels = [];
   // As it was before the change.
   desk.push({
     "src/price.ts": "export const share = (total, count) =>\n  total;\n",

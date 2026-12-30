@@ -1,6 +1,10 @@
 import { parseArgs } from "node:util";
 import { isCommitSha } from "../git/commit.ts";
-import type { MessageSource } from "./pull-request/message-source.ts";
+import { LABEL, LANGUAGE } from "../collect/settings/repository/wishes.ts";
+import type {
+  FromSettings,
+  MessageSource,
+} from "./pull-request/message-source.ts";
 
 export const USAGE = `usage: vizzori review --base <branch or commit> --head <branch or commit>
        vizzori review --pull-request <link>
@@ -37,6 +41,10 @@ against the code again, and what looks like a key is cut out.
   --reason <text>         in place of a record: why there was no review. It needs
                           --commit <commit>, and may have --settings <commit>
                           and --began-at <milliseconds since 1970>
+  --skipped-by <label>    in place of a record: the label that skipped the
+                          review. It needs --commit <commit>, too
+  --language <language>   of the message: en
+  --settings-problem <text>  why older settings were used
   --check                 write nothing, only see whether the host would allow it
 
 review replay: the old pull requests that <folder>/set.yaml lists, to measure
@@ -177,32 +185,58 @@ function readPublish(args: readonly string[]): Options {
       commit: { type: "string", default: "" },
       settings: { type: "string" },
       "began-at": { type: "string" },
+      "skipped-by": { type: "string" },
+      language: { type: "string" },
+      "settings-problem": { type: "string" },
     },
   });
   const { "pull-request": link, check, record, reason } = values;
   const { commit, settings, "began-at": began } = values;
+  const { language, "skipped-by": label } = values;
   if (link === "") return wrong("--pull-request needs a link");
-  const given = [check || undefined, record, reason].filter(
+  const given = [check || undefined, record, reason, label].filter(
     (one) => one !== undefined,
   );
   if (given.length !== 1)
-    return wrong("one of --record, --reason and --check is needed");
+    return wrong(
+      "one of --record, --reason, --skipped-by and --check is needed",
+    );
   if (check) return { kind: "check", link };
+  if (language !== undefined && !LANGUAGE.holds(language))
+    return wrong(`--language must be ${LANGUAGE.called}`);
+  const mistake = values["settings-problem"];
+  const from: FromSettings = { language, mistake };
+  const publish = (source: MessageSource): Options => ({
+    kind: "publish",
+    link,
+    source,
+  });
   if (record === "") return wrong("--record needs the name of a file");
   if (record !== undefined)
-    return { kind: "publish", link, source: { kind: "record", file: record } };
-  if (reason === undefined || reason === "")
-    return wrong("--reason needs a text");
+    return publish({ ...from, kind: "record", file: record });
+  if (reason === "") return wrong("--reason needs a text");
   if (
     !isCommitSha(commit) ||
     (settings !== undefined && !isCommitSha(settings))
   )
-    return wrong("--reason needs the full names of its commits");
+    return wrong(
+      "--reason and --skipped-by need the full names of their commits",
+    );
   if (began !== undefined && !/^[1-9]\d{0,14}$/.test(began))
     return wrong("--began-at needs a time in milliseconds");
   const beganAt = began === undefined ? undefined : Number(began);
-  const source = { kind: "reason", commit, settings, reason, beganAt } as const;
-  return { kind: "publish", link, source };
+  if (reason !== undefined)
+    return publish({
+      ...from,
+      kind: "reason",
+      commit,
+      settings,
+      reason,
+      beganAt,
+    });
+  return LABEL.holds(label)
+    ? publish({ ...from, kind: "skipped", commit, label, beganAt })
+    : wrong(`--skipped-by needs ${LABEL.called}`);
 }
 
 function readReplay(args: readonly string[]): Options {

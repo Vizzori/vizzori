@@ -40,10 +40,11 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       path: "/api/v3/repos/shop/till/issues/comments",
     },
     tokenOf: ({ authorization = "" }) => authorization.replace(/^Bearer /, ""),
-    showPullRequest: ({ open, head, baseBranch, mainBranch }) => ({
+    showPullRequest: ({ open, head, baseBranch, mainBranch, labels }) => ({
       number: 12,
       state: open ? "open" : "closed",
       title: "Divide",
+      labels: labels.map((name, at) => ({ id: at, name, color: "ededed" })),
       head: { ref: "my-branch", sha: head },
       base: {
         ref: baseBranch,
@@ -73,13 +74,14 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       path: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
     },
     tokenOf: (headers) => String(headers["private-token"] ?? ""),
-    showPullRequest: ({ open, head, baseBranch }) => ({
+    showPullRequest: ({ open, head, baseBranch, labels }) => ({
       iid: 12,
       state: open ? "opened" : "merged",
       title: "Divide",
       sha: head,
       source_branch: "my-branch",
       target_branch: baseBranch,
+      labels,
     }),
     showComment: ({ id, author, body }) => ({
       id,

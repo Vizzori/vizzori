@@ -15,6 +15,7 @@ export interface PullRequest {
   readonly baseBranch: string;
   /** The branch the host calls the default one. */
   readonly mainBranch: string;
+  readonly labels: readonly string[];
 }
 
 export interface Comment {

@@ -1,6 +1,7 @@
 import type { Kind, Level } from "../../../finding/finding.ts";
 import type { CommitSha } from "../../../git/commit.ts";
 import type { Stop } from "../../../model/meter.ts";
+import type { Language } from "../../../collect/settings/repository/wishes.ts";
 import type { WhyNot } from "../../../record/record.ts";
 import type { RunLimits } from "../../../model/meter.ts";
 import { NEEDED } from "../../finding-text.ts";
@@ -69,6 +70,10 @@ const ENGLISH = {
     `Commit ${short(commit)} was not reviewed: ${reason}`,
   whyInBox: (commit: CommitSha): string =>
     `Commit ${short(commit)} was not reviewed. Why:`,
+  skipped: (label: string): string =>
+    `This pull request has the label \`${label}\`, which skips the review. Without the label, the next review happens.`,
+  olderSettings:
+    "**The settings cannot be read.** This review used the last ones that could be read, or those of the release when there never were any. Somebody has to mend this:",
   isOff: (reviewer: string, where: string): string =>
     `\`${reviewer}\` is off in ${where}. Nothing was reviewed.`,
   thisRelease: "this release",
@@ -188,4 +193,4 @@ const ENGLISH = {
 export type Words = typeof ENGLISH;
 
 /** A second language is a second table. */
-export const WORDS: { readonly en: Words } = { en: ENGLISH };
+export const WORDS: Readonly<Record<Language, Words>> = { en: ENGLISH };

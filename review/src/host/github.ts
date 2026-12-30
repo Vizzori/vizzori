@@ -16,6 +16,7 @@ const PULL_REQUEST = atLeast({
     ref: BRANCH,
     repo: atLeast({ default_branch: BRANCH }),
   }),
+  labels: listOf(atLeast({ name: TEXT })),
 });
 const COMMENTS = listOf(
   atLeast({
@@ -50,12 +51,13 @@ export const onGitHub: FindPullRequest = (host, path) => {
       } as const;
       const answer = await ask(apiFor(key), request, PULL_REQUEST, signal);
       if (!answer.ok) return answer;
-      const { state, head, base } = answer.value.said;
+      const { state, head, base, labels } = answer.value.said;
       const value = {
         open: state === "open",
         head: head.sha,
         baseBranch: base.ref,
         mainBranch: base.repo.default_branch,
+        labels: labels.map(({ name }) => name),
       };
       return { ok: true, value };
     },

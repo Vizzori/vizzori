@@ -9,6 +9,7 @@ import {
   BEGAN,
   BROKE,
   MESSAGE_SOURCE,
+  NO_SETTINGS,
   optionsFor,
   type MessageSource,
 } from "./message-source.ts";
@@ -151,6 +152,7 @@ function sourceIn(handedOn: unknown): MessageSource | undefined {
   // It ended without a word about the commit: it was killed, or it broke where nobody foresaw it.
   const { commit, beganAt } = handedOn;
   return {
+    ...NO_SETTINGS,
     kind: "reason",
     commit,
     settings: undefined,

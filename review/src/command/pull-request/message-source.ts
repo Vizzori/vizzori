@@ -1,3 +1,8 @@
+import {
+  LABEL,
+  LANGUAGE,
+  type Language,
+} from "../../collect/settings/repository/wishes.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import { COMMIT } from "../../host/code-host.ts";
 import {
@@ -8,20 +13,43 @@ import {
   TEXT,
   WHOLE_NUMBER,
   type Check,
+  type Shape,
 } from "../../shape/shape.ts";
 
-/** What a message is made of: the record of a review, or the reason why there is none. */
-export type MessageSource =
-  | { readonly kind: "record"; readonly file: string }
-  | {
-      readonly kind: "reason";
-      readonly commit: CommitSha;
-      /** The commit with the settings, when they were read. */
-      readonly settings: CommitSha | undefined;
-      readonly reason: string;
-      /** When that review began, in milliseconds. An older one takes no place of a newer one. */
-      readonly beganAt: number | undefined;
-    };
+/**
+ * What a message is made of: the record of a review, or the reason why there is none. The settings of
+ * the repository come along, because the part that writes does not read them.
+ */
+export type MessageSource = FromSettings &
+  (
+    | { readonly kind: "record"; readonly file: string }
+    | (AboutCommit & {
+        readonly kind: "reason";
+        /** The commit with the settings, when they were read. */
+        readonly settings: CommitSha | undefined;
+        readonly reason: string;
+      })
+    /** Somebody asked for no review, with this label. */
+    | (AboutCommit & { readonly kind: "skipped"; readonly label: string })
+  );
+
+export interface FromSettings {
+  /** English, when they were not read. */
+  readonly language: Language | undefined;
+  /** What is wrong with the newest settings, when older ones were used. */
+  readonly mistake: string | undefined;
+}
+
+export const NO_SETTINGS: FromSettings = {
+  language: undefined,
+  mistake: undefined,
+};
+
+interface AboutCommit {
+  readonly commit: CommitSha;
+  /** When that review began, in milliseconds. An older one takes no place of a newer one. */
+  readonly beganAt: number | undefined;
+}
 
 /**
  * What a review leaves before it has a result: the commit it is about. If nothing else comes after
@@ -42,14 +70,29 @@ export interface Silent {
 }
 
 /** It comes from another process. */
+const FROM_SETTINGS: Shape<FromSettings> = {
+  language: maybe(LANGUAGE),
+  mistake: maybe(TEXT),
+};
+const ABOUT_COMMIT: Shape<AboutCommit> = {
+  commit: COMMIT,
+  beganAt: maybe(WHOLE_NUMBER),
+};
+
 export const MESSAGE_SOURCE: Check<MessageSource> = anyOf(
-  atLeast({ kind: oneOf(["record"]), file: TEXT }),
+  atLeast({ ...FROM_SETTINGS, kind: oneOf(["record"]), file: TEXT }),
   atLeast({
+    ...FROM_SETTINGS,
+    ...ABOUT_COMMIT,
     kind: oneOf(["reason"]),
-    commit: COMMIT,
     settings: maybe(COMMIT),
     reason: TEXT,
-    beganAt: maybe(WHOLE_NUMBER),
+  }),
+  atLeast({
+    ...FROM_SETTINGS,
+    ...ABOUT_COMMIT,
+    kind: oneOf(["skipped"]),
+    label: LABEL,
   }),
 );
 
@@ -61,12 +104,25 @@ export const BEGAN: Check<Began> = atLeast({
 
 /** The options of `vizzori review publish` that say the same. */
 export function optionsFor(source: MessageSource): readonly string[] {
+  const { language, mistake } = source;
+  return [
+    ...aboutWhat(source),
+    ...(language === undefined ? [] : [`--language=${language}`]),
+    ...(mistake === undefined ? [] : [`--settings-problem=${mistake}`]),
+  ];
+}
+
+function aboutWhat(source: MessageSource): readonly string[] {
   if (source.kind === "record") return [`--record=${source.file}`];
-  const { commit, settings, reason, beganAt } = source;
+  const { commit, beganAt } = source;
+  const when = beganAt === undefined ? [] : [`--began-at=${beganAt}`];
+  if (source.kind === "skipped")
+    return [`--commit=${commit}`, `--skipped-by=${source.label}`, ...when];
+  const { reason, settings } = source;
   return [
     `--commit=${commit}`,
     `--reason=${reason}`,
     ...(settings === undefined ? [] : [`--settings=${settings}`]),
-    ...(beganAt === undefined ? [] : [`--began-at=${beganAt}`]),
+    ...when,
   ];
 }

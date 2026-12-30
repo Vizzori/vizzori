@@ -1,31 +1,34 @@
 import type { Key } from "../access/access.ts";
-import { keptCode, type KeptCode } from "../code/kept.ts";
+import { keptCode } from "../code/kept.ts";
 import type { CommitSha } from "../git/commit.ts";
 import type { GitProgram } from "../git/process.ts";
 import { fetchInto } from "../git/remote/fetch.ts";
-import {
-  findCommit,
-  isPartOf,
-  openSnapshot,
-  type Snapshot,
-} from "../git/snapshot.ts";
+import { findCommit, openSnapshot, type Snapshot } from "../git/snapshot.ts";
 import type { PullRequestPlace } from "../host/code-host.ts";
 import { patiently, type HostProblem, type Patience } from "../host/request.ts";
 import type { ReviewerDefinition } from "../reviewer/definition.ts";
-import { readSettings, type SettingsRead } from "./settings/read.ts";
+import {
+  lastGoodSettings,
+  type SettingsInUse,
+} from "./settings/repository/last-good.ts";
+import { goesThere, hasLabel } from "./settings/repository/wishes.ts";
 
 export type Collected =
   | {
       readonly ok: true;
       readonly head: Snapshot;
       readonly base: CommitSha;
-      readonly settings: SettingsRead;
+      readonly settings: SettingsInUse;
+      /** Somebody asked for no review, with the label of the settings. */
+      readonly skipped: boolean;
     }
   | { readonly ok: false; readonly why: NotCollected };
 
 export type NotCollected =
   | { readonly kind: "not read"; readonly problem: HostProblem }
   | { readonly kind: "not open" }
+  /** To a branch for which nobody asked for reviews. */
+  | { readonly kind: "other branch"; readonly branch: string }
   /** Somebody pushed in the meantime, each time it was read. */
   | { readonly kind: "head gone" }
   | { readonly kind: "no code"; readonly detail: string };
@@ -53,7 +56,7 @@ export async function collect(
   for (let time = 1; time <= MOST_READS; time++) {
     const read = await patiently(() => place.read(key, signal), patience);
     if (!read.ok) return missing({ kind: "not read", problem: read });
-    const { open, head, baseBranch, mainBranch } = read.value;
+    const { open, head, baseBranch, mainBranch, labels } = read.value;
     if (!open) return missing({ kind: "not open" });
     // Elsewhere the settings say whether anybody wants a word about it, and they are not here yet.
     if (baseBranch === mainBranch) onHead(head);
@@ -75,40 +78,27 @@ export async function collect(
     // A push on top of it leaves the commit in the history, but its review could not be published.
     const newest = await findCommit(snapshot, kept.head, signal);
     if (newest !== head) continue;
+    const [base, main] = await Promise.all([
+      findCommit(snapshot, kept.base, signal),
+      findCommit(snapshot, kept.main, signal),
+    ]);
+    if (base === undefined || main === undefined)
+      return missing({ kind: "no code", detail: "a branch without a commit" });
+    // The newest settings, also for a base that is older. Else whoever opens a pull request could
+    // choose a base from the time when the reviewer was off.
+    const from = { ...snapshot, commit: main };
+    const settings = await lastGoodSettings(from, definition, signal);
+    const { wishes } = settings;
+    if (baseBranch !== mainBranch && !goesThere(baseBranch, wishes))
+      return missing({ kind: "other branch", branch: baseBranch });
     onHead(head);
-    return withSettings(snapshot, kept, definition, signal);
+    const skipped = hasLabel(labels, wishes);
+    return { ok: true, head: snapshot, base, settings, skipped };
   }
   return missing({ kind: "head gone" });
 }
 
 /** Somebody may push while the code comes. Then the pull request is read again, and not for ever. */
 const MOST_READS = 3;
-
-async function withSettings(
-  snapshot: Snapshot,
-  kept: KeptCode,
-  definition: ReviewerDefinition,
-  signal: AbortSignal,
-): Promise<Collected> {
-  const [base, main] = await Promise.all([
-    findCommit(snapshot, kept.base, signal),
-    findCommit(snapshot, kept.main, signal),
-  ]);
-  if (base === undefined || main === undefined)
-    return missing({ kind: "no code", detail: "a branch without a commit" });
-  // The newest settings, also for a base that is older. Else whoever opens a pull request could
-  // choose a base from the time when the reviewer was off.
-  const settings = (await isPartOf({ ...snapshot, commit: base }, main, signal))
-    ? await readSettings({ ...snapshot, commit: main }, definition, signal)
-    : NOT_ON_MAIN;
-  return { ok: true, head: snapshot, base, settings };
-}
-
-const NOT_ON_MAIN: SettingsRead = {
-  ok: false,
-  commit: undefined,
-  problem:
-    "it does not go to the main branch, and only what is on the main branch says how to review.",
-};
 
 const missing = (why: NotCollected): Collected => ({ ok: false, why });

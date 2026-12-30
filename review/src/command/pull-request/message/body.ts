@@ -21,6 +21,8 @@ export interface Telling {
   readonly about: About;
   readonly news: News;
   readonly ownCheck: OwnCheck;
+  /** What is wrong with the newest settings, when older ones were used. */
+  readonly mistake: string | undefined;
   /** Sentences of ours that come before everything else. */
   readonly notices: readonly string[];
 }
@@ -32,28 +34,27 @@ export type About =
       /** The name of the run, for whoever has the records. */
       readonly run: string | undefined;
     }
-  | { readonly kind: "reason"; readonly reason: string };
+  | { readonly kind: "reason"; readonly reason: string }
+  /** By a label, whose name can mean nothing else in a message. */
+  | { readonly kind: "skipped"; readonly label: string };
 
 /**
  * The message, from the top to the bottom. Outside a quotation stands only what we know ourselves: no
  * word of a model or of a stranger.
  */
 export function bodyOf(telling: Telling, words: Words): readonly Part[] {
-  const { about, news, notices } = telling;
-  const { headline, parts } =
-    about.kind === "record"
-      ? told(about.record, telling, words)
-      : {
-          headline: words.didNotHappen,
-          parts: [
-            { ours: words.whyInBox(telling.commit) },
-            { quoted: [[{ untrusted: about.reason }]] },
-          ],
-        };
+  const { about, news, notices, mistake } = telling;
+  const { headline, parts } = headed(telling, words);
   return [
     { ours: words.opening(headline) },
     ...notices.map((ours) => ({ ours })),
     ...parts,
+    ...(mistake === undefined
+      ? []
+      : [
+          { ours: words.olderSettings },
+          { quoted: [[{ untrusted: mistake }]] },
+        ]),
     ...findingParts(news, words),
     ...ownCheckParts(telling.ownCheck, words),
     ...(about.kind === "record" ? lackedParts(about.record, words) : []),
@@ -64,6 +65,27 @@ export function bodyOf(telling: Telling, words: Words): readonly Part[] {
 interface Headed {
   readonly headline: string;
   readonly parts: readonly Part[];
+}
+
+function headed(telling: Telling, words: Words): Headed {
+  const { about, commit } = telling;
+  switch (about.kind) {
+    case "record":
+      return told(about.record, telling, words);
+    case "reason":
+      return {
+        headline: words.didNotHappen,
+        parts: [
+          { ours: words.whyInBox(commit) },
+          { quoted: [[{ untrusted: about.reason }]] },
+        ],
+      };
+    case "skipped":
+      return {
+        headline: words.notReviewed,
+        parts: [{ ours: words.skipped(about.label) }],
+      };
+  }
 }
 
 function told(
@@ -224,7 +246,7 @@ function detailsOf(
     ...(settings === undefined ? [] : [words.settings(settings)]),
     ...(run === undefined ? [] : [words.run(run)]),
   ].join(" · ");
-  if (about.kind === "reason") return [{ ours }];
+  if (about.kind !== "record") return [{ ours }];
   const { record } = about;
   const { outcome, files, findings, dropped } = record;
   const others = findings

@@ -24,6 +24,12 @@ import {
   WHOLE_NUMBER,
   type Shape,
 } from "../../shape/shape.ts";
+import {
+  WISHES,
+  wishesOf,
+  type Wishes,
+  type Written as WrittenWishes,
+} from "./repository/wishes.ts";
 
 export const SETTINGS_FILE = ".vizzori/review.yaml";
 
@@ -39,15 +45,20 @@ export interface Wanted {
 }
 
 type ReadSettings =
-  | { readonly ok: true; readonly wanted: Partial<Wanted> }
+  | {
+      readonly ok: true;
+      readonly wanted: Partial<Wanted>;
+      readonly wishes: Wishes;
+    }
   | { readonly ok: false; readonly line: number; readonly problem: string };
 
-interface Written {
+interface Written extends WrittenWishes {
   readonly version: 1 | undefined;
   readonly reviewers: { readonly bugs: Wanted | undefined } | undefined;
 }
 
 const WRITTEN: Shape<Written> = {
+  ...WISHES,
   version: maybe({
     called: "1",
     holds: (value): value is 1 => value === 1,
@@ -102,7 +113,11 @@ export function readSettingsFile(text: string): ReadSettings {
   // A file of comments only asks for nothing.
   const written: unknown = document.toJS() ?? {};
   if (fits(written, WRITTEN))
-    return { ok: true, wanted: written.reviewers?.bugs ?? {} };
+    return {
+      ok: true,
+      wanted: written.reviewers?.bugs ?? {},
+      wishes: wishesOf(written),
+    };
   const mistake = mistakeIn(written, WRITTEN) ?? {
     path: [],
     called: undefined,

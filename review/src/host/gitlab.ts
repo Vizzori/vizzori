@@ -13,6 +13,7 @@ const MERGE_REQUEST = atLeast({
   state: TEXT,
   sha: COMMIT,
   target_branch: BRANCH,
+  labels: listOf(TEXT),
 });
 const PROJECT = atLeast({ default_branch: BRANCH });
 const NOTES = listOf(
@@ -54,12 +55,13 @@ export const onGitLab: FindPullRequest = (host, path) => {
       ]);
       if (!answer.ok) return answer;
       if (!about.ok) return about;
-      const { state, sha, target_branch } = answer.value.said;
+      const { state, sha, target_branch, labels } = answer.value.said;
       const value = {
         open: state === "opened",
         head: sha,
         baseBranch: target_branch,
         mainBranch: about.value.said.default_branch,
+        labels,
       };
       return { ok: true, value };
     },

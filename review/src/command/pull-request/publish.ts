@@ -46,7 +46,7 @@ export async function publish(
     const made =
       source.kind === "record"
         ? await fromRecord(source.file, { definition, place }, surroundings)
-        : fromReason(source);
+        : fromElsewhere(source);
     if (!made.ok) return notWritten(made.problem);
     const ownCheck = await readOwnCheck(
       made.result.commit,
@@ -54,10 +54,15 @@ export async function publish(
       cancel,
     );
     return await putMessage(
-      { ...made, reviewer: definition.id, ownCheck },
+      {
+        ...made,
+        reviewer: definition.id,
+        ownCheck,
+        mistake: source.mistake,
+      },
       { place, key },
       patience,
-      WORDS.en,
+      WORDS[source.language ?? "en"],
     );
   } catch (error) {
     return notWritten(cancel.aborted ? "it was stopped." : messageOf(error));
@@ -83,20 +88,19 @@ type Made =
   | (Outcome & { readonly ok: true })
   | { readonly ok: false; readonly problem: string };
 
-function fromReason({
-  commit,
-  settings,
-  reason,
-  beganAt,
-}: Extract<MessageSource, { readonly kind: "reason" }>): Made {
+/** A review that did not happen, whatever the reason. */
+function fromElsewhere(
+  source: Exclude<MessageSource, { readonly kind: "record" }>,
+): Made {
+  const { commit, beganAt } = source;
   return {
     ok: true,
     result: { commit, happened: false, found: [], most: 0 },
-    settings,
+    settings: source.kind === "reason" ? source.settings : undefined,
     // A time in the future would keep every later review out.
     beganAt: beganAt === undefined ? undefined : Math.min(beganAt, Date.now()),
     withheld: 0,
-    about: { kind: "reason", reason },
+    about: source,
   };
 }
 
