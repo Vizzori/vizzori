@@ -363,6 +363,109 @@ test("ARCH-NO-EXECUTION: what a closed file held stays closed when it is copied,
     expect(change.closed.files).toContain(path);
 });
 
+describe("ARCH-NO-EXECUTION: a closed file that the change does not touch, and most of it in an open path", () => {
+  const lines = (word: string, count: number): string =>
+    Array.from({ length: count }, (_, at) => `${word}_${at}=${word}\n`).join(
+      "",
+    );
+  const secret = lines("s3cret", 12);
+  const open = lines("open", 200);
+
+  const after: readonly (readonly [string, Files])[] = [
+    ["with a line before it", { "public.txt": `# Our customers\n${secret}` }],
+    [
+      "with one line changed, and each moved to the right",
+      {
+        "public.txt": secret
+          .replace("s3cret_3=", "changed=")
+          .replaceAll(/^/gm, "    "),
+      },
+    ],
+    ["in place of what a small file held", { "small.txt": `#\n${secret}` }],
+    ["at the end of a big file", { "big.txt": `${open}#\n${secret}` }],
+    ["in a file that git calls binary", { "public.txt": `\0\n${secret}` }],
+    [
+      "that is closed and new itself",
+      {
+        "keys/new.txt": lines("s3cret-new", 12),
+        "public.txt": `#\n${lines("s3cret-new", 12)}`,
+      },
+    ],
+  ];
+  test.each(after)("is closed there: %s", async (_name, files) => {
+    const repository = makeRepository();
+    repository.write({
+      "keys/customers.txt": secret,
+      "small.txt": "open\n",
+      "big.txt": open,
+      "src/a.ts": "one();\n",
+    });
+    const base = repository.commit();
+    repository.write({ ...files, "src/a.ts": "two();\n" });
+
+    const change = await changeOf(repository, base, repository.commit(), {
+      closed: ["keys"],
+    });
+
+    expect(change.files.map(({ path }) => path)).toEqual(["src/a.ts"]);
+    expect(JSON.stringify(change)).not.toContain("s3cret");
+    const [path = ""] = Object.keys(files).filter((one) => !/^keys/.test(one));
+    expect(change.closed.files).toContain(path);
+    expect(change.closedInDoubt).toBe(0);
+  });
+
+  test("what was open before the change stays open, however alike it is", async () => {
+    const settings = (name: string): string =>
+      `${lines("setting", 20)}name=${name}\n`;
+    const repository = makeRepository();
+    repository.write({
+      "config/prod/a.yaml": settings("prod"),
+      "config/test/a.yaml": settings("test"),
+      "config/moved/a.yaml": settings("moved"),
+    });
+    const base = repository.commit();
+    repository.git("rm", "--quiet", "config/moved/a.yaml");
+    repository.write({
+      "config/test/a.yaml": `${settings("test")}more=1\n`,
+      "config/here/a.yaml": `${settings("moved")}more=1\n`,
+      "src/a.ts": "one();\n",
+    });
+
+    const change = await changeOf(repository, base, repository.commit(), {
+      closed: ["config/prod"],
+    });
+
+    expect(change.files.map(({ path }) => path)).toEqual([
+      "config/here/a.yaml",
+      "config/test/a.yaml",
+      "src/a.ts",
+    ]);
+  });
+
+  test("when there is too much to compare, all that was not compared is closed, and counted", async () => {
+    const same = Array.from({ length: 60 }, (_, at) => `x${at}\n`).join("");
+    const many = (folder: string): Files =>
+      Object.fromEntries(
+        Array.from({ length: 700 }, (_, at) => [
+          `${folder}/${at}.txt`,
+          `${same}${lines(`${folder}-${at}`, 40)}`,
+        ]),
+      );
+    const repository = makeRepository();
+    repository.write({ ...many("keys"), "src/a.ts": "one();\n" });
+    const base = repository.commit();
+    repository.write({ ...many("new"), "src/a.ts": "two();\n" });
+
+    const change = await changeOf(repository, base, repository.commit(), {
+      closed: ["keys"],
+    });
+
+    // Too small to hold a third of any closed file.
+    expect(change.files.map(({ path }) => path)).toEqual(["src/a.ts"]);
+    expect(change.closedInDoubt).toBe(700);
+  });
+});
+
 test("ARCH-NO-EXECUTION: in a change too big for git to look for what moved, a file that may hold what was closed is closed", async () => {
   const repository = makeRepository();
   const lines = (word: string, count: number): string =>

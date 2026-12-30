@@ -1,7 +1,14 @@
 import { isCommitSha, type CommitSha } from "../commit.ts";
 import { GitFailure } from "../process.ts";
 import { askGit, outputOf, type Snapshot } from "../snapshot.ts";
-import { closedIn, patternsOf, without, type ClosedFiles } from "./closed.ts";
+import {
+  closedIn,
+  patternsOf,
+  without,
+  type ClosedFiles,
+  type ClosedThere,
+} from "./closed.ts";
+import { copiesIn, type Source, type Target } from "./copied.ts";
 import { parseDiff, parseList } from "./parse-diff.ts";
 
 /** What a branch did since it left the main one. */
@@ -81,7 +88,7 @@ export async function readChange(
   if (base === undefined) return { ok: false, reason: "no common commit" };
   const patterns = patternsOf(from.closed);
   const paths = [...from.paths.map(pathspec), ...without(patterns)];
-  const [[before, after], diff, wide, names, alike] = await Promise.all([
+  const [[old, now], diff, wide, names, alike] = await Promise.all([
     closedIn(head, [base, head.commit], patterns, signal),
     // As many lines around a change as a code host shows: a finding may point at them.
     compare(head, base, { options: patchWith(3), paths }, signal),
@@ -102,10 +109,19 @@ export async function readChange(
   )
     return { ok: false, reason: "too large" };
   const all = parseList(names.toString("utf8"));
-  const shut = new Set([...(before ?? []), ...(after ?? [])]);
+  const shut = new Set([...(old?.closed ?? []), ...(now?.closed ?? [])]);
   closeWhatIsAlike(shut, [...all, ...parseList(alike.toString("utf8"))]);
-  const doubted = inDoubt(shut, all);
-  for (const path of doubted) shut.add(path);
+  const unsure = inDoubt(shut, all);
+  const { found, doubted } = await copiesIn(
+    head,
+    base,
+    openAndClosed({ base, old, head: head.commit, now }, all, {
+      shut,
+      unsure,
+    }),
+    signal,
+  );
+  for (const path of [...unsure, ...found, ...doubted]) shut.add(path);
   const changed = all.filter((file) =>
     namesOf(file).some((name) => shut.has(name)),
   );
@@ -133,11 +149,67 @@ export async function readChange(
       leftOut,
       closed: {
         patterns,
-        files: new Set([...(after ?? []), ...closed]),
+        files: new Set([...(now?.closed ?? []), ...closed]),
         changed,
       },
-      closedInDoubt: doubted.length,
+      closedInDoubt: unsure.length + doubted.length,
     },
+  };
+}
+
+/**
+ * What is compared with what: all that is closed, before the change or because of it, with every file that
+ * the change adds something to and that is open so far.
+ */
+function openAndClosed(
+  {
+    base,
+    old,
+    head,
+    now,
+  }: {
+    readonly base: CommitSha;
+    readonly old: ClosedThere | undefined;
+    readonly head: CommitSha;
+    readonly now: ClosedThere | undefined;
+  },
+  files: readonly ListedFile[],
+  known: {
+    readonly shut: ReadonlySet<string>;
+    readonly unsure: readonly string[];
+  },
+): {
+  readonly sources: readonly Source[];
+  readonly targets: readonly Target[];
+} {
+  const there = files.filter(({ status }) => status !== "deleted");
+  const isShut = (file: ListedFile): boolean =>
+    namesOf(file).some((name) => known.shut.has(name));
+  const sourcesIn = (
+    commit: CommitSha,
+    stored: ClosedThere | undefined,
+    paths: Iterable<string>,
+  ): readonly Source[] =>
+    [...paths].flatMap((path) => {
+      const file = stored?.files.get(path);
+      return file === undefined ? [] : [{ ...file, commit }];
+    });
+  const unsure = new Set(known.unsure);
+  return {
+    sources: [
+      ...sourcesIn(base, old, old?.closed ?? []),
+      ...sourcesIn(
+        head,
+        now,
+        there.filter(isShut).map(({ path }) => path),
+      ),
+    ],
+    targets: there
+      .filter((file) => !isShut(file) && !unsure.has(file.path))
+      .map((file) => ({
+        file,
+        bytes: now?.files.get(file.path)?.bytes ?? 0,
+      })),
   };
 }
 
