@@ -104,6 +104,24 @@ export async function readEntries(
 }
 
 /**
+ * Whether the same subject got a commit after this task that it did not have before. A further task for
+ * a commit that was there already is none: a person may ask for an older one again.
+ */
+export async function hasNewer(
+  database: Database,
+  task: number,
+): Promise<boolean> {
+  const rows = await database.ask(
+    `select newer.number from core.tasks as newer join core.tasks as own
+       on (newer.host, newer.repository, newer.subject) = (own.host, own.repository, own.subject)
+     where own.number = $1 and newer.number > own.number
+       and newer.version <> own.version and newer.attempt = 1 limit 1`,
+    [task],
+  );
+  return rows.length > 0;
+}
+
+/**
  * The tasks that are over and in which a run ended without a price for a reason that can pass, and nobody
  * has said since what it cost. The engine has the last word on whether it is still asked for.
  */

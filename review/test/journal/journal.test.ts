@@ -34,7 +34,8 @@ const WORK: Origin = {
   version: "c0ffee",
   trigger: "round",
 };
-const OTHER: Origin = { ...WORK, version: "decade" };
+/** Of another pull request: a newer commit of the same one would end the task. */
+const OTHER: Origin = { ...WORK, subject: "pull-43", version: "decade" };
 
 interface Core {
   readonly shift: Shift;
@@ -103,7 +104,7 @@ const entriesOf = (task: Task | undefined): readonly Entry[] =>
 
 /** OTHER, by hand. */
 const ADDS_A_TASK = `insert into core.tasks (host, repository, subject, version, attempt, micro_dollars)
-  values ('code.example', '4711', 'pull-42', 'decade', 1, 0)`;
+  values ('code.example', '4711', 'pull-43', 'decade', 1, 0)`;
 
 const ended = (outcome: Outcome): Entry => ({
   kind: "ended",
@@ -303,6 +304,53 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     // A later release could read it, and the work is under way already.
     await setForm(1);
     expect((await journal.open()).map(({ name }) => name)).toEqual(["T2"]);
+  });
+
+  test("CORE-TASK: a task that was set aside is ended by the newer commit once somebody can read it, and starts nothing", async () => {
+    const { owner, core } = await makeDatabase();
+    const first = await coreOn(core);
+    const old = await first.journal.begin(WORK, PLAYED_TERMS);
+    await old.write([PLANNED, ended({ status: "ok", microDollars: 0 })]);
+    const setForm = (form: number) =>
+      using(owner, (database) =>
+        database.ask("update core.entries set form = $1 where task = 1", [
+          form,
+        ]),
+      );
+    await setForm(99);
+    old.leave();
+    const newer = { ...WORK, version: "decade" };
+    await first.journal.begin(newer, PLAYED_TERMS);
+    await first.shift.end();
+    await setForm(1);
+
+    const second = await coreOn(core);
+    const [task, ...more] = await second.journal.open();
+    expect(more.map(({ name }) => name)).toEqual(["T2"]);
+    expect(entriesOf(more[0])).toHaveLength(1);
+    if (task?.name !== "T1") throw new Error("the older one is there, too");
+    const none = standIn(() => "works on");
+    const journal = await leadIt(task, second, none).ended;
+    expect(journal.at(-1)).toEqual({ kind: "closed", end: "stopped" });
+    expect(journal).toContainEqual({
+      kind: "stopped",
+      stopped: { by: "a newer task" },
+    });
+    expect(none.calls).toEqual([]);
+  });
+
+  test("CORE-TASK: when a person asks for an older commit again, neither that task nor the one of the newer commit ends the other", async () => {
+    const { core } = await makeDatabase();
+    const { journal } = await coreOn(core);
+    await (await journal.begin(WORK, PLAYED_TERMS)).write([closed]);
+    const newer = { ...WORK, version: "decade" };
+    await journal.begin(newer, PLAYED_TERMS);
+    await journal.begin(BY_ANN, PLAYED_TERMS);
+    const open = await journal.open();
+    expect(open.map((task) => [task.name, task.entries.length])).toEqual([
+      ["T2", 1],
+      ["T3", 1],
+    ]);
   });
 
   test("ARCH-CORE-VERSIONS: when an update ended the task, the round gets one further one", async () => {

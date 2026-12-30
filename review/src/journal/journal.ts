@@ -6,6 +6,7 @@ import {
   addEntries,
   checked,
   clockOf,
+  hasNewer,
   ledSince,
   readEntries,
   spentToday,
@@ -73,7 +74,8 @@ export interface Journal {
   begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Found>;
   /**
    * The tasks that have not ended and that nobody here leads, the oldest first. One that was set aside
-   * and has a further one after it stays as it is: at most one is under way for the same work.
+   * and has a further one after it stays as it is: at most one is under way for the same work. One of
+   * an older commit is there to be ended: that it was stopped is in its journal already.
    */
   open(): Promise<Open>;
 }
@@ -83,6 +85,17 @@ const ATTEMPT = objectOf({ number: WHOLE_NUMBER, attempt: WHOLE_NUMBER });
 
 const isOver = (journal: readonly Entry[]): boolean =>
   journal.some(({ kind }) => kind === "closed");
+
+/** Whether a newer commit is there and nothing has ended the task. */
+async function isOutdated(
+  database: Database,
+  number: number,
+  entries: readonly Written[],
+): Promise<boolean> {
+  const journal = entries.map(({ entry }) => entry);
+  if (isOver(journal) || stopIn(journal)) return false;
+  return hasNewer(database, number);
+}
 
 /** One for a shift: it remembers which tasks are led. */
 export function journalOf(shift: Shift): Journal {
@@ -128,7 +141,16 @@ export function journalOf(shift: Shift): Journal {
   ): Promise<Found> => {
     const name = `T${number}`;
     if (led.has(name)) return { is: "led already", name };
-    const kept = await readEntries(database, number);
+    let kept = await readEntries(database, number);
+    if (kept.ok && (await isOutdated(database, number, kept.entries))) {
+      // Whoever began the newer one could not end it: it was set aside, or the core was gone by then.
+      const place = { task: number, after: kept.entries.length };
+      const stopped = { by: "a newer task" } as const;
+      await addEntries(database, { ...place, shift: current }, [
+        { kind: "stopped", stopped },
+      ]);
+      kept = await readEntries(database, number);
+    }
     if (!kept.ok)
       return {
         is: "set aside",
