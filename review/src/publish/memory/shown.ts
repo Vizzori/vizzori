@@ -11,7 +11,9 @@ export interface Shown extends Identified {
   readonly first: CommitSha;
   /** The last commit it was found in. Its lines have their numbers there, and its links lead there. */
   readonly last: CommitSha;
-  /** The last review that happened did not find it. Nobody checked why. */
+  /** The reviewers that found it when they last looked. A record of the version before names none. */
+  readonly by: readonly string[];
+  /** None that looked finds it any more. Nobody checked why. */
   readonly missed: boolean;
   /** When the review began that brought it, in milliseconds. */
   readonly brought: number;
@@ -19,10 +21,19 @@ export interface Shown extends Identified {
   readonly told: boolean;
 }
 
+/** The last look of one reviewer. */
+interface Look {
+  readonly reviewer: string;
+  readonly commit: CommitSha;
+  readonly beganAt: number;
+}
+
 /** What the message remembers. It lies in the message itself, and nowhere else. */
 export interface Memory {
-  /** When the review began whose result stands there, in milliseconds. */
+  /** In milliseconds, when it began to be known that there is no review. What began before is old. */
   readonly beganAt: number;
+  /** One for each reviewer that looked at the commit of the message. */
+  readonly looks: readonly Look[];
   /** Whether that review happened, and whether people heard of it. If not, they still wait. */
   readonly result: "none" | "untold" | "told";
   /**
@@ -36,6 +47,7 @@ export interface Memory {
 
 export const NOTHING_SHOWN: Memory = {
   beganAt: 0,
+  looks: [],
   result: "none",
   comment: "",
   shown: [],
@@ -65,9 +77,13 @@ export interface News {
   /** New as well, and more than a review may show. */
   readonly leftOut: readonly Identified[];
   readonly earlier: readonly Earlier[];
+  /** Whether somebody looked. If so, what was not found again is of another reviewer. */
+  readonly looked: boolean;
 }
 
 export interface Result {
+  /** Its name in the settings. Nothing when none has begun. */
+  readonly reviewer: string | undefined;
   readonly commit: CommitSha;
   /** In milliseconds. Not known when there is no record of the review. */
   readonly beganAt: number | undefined;
@@ -80,6 +96,32 @@ export interface Result {
 }
 
 /**
+ * What the message remembers of who looked when. Nothing when it holds something later already: of the
+ * same reviewer, or about another commit. Two reviewers of one commit take nothing from each other.
+ */
+export function lookedAt(
+  { beganAt: last, looks }: Memory,
+  { reviewer, commit, beganAt }: Result,
+): Pick<Memory, "beganAt" | "looks"> | undefined {
+  if (beganAt === undefined) return { beganAt: last, looks };
+  const isOld =
+    beganAt < last ||
+    looks.some(
+      (one) =>
+        beganAt < one.beganAt &&
+        (one.reviewer === reviewer ||
+          one.commit !== commit ||
+          reviewer === undefined),
+    );
+  if (isOld) return undefined;
+  if (reviewer === undefined) return { beganAt, looks };
+  const others = looks.filter(
+    (one) => one.commit === commit && one.reviewer !== reviewer,
+  );
+  return { beganAt: last, looks: [...others, { reviewer, commit, beganAt }] };
+}
+
+/**
  * Tells what is new from what was shown before. Whether an earlier finding was fixed nobody has
  * checked, so all that can be said about it is whether it was found again.
  *
@@ -88,25 +130,30 @@ export interface Result {
  */
 export function compareWithShown(
   shown: readonly Shown[],
-  { commit, beganAt, happened, found, most }: Result,
+  { reviewer, commit, beganAt, happened, found, most }: Result,
 ): { readonly news: News; readonly shown: readonly Shown[] } {
   // A record that was tampered with may hold one of them many times.
   const now = [...new Map(found.map((one) => [one.identity, one])).values()];
   const known = whichIsWhich(shown, now);
+  const me = reviewer === undefined ? [] : [reviewer];
   const after = shown.map((one): Earlier => {
     const same = known.get(one);
+    const others = one.by.filter((name) => name !== reviewer);
     // As it is now: its first words may speak of lines that are not there any more.
-    return same === undefined
-      ? happened
-        ? { ...one, missed: true, again: false }
-        : { ...one, again: undefined }
-      : {
-          ...one,
-          ...keepable(same),
-          last: commit,
-          missed: false,
-          again: true,
-        };
+    if (same !== undefined)
+      return {
+        ...one,
+        ...keepable(same),
+        last: commit,
+        by: [...others, ...me],
+        missed: false,
+        again: true,
+      };
+    if (!happened) return { ...one, again: undefined };
+    // This one has no say about what others found.
+    return others.length > 0
+      ? { ...one, by: others, again: undefined }
+      : { ...one, by: [], missed: true, again: false };
   });
   const isFromHere = ({ brought, again }: Earlier): boolean =>
     brought === beganAt && again === true;
@@ -125,6 +172,7 @@ export function compareWithShown(
       fresh: now.filter((one) => !old.has(one) && !tooMany.has(one)),
       leftOut: [...tooMany],
       earlier: after.filter((one) => !isFromHere(one)),
+      looked: happened,
     },
     shown: [
       ...after.map(({ again: _again, ...one }) => one),
@@ -132,6 +180,7 @@ export function compareWithShown(
         ...keepable(one),
         first: commit,
         last: commit,
+        by: me,
         missed: false,
         brought: beganAt ?? 0,
         told: one.finding.severity !== "high",

@@ -109,7 +109,7 @@ export function reviewWithoutMessage(
       const [reviewer, ...others] = picked.reviewers;
       if (reviewer === undefined || others.length > 0) {
         const names = picked.reviewers.map(({ definition }) => definition.id);
-        const reason = `the message holds the review of one reviewer so far, and ${names.length} are on: ${names.join(", ")}. Say with --reviewer which one.`;
+        const reason = `one reviewer looks at a pull request at a time so far, and ${names.length} are on: ${names.join(", ")}. Say with --reviewer which one.`;
         because(reason, picked.reviewers[0]?.sources.file);
         return didNotHappen(reason);
       }

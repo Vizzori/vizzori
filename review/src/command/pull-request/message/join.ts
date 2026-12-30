@@ -7,6 +7,7 @@ import {
 } from "../../../publish/memory/record-line.ts";
 import {
   compareWithShown,
+  lookedAt,
   NOTHING_SHOWN,
   whenSeen,
   type Result,
@@ -17,10 +18,7 @@ import { bodyOf, type Telling } from "./body.ts";
 import type { Words } from "./words.ts";
 
 /** What came out, before anybody looked at what the message says already. */
-export interface Outcome extends Pick<
-  Telling,
-  "reviewer" | "settings" | "about"
-> {
+export interface Outcome extends Pick<Telling, "settings" | "about"> {
   readonly result: Result;
   /** So many findings did not pass the last check. */
   readonly withheld: number;
@@ -59,8 +57,8 @@ export function join(
           .find((read) => read !== undefined);
   const isLost = known === undefined || known === "of another version";
   const memory = isLost ? NOTHING_SHOWN : whenSeen(known, seen?.news ?? []);
-  const { beganAt = memory.beganAt } = result;
-  if (beganAt < memory.beganAt) return undefined;
+  const looked = lookedAt(memory, result);
+  if (looked === undefined) return undefined;
   const { news, shown: all } = compareWithShown(memory.shown, result);
   // The first message is a mail by itself. And when nobody knows what people have seen, nobody can say
   // what is new to them.
@@ -70,7 +68,7 @@ export function join(
   const toTell = whatToTell(shown, isDone, result, words);
   const { line: record, forgotten } = writeRecordLine(
     {
-      beganAt,
+      ...looked,
       result: !result.happened ? "none" : isDone ? "untold" : "told",
       comment: toTell?.name ?? "",
       shown,
@@ -83,10 +81,8 @@ export function join(
     ...(forgotten === 0 ? [] : [words.forgotten(forgotten)]),
     ...(withheld === 0 ? [] : [words.withheld(withheld)]),
   ];
-  const parts = bodyOf(
-    { ...telling, commit: result.commit, news, notices },
-    words,
-  );
+  const { reviewer, commit } = result;
+  const parts = bodyOf({ ...telling, reviewer, commit, news, notices }, words);
   return { message: { parts, record }, notices, toTell };
 }
 

@@ -303,8 +303,9 @@ reviewers:
 ```
 
 A review of a branch runs all that are on, at most four, one after the other. Each has its own limits, its own
-record and its own bill. `--reviewer second` runs only that one. The message of a pull request holds the
-review of one so far, so there you have to say which when several are on.
+record and its own bill. `--reviewer second` runs only that one. On a pull request one
+works at a time so far, so there you have to say which when several are on. They share the message: what one of
+them found stays in it until that one does not find it any more.
 
 To see what counts, and where each value came from:
 

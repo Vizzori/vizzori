@@ -1,13 +1,17 @@
 import { expect, test } from "vitest";
+import { HOSTS } from "../host/dialects.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
 import {
   branchOf,
   deskWith,
   DIVISION,
   findings,
+  recordNamedIn,
+  start,
   verdict,
   type Files,
 } from "./command.ts";
+import { listedIn } from "./message.ts";
 
 const PATH = "src/price.ts";
 
@@ -121,4 +125,82 @@ test("RULES-REVIEWERS: a pull request says which reviewers are on when nobody ch
   expect(one.run.requests()[0]?.body).toMatchObject({
     model: "claude-opus-5-6",
   });
+});
+
+const SECOND = ["--reviewer", "second"];
+const BUGS = ["--reviewer", "bugs"];
+const YES = verdict("confirmed");
+
+test.each(HOSTS)(
+  "RULES-REVIEWERS: what one reviewer found stays in full when another one finds nothing, on %s",
+  async (name) => {
+    const desk = await pullRequestDesk(
+      name,
+      [findings(DIVISION), YES, findings(), findings()],
+      withTwo(),
+    );
+    expect((await desk.review(...BUGS)).code).toBe(0);
+
+    expect((await desk.review(...SECOND)).code).toBe(0);
+
+    const message = desk.message();
+    expect(message).toContain("reviewer `second`");
+    expect(listedIn(message).map(({ box }) => box)).toEqual([
+      expect.stringContaining(DIVISION.problem),
+    ]);
+    expect(message).not.toMatch(/not found again/i);
+    expect(message).toContain("found by another reviewer");
+
+    // It is for the one that found it to say that it does not find it again.
+    expect((await desk.review(...BUGS)).code).toBe(0);
+    expect(desk.message()).toContain("Not found again: 1");
+    expect(listedIn(desk.message())).toEqual([]);
+  },
+);
+
+test("RULES-REVIEWERS: a finding of two reviewers stays until neither of them finds it", async () => {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings(DIVISION), YES, findings(DIVISION), YES, findings(), findings()],
+    withTwo(),
+  );
+  await desk.review(...BUGS);
+  await desk.review(...SECOND);
+  expect(desk.message()).toContain(", found again");
+
+  await desk.review(...BUGS);
+  expect(listedIn(desk.message())).toHaveLength(1);
+
+  await desk.review(...SECOND);
+  expect(desk.message()).toContain("Not found again: 1");
+});
+
+test("RULES-REVIEWERS: of two reviewers at once, the one that ends last keeps the finding of the other, whichever began first", async () => {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings(DIVISION), YES, findings(), findings()],
+    withTwo(),
+  );
+  const step = (...args: string[]) =>
+    start(["review", ...args, "--pull-request", desk.host.link], {
+      folder: desk.folder,
+      environment: desk.environment,
+    }).ended;
+  const reviewed = async (who: readonly string[]): Promise<string> =>
+    recordNamedIn(await step("--no-message", ...who)).file;
+  const bugs = await reviewed(BUGS);
+  const second = await reviewed(SECOND);
+  expect((await step("publish", "--record", second)).code).toBe(0);
+
+  expect((await step("publish", "--record", bugs)).code).toBe(0);
+
+  expect(desk.message()).toContain("**vizzori: 1 finding.**");
+  expect(listedIn(desk.message())).toHaveLength(1);
+
+  // But an older result of the same reviewer is still an old one.
+  await desk.review(...BUGS);
+  const again = await step("publish", "--record", bugs);
+  expect(again.code).toBe(1);
+  expect(again.err).toContain("a review that began later");
+  expect(desk.message()).toContain("Not found again: 1");
 });

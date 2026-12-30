@@ -108,11 +108,13 @@ export function readRecordLine(
     const { beganAt, shown } = written;
     return {
       beganAt,
+      looks: [],
       // It did not say so. Nobody shall hear of what was done long ago.
       result: "told",
       comment: "",
       shown: shown.map((one) => ({
         ...one,
+        by: [],
         missed: false,
         brought: 0,
         told: true,
@@ -148,7 +150,7 @@ function shortened(shown: Shown, room: number): Shown {
 
 const FORMAT = atLeast({ format: WHOLE_NUMBER });
 
-type ShownBefore = Omit<Shown, "missed" | "brought" | "told">;
+type ShownBefore = Omit<Shown, "by" | "missed" | "brought" | "told">;
 
 const SHOWN_BEFORE: Shape<ShownBefore> = {
   identity: TEXT,
@@ -182,10 +184,12 @@ function memoryOf<const Format extends number, T>(
 const NOW = objectOf<Memory & Written<4, Shown>>({
   ...memoryOf<4, Shown>(4, {
     ...SHOWN_BEFORE,
+    by: listOf(TEXT),
     missed: YES_OR_NO,
     brought: COUNT,
     told: YES_OR_NO,
   }),
+  looks: listOf(objectOf({ reviewer: TEXT, commit: COMMIT, beganAt: COUNT })),
   result: oneOf(["none", "untold", "told"]),
   comment: TEXT,
 });

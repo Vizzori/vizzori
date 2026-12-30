@@ -113,8 +113,8 @@ function fromElsewhere(
   const { commit, beganAt } = source;
   return {
     ok: true,
-    reviewer: undefined,
     result: {
+      reviewer: undefined,
       commit,
       // A time in the future would keep every later review out.
       beganAt:
@@ -176,8 +176,8 @@ async function fromRecord(
   const { head, sources, startedAt, outcome } = record;
   return {
     ok: true,
-    reviewer: id,
     result: {
+      reviewer: id,
       commit: head,
       // A time in the future would keep every later review out.
       beganAt: Math.min(Date.parse(startedAt), Date.now()),
