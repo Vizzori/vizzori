@@ -31,8 +31,8 @@ export interface Work {
   /** All that this release can lead: more than one version of a flow while tasks of an older one go on. */
   readonly flows: readonly Flow[];
   readonly door: Door;
-  /** Keeps what was decided. Nothing is started before this is done. */
-  readonly write: (entries: readonly Entry[]) => Promise<void>;
+  /** Keeps what was decided, and gives the tag it is kept with. Nothing is started before this is done. */
+  readonly write: (entries: readonly Entry[]) => Promise<string>;
   /** Whether the journal takes this end of a run. */
   readonly fits: (value: unknown) => value is Outcome;
   /** Is aborted, with the reason, once another core leads. Then every run belongs to that one. */
@@ -66,6 +66,19 @@ export function lead(all: Work, begun: Begun): Led {
   // By the steps of another version it would do what nobody laid down for it. So it only ends.
   const flow = carried ?? { ...began, steps: [] };
   const clock = clockFrom(begun);
+  /** By the name of a run in the task: its name outside. */
+  const names = new Map<string, string>();
+  const nameAll = (entries: readonly Entry[], tag: string): void => {
+    for (const entry of entries)
+      if (entry.kind === "planned")
+        names.set(nameOf(entry.run), `${task}/${nameOf(entry.run)}/${tag}`);
+  };
+  for (const { entry, tag } of begun.entries) nameAll([entry], tag);
+  const nameOutside = (run: Run): string => {
+    const name = names.get(nameOf(run));
+    if (name === undefined) throw new Error(`${nameOf(run)} was never planned`);
+    return name;
+  };
   const halts = new Map<string, (as: Halted) => void>();
   const happened = queue<Happened>();
   const over = new AbortController();
@@ -79,7 +92,7 @@ export function lead(all: Work, begun: Begun): Led {
   };
 
   const follow = (run: Run, limit: Limit, order?: Order): void => {
-    const name = `${task}/${nameOf(run)}`;
+    const name = nameOutside(run);
     const halt = new AbortController();
     let as: Halted = STOPPED;
     halts.set(name, (why) => {
@@ -104,7 +117,7 @@ export function lead(all: Work, begun: Begun): Led {
 
   const writeDown = async (entries: readonly Entry[]): Promise<void> => {
     if (entries.length === 0) return;
-    await write(entries);
+    nameAll(entries, await write(entries));
     journal.push(...entries);
     clock.note(entries);
     setAlarms();
@@ -112,7 +125,7 @@ export function lead(all: Work, begun: Begun): Led {
       if (entry.kind === "stopped" || entry.kind === "out of time") haltThose();
       if (entry.kind !== "planned") continue;
       const { run, from, limit } = entry;
-      follow(run, limit, { name: `${task}/${nameOf(run)}`, run, from, limit });
+      follow(run, limit, { name: nameOutside(run), run, from, limit });
     }
   };
 
@@ -120,7 +133,7 @@ export function lead(all: Work, begun: Begun): Led {
   const haltThose = (): void => {
     const stopped = stopIn(journal);
     const halt = (runs: readonly Run[], as: Halted): void => {
-      for (const run of runs) halts.get(`${task}/${nameOf(run)}`)?.(as);
+      for (const run of runs) halts.get(nameOutside(run))?.(as);
     };
     if (stopped) halt(haltedBy(stopped, flow, journal), STOPPED);
     if (isLate(journal)) halt(lateIn(flow, journal), LATE_TASK);

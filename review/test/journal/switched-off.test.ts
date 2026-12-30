@@ -65,8 +65,9 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
             },
           },
           write: async (more) => {
-            await task.write(more);
+            const tag = await task.write(more);
             entries.push(...more);
+            return tag;
           },
           fits: (value) => OUTCOME.holds(value),
           leads: shift.leads,
@@ -79,7 +80,7 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
     };
 
     const underWay = leadOne("pull-1");
-    await expect.poll(() => calls).toContain("T1/look.naming/1");
+    await expect.poll(() => calls.join()).toContain("T1/look.naming/1/");
     wire.cut();
     const waiting = leadOne("pull-2");
     await expect.poll(() => waited).toContain("the database");

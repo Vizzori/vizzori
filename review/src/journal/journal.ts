@@ -10,7 +10,7 @@ import {
   spentInADay,
 } from "./kept.ts";
 import type { Database } from "./postgres/database.ts";
-import type { Shift } from "./postgres/shift.ts";
+import type { Row, Shift } from "./postgres/shift.ts";
 
 /** One task as it is kept, for the one who leads it. */
 export interface Task {
@@ -18,10 +18,10 @@ export interface Task {
   readonly name: string;
   /** As they were when the task was opened. */
   readonly entries: readonly Written[];
-  /** When they were read, by the same clock as their own times, and in which shift. */
+  /** When they were read, by the same clock as their own times, and by which core. */
   readonly now: Stamp;
-  /** Adds to its journal, and waits as long as the database does not answer. */
-  write(entries: readonly Entry[]): Promise<void>;
+  /** Adds to its journal, and waits as long as the database does not answer. Gives the tag it has there. */
+  write(entries: readonly Entry[]): Promise<string>;
   /** Says that nobody here leads it any more although it has not ended, so it may be found again. */
   leave(): void;
 }
@@ -77,7 +77,7 @@ export function journalOf(shift: Shift): Journal {
   const find = async (
     database: Database,
     number: number,
-    current: number,
+    { core }: Row,
   ): Promise<Found> => {
     const name = `T${number}`;
     if (led.has(name)) return { is: "led already", name };
@@ -96,14 +96,15 @@ export function journalOf(shift: Shift): Journal {
     const task: Task = {
       name,
       entries,
-      now: { at: await clockOf(database), shift: current },
+      now: { at: await clockOf(database), core },
       write: async (more) => {
-        await shift.do((own, writing) =>
-          addEntries(own, { task: number, after: count, shift: writing }, more),
+        const tag = await shift.do((own, row) =>
+          addEntries(own, { task: number, after: count, shift: row }, more),
         );
         // Not before it is kept: after a refusal the next entry would leave a gap.
         count += more.length;
         if (more.some(({ kind }) => kind === "closed")) led.delete(name);
+        return tag;
       },
       leave: () => led.delete(name),
     };

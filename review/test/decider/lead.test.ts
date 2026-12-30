@@ -34,10 +34,15 @@ const TERMS: Terms = { ...PLAYED_TERMS, pausesMs: [1, 1] };
 const asRead = (
   entries: readonly Entry[],
   ago: (entry: Entry) => number = () => 0,
-  shift = 2,
+  core = "second",
 ): Begun => ({
-  entries: entries.map((entry) => ({ entry, at: 1e12 - ago(entry), shift })),
-  now: { at: 1e12, shift: 2 },
+  entries: entries.map((entry) => ({
+    entry,
+    at: 1e12 - ago(entry),
+    core,
+    tag: "tag",
+  })),
+  now: { at: 1e12, core: "second" },
 });
 
 interface Task extends StandIn {
@@ -53,22 +58,25 @@ function reviewOf(
   {
     begun = begunBy(told, TERMS),
     at = () => 0,
-    shift = 2,
+    core = "second",
     unlike = () => undefined,
     onWrite = () => {},
     outlived = false,
     way = (door) => door,
     graceMs = 20,
     flows = [REVIEW],
+    tag = "tag",
     leads = new AbortController().signal,
   }: {
     leads?: AbortSignal;
     flows?: readonly Flow[];
+    /** Of what this core writes. What was there before has "tag". */
+    tag?: string;
     begun?: readonly Entry[];
     /** How long ago each of them was written. */
     at?: (entry: Entry) => number;
     /** In which they were written. This one is the second. */
-    shift?: number;
+    core?: string;
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
     /** What the core calls in place of the door itself. */
@@ -89,14 +97,14 @@ function reviewOf(
   const running = outlived ? underWay(begun).map(nameOf) : [];
   for (const entry of begun)
     if (entry.kind === "planned" && running.includes(nameOf(entry.run)))
-      void door.start({ ...entry, name: `played/${nameOf(entry.run)}` });
+      void door.start({ ...entry, name: `played/${nameOf(entry.run)}/tag` });
   const led = lead(
     {
       flows,
       door: way({
         ...door,
         stop: (name) => {
-          log.push(`stop ${name.replace("played/", "")}`);
+          log.push(`stop ${name.replace("played/", "").replace("/tag", "")}`);
           return door.stop(name);
         },
       }),
@@ -109,6 +117,7 @@ function reviewOf(
           );
         const stopped = stop?.(journal);
         if (stopped) led.stop(stopped);
+        return tag;
       },
       fits: (value) => OUTCOME.holds(value),
       leads,
@@ -116,7 +125,7 @@ function reviewOf(
       graceMs,
       answerMs: 20,
     },
-    asRead(begun, at, shift),
+    asRead(begun, at, core),
   );
   return { led, door, calls, log, alive };
 }
@@ -154,7 +163,7 @@ test("ARCH-CORE-JOURNAL: a run is written down before it is started", async () =
     expect(planned).toBeGreaterThanOrEqual(0);
     expect(planned).toBeLessThan(log.indexOf(line));
   }
-  expect(alive).toContain("played/look.bugs/1");
+  expect(alive).toContain("played/look.bugs/1/tag");
 });
 
 test("ARCH-CORE-JOURNAL: killed after every kind of entry, it ends with the same message", async () => {
@@ -166,7 +175,7 @@ test("ARCH-CORE-JOURNAL: killed after every kind of entry, it ends with the same
   const ends = whole.slice(1, -1).map(async (_, at) => {
     const begun = whole.slice(0, at + 1);
     const finished = begun.flatMap((entry) =>
-      entry.kind === "ended" ? [`start played/${nameOf(entry.run)}`] : [],
+      entry.kind === "ended" ? [`start played/${nameOf(entry.run)}/tag`] : [],
     );
     const { led, calls } = reviewOf(told, { begun });
     const journal = await led.ended;
@@ -218,7 +227,7 @@ test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of i
       unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
       at: (entry) =>
         entry.kind === "ended" && entry.run.item ? day : day + ms,
-      shift: 1,
+      core: "first",
     });
   const nearlyOver = begunAt(599_900);
   const journal = await nearlyOver.led.ended;
@@ -272,12 +281,21 @@ test("ARCH-CORE-RESTART: only the reviewer that had not finished runs again", as
   const looked = task.calls.filter((call) => call.includes("look"));
   // Told to stop first: two must not do the same work.
   expect(looked).toEqual([
-    "stop played/look.naming/1",
-    "start played/look.naming/2",
+    "stop played/look.naming/1/tag",
+    "start played/look.naming/2/tag",
   ]);
   expect(reasonsIn(journal)).toContain(
     "look.naming/2 from look.naming/1 because restart",
   );
+});
+
+test("ARCH-CORE-DATABASE: outside, a run has the tag it was planned with, so its name does not come again", async () => {
+  const task = reviewOf(CASES["all-well"], { begun: halfway(), tag: "new" });
+  await task.led.ended;
+  expect(task.calls.filter((call) => call.includes("look"))).toEqual([
+    "stop played/look.naming/1/tag",
+    "start played/look.naming/2/new",
+  ]);
 });
 
 test("ARCH-CORE-RESTART: a run that still works is listened to and not started again", async () => {
@@ -291,12 +309,12 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
     (one) => one.kind === "planned" && nameOf(one.run) === "look.naming/1",
   );
   if (entry?.kind !== "planned") throw new Error("it was planned");
-  await door.start({ ...entry, name: "played/look.naming/1" });
+  await door.start({ ...entry, name: "played/look.naming/1/tag" });
   const journal = await lead(
     {
       flows: [REVIEW],
       door,
-      write: async () => {},
+      write: async () => "tag",
       fits: (value) => OUTCOME.holds(value),
       leads: new AbortController().signal,
       alive: () => {},
@@ -306,7 +324,7 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
     asRead(begun),
   ).ended;
   expect(calls.filter((call) => call.includes("look"))).toEqual([
-    "start played/look.naming/1",
+    "start played/look.naming/1/tag",
   ]);
   expect(contentsOf(journal).gaps).toEqual([]);
 });
@@ -558,7 +576,7 @@ test("CORE-TASK: when it cannot even be started, the others go on", async () => 
   });
 });
 
-const NAMING = "played/look.naming/1";
+const NAMING = "played/look.naming/1/tag";
 
 /** The way to the first run of one reviewer breaks: these calls fail so many times. */
 function breaking(
@@ -778,7 +796,7 @@ test("ARCH-CORE-JOURNAL: what cannot be written down is not started, and the res
   });
   await expect(task.led.ended).rejects.toThrow("the disk is full");
   expect(task.calls.filter((call) => call.includes("sort"))).toEqual([]);
-  expect(task.calls).toContain("stop played/look.naming/1");
+  expect(task.calls).toContain("stop played/look.naming/1/tag");
 });
 
 /** Another core took over while one reviewer works and the other one does not even listen. */

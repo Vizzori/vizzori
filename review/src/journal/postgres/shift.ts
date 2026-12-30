@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import type { Key } from "../../access/access.ts";
-import { objectOf, WHOLE_NUMBER } from "../../shape/shape.ts";
+import { objectOf, TEXT, WHOLE_NUMBER } from "../../shape/shape.ts";
 import {
   connect,
   NoAnswer,
@@ -13,13 +14,22 @@ import { mustBeOurs } from "./session.ts";
 /** Another core has led since. What this one remembers of its tasks is old, so it has to begin anew. */
 export class Replaced extends Error {}
 
+/** What the database knows of a core that leads. There is a new one for each connection. */
+export interface Row {
+  readonly number: number;
+  /** The same as long as the core lives. */
+  readonly core: string;
+  /** Given by chance to this row alone, so it does not come again after a restore from a backup. */
+  readonly tag: string;
+}
+
 /** The time in which one core leads. Nobody else writes into the journal as long as it lasts. */
 export interface Shift {
   /**
    * Done as a whole, once the database answers, and one after another. When an answer was lost it is
    * asked for again, so doing it twice must be the same as once.
    */
-  do<T>(work: (database: Database, shift: number) => Promise<T>): Promise<T>;
+  do<T>(work: (database: Database, row: Row) => Promise<T>): Promise<T>;
   /** Is aborted once this core knows that another one leads, with `Replaced` as the reason. */
   readonly leads: AbortSignal;
   end(): Promise<void>;
@@ -57,16 +67,18 @@ const WRITES = 7_301_003;
 const READS_AT_MOST = 5;
 
 const NUMBERED = objectOf({ number: WHOLE_NUMBER });
+const CORE = objectOf({ core: TEXT });
 
 /** Waits until no other core leads. Behind a pooler that shares connections it refuses at once. */
 export async function beginShift(place: Place): Promise<Shift> {
-  let { database, number } = await takeOver(place, undefined);
+  const core = randomUUID();
+  let { database, row } = await takeOver(place, core, "first");
   let before: Promise<unknown> = Promise.resolve();
   const leads = new AbortController();
   let ending = false;
 
   const untilDone = async <T>(
-    work: (database: Database, shift: number) => Promise<T>,
+    work: (database: Database, row: Row) => Promise<T>,
   ): Promise<T> => {
     for (let onlyRead = 0; ;) {
       try {
@@ -76,8 +88,8 @@ export async function beginShift(place: Place): Promise<Shift> {
           await database.ask("select pg_advisory_xact_lock_shared($1)", [
             WRITES,
           ]);
-          await stillNewest(database, number);
-          return work(database, number);
+          await stillNewest(database, core);
+          return work(database, row);
         });
       } catch (error) {
         if (!(error instanceof NoAnswer)) throw error;
@@ -88,7 +100,7 @@ export async function beginShift(place: Place): Promise<Shift> {
         if (!(error instanceof NotNow) || onlyRead === READS_AT_MOST) {
           onlyRead = 0;
           await database.close();
-          ({ database, number } = await takeOver(place, number));
+          ({ database, row } = await takeOver(place, core, "again"));
         }
         await wait(place.pauseMs, undefined, { signal: place.signal });
       }
@@ -96,7 +108,7 @@ export async function beginShift(place: Place): Promise<Shift> {
   };
 
   const inTurn = <T>(
-    work: (database: Database, shift: number) => Promise<T>,
+    work: (database: Database, row: Row) => Promise<T>,
   ): Promise<T> => {
     const done = before.then(() => untilDone(work));
     // Whoever asked for it hears that it failed. The next one goes on all the same.
@@ -135,31 +147,39 @@ export async function beginShift(place: Place): Promise<Shift> {
 
 interface Held {
   readonly database: Database;
-  readonly number: number;
+  readonly row: Row;
 }
 
-/** Begins a shift, or goes on with the one of this number when nobody led in between. */
+/** Begins a shift, or goes on with that of this core when nobody led in between. */
 async function takeOver(
   { address, pauseMs, signal, hear }: Place,
-  number: number | undefined,
+  core: string,
+  time: "first" | "again",
 ): Promise<Held> {
+  const mayGoOn = async (database: Database): Promise<void> => {
+    if (time === "again") await stillNewest(database, core);
+  };
   for (;;) {
     signal.throwIfAborted();
     let database: Database | undefined;
     try {
       database = await connect(address);
-      if (number === undefined)
-        await mustBeOurs(database, () => connect(address));
+      if (time === "first") await mustBeOurs(database, () => connect(address));
       for (;;) {
         // Before each wait: the other core may lead for days, and this one's agents go on spending.
-        await stillNewest(database, number);
+        await mayGoOn(database);
         if (await holdsNow(database)) break;
         hear("another core");
         await wait(pauseMs, undefined, { signal });
       }
       // And after it: another core may have come and gone in between.
-      await stillNewest(database, number);
-      return { database, number: number ?? (await newNumber(database)) };
+      const own = database;
+      const row = await own.whole(async () => {
+        await own.ask("select pg_advisory_xact_lock($1)", [WRITES]);
+        await mayGoOn(own);
+        return newRow(own, core);
+      });
+      return { database, row };
     } catch (error) {
       await database?.close();
       if (!(error instanceof NoAnswer)) throw error;
@@ -169,12 +189,12 @@ async function takeOver(
   }
 }
 
-/** The number only grows, so it can be read without the right to lead. */
-async function stillNewest(
-  database: Database,
-  number: number | undefined,
-): Promise<void> {
-  if (number !== undefined && (await newestNumber(database)) !== number)
+/** The numbers only grow, so the newest one can be read without the right to lead. */
+async function stillNewest(database: Database, core: string): Promise<void> {
+  const [newest] = await database.ask(
+    "select core from core.shifts order by number desc limit 1",
+  );
+  if (!CORE.holds(newest) || newest.core !== core)
     throw new Replaced("another core has led since");
 }
 
@@ -186,20 +206,12 @@ async function holdsNow(database: Database): Promise<boolean> {
   return rows.length > 0;
 }
 
-const newNumber = (database: Database): Promise<number> =>
-  database.whole(async () => {
-    await database.ask("select pg_advisory_xact_lock($1)", [WRITES]);
-    return numberIn(
-      await database.ask(
-        "insert into core.shifts default values returning number",
-      ),
-    );
-  });
-
-const newestNumber = async (database: Database): Promise<number> =>
-  numberIn(await database.ask("select max(number) as number from core.shifts"));
-
-function numberIn([row]: readonly unknown[]): number {
-  if (!NUMBERED.holds(row)) throw new Error("the shift has no number");
-  return row.number;
+async function newRow(database: Database, core: string): Promise<Row> {
+  const tag = randomUUID().replaceAll("-", "").slice(0, 12);
+  const [made] = await database.ask(
+    "insert into core.shifts (core, tag) values ($1, $2) returning number",
+    [core, tag],
+  );
+  if (!NUMBERED.holds(made)) throw new Error("the shift has no number");
+  return { number: made.number, core, tag };
 }

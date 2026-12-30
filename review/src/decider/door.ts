@@ -2,7 +2,10 @@ import type { Limit, Run } from "../flow/journal.ts";
 
 /** What a run is started with. */
 export interface Order {
-  /** Of this run alone, in all tasks: `T42/look.bugs/1`. */
+  /**
+   * Of this run alone, in all tasks, also after the journal was restored from a backup:
+   * `T42/look.bugs/1/5f0c2a917be4`.
+   */
   readonly name: string;
   readonly run: Run;
   /** The runs whose results it works with, by their names in the task. */

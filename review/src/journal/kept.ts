@@ -2,9 +2,10 @@ import { countedIn } from "../flow/engine/money.ts";
 import { termsOf } from "../flow/engine/reading.ts";
 import type { Entry, Origin } from "../flow/journal.ts";
 import type { Written } from "../flow/written.ts";
-import { objectOf, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
+import { objectOf, TEXT, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
 import { ENTRY, FORM, problemOf, READABLE } from "./entries.ts";
 import type { Database } from "./postgres/database.ts";
+import type { Row } from "./postgres/shift.ts";
 
 /** The entries of one task, or what this release cannot read in them. */
 export type Kept =
@@ -26,8 +27,10 @@ const ROW = objectOf({
   form: WHOLE_NUMBER,
   entry: ANYTHING,
   at: TIME,
-  shift: WHOLE_NUMBER,
+  core: TEXT,
+  tag: TEXT,
 });
+const TAG = objectOf({ tag: TEXT });
 /** In milliseconds since 1970. */
 const millisecondsOf = (time: string): string =>
   `extract(epoch from ${time})::double precision * 1000`;
@@ -46,8 +49,9 @@ export async function readEntries(
   task: number,
 ): Promise<Kept> {
   const rows = await database.ask(
-    `select number, form, entry, ${millisecondsOf("at")} as at, shift
-     from core.entries where task = $1 order by number`,
+    `select entries.number, form, entry, ${millisecondsOf("entries.at")} as at, core, tag
+     from core.entries join core.shifts on shifts.number = shift
+     where task = $1 order by entries.number`,
     [task],
   );
   const entries: Written[] = [];
@@ -120,34 +124,46 @@ export interface Place {
   readonly task: number;
   /** So many entries are there already. */
   readonly after: number;
-  readonly shift: number;
+  readonly shift: Row;
 }
 
-/** Entries that are there already, because the answer was lost the first time, are left as they are. */
+/**
+ * Entries that are there already, because the answer was lost the first time, are left as they are.
+ * So the tag is the one they are kept with, and may be of an earlier connection.
+ */
 export async function addEntries(
   database: Database,
   { task, after, shift }: Place,
   entries: readonly Entry[],
-): Promise<void> {
+): Promise<string> {
   for (const entry of entries)
     if (!ENTRY.holds(entry))
       throw new Error(`not for the journal: ${problemOf(entry)}`);
-  if (entries.length === 0) return;
+  if (entries.length === 0) return shift.tag;
+  const there = await database.ask(
+    `select number from core.entries where task = $1 and number <= $2`,
+    [task, after],
+  );
+  // A backup was put back, and it is older than what this core remembers.
+  if (there.length !== after)
+    throw new Error(`the journal of T${task} has lost entries`);
   const values = [task, after, JSON.stringify(entries)];
   await database.ask(
     `insert into core.entries (task, number, entry, form, shift)
      select $1, $2::integer + place, entry, $4, $5 from ${NEW}
      on conflict (task, number) do nothing`,
-    [...values, FORM, shift],
+    [...values, FORM, shift.number],
   );
   const same = await database.ask(
-    `select old.number from core.entries as old
+    `select tag from core.entries as old
+     join core.shifts on shifts.number = old.shift
      join ${NEW} on old.number = $2::integer + place and old.entry = new.entry
      where old.task = $1`,
     values,
   );
   if (same.length !== entries.length)
     throw new Error(`the journal of T${task} goes on in another way`);
+  return checked(same[0], TAG).tag;
 }
 
 export function checked<T>(row: unknown, check: Check<T>): T {

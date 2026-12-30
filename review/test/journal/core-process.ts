@@ -65,9 +65,10 @@ await lead(
     write: async (entries) => {
       writes += 1;
       if (KILLED === "before" && writes === Number(AT)) await diesNow();
-      await task.write(entries);
+      const tag = await task.write(entries);
       journal.push(...entries);
       if (KILLED === "after" && writes === Number(AT)) await diesNow();
+      return tag;
     },
     fits: (value) => OUTCOME.holds(value),
     leads: shift.leads,

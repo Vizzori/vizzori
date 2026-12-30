@@ -19,6 +19,13 @@ alter table core.tasks
   add column attempt integer not null check (attempt > 0),
   add unique (host, repository, subject, version, attempt);
 
+-- A core that lost its connection goes on in a new row, with a new tag. A run is known outside by the
+-- tag of the row in which it was planned: after a restore from a backup the numbers here come again,
+-- and whoever did the work must not take a new run for one they had before.
+alter table core.shifts
+  add column core text not null check (core <> ''),
+  add column tag text not null unique check (tag <> '');
+
 -- In which form it was written: a release leaves alone what a later one wrote in another form. And in
 -- which shift: between two of them nobody knows how long nothing worked.
 alter table core.entries

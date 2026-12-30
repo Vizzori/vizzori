@@ -261,10 +261,7 @@ describe.skipIf(NO_POSTGRES)("fields of their own", () => {
     expect(planned.at - begun.at).toBeGreaterThanOrEqual(90);
     expect(open.now.at).toBeGreaterThanOrEqual(planned.at);
     expect(open.now.at - planned.at).toBeLessThan(10_000);
-    expect([begun.shift, planned.shift]).toEqual([
-      open.now.shift,
-      open.now.shift,
-    ]);
+    expect([begun.core, planned.core]).toEqual([open.now.core, open.now.core]);
   });
 
   test("ARCH-CORE-JOURNAL: the first entry says where the work is, what began it, who asked and whose money it is", async () => {
@@ -354,7 +351,7 @@ describe.skipIf(NO_POSTGRES)("an entry from a later release", () => {
       const { shift, journal } = await coreOn(core);
       await journal.begin(WORK, PLAYED_TERMS);
       const other = await journal.begin(OTHER, PLAYED_TERMS);
-      await shift.do((database, number) =>
+      await shift.do((database, { number }) =>
         database.ask(
           "insert into core.entries (task, number, entry, form, shift) values (1, 2, $1, $2, $3)",
           [entry, form, number],
@@ -557,6 +554,58 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     expect(seen).toEqual([{ number: 1 }]);
   });
 
+  /** Puts back a backup from before the first task. All the numbers come again. */
+  const RESTORED = `
+    delete from core.entries;
+    delete from core.tasks;
+    delete from core.shifts;
+    alter table core.tasks alter column number restart;
+    alter table core.shifts alter column number restart`;
+
+  test("ARCH-CORE-DATABASE: after a restore from a backup the same task and run have another tag", async () => {
+    const { owner, core } = await makeDatabase();
+    const first = await coreOn(core);
+    const task = await first.journal.begin(WORK, PLAYED_TERMS);
+    const tag = await task.write([PLANNED]);
+    expect((await first.journal.open())[0]?.entries[1]?.tag).toBe(tag);
+    await first.shift.end();
+    await using(owner, (database) => database.run(RESTORED));
+    const again = await (await coreOn(core)).journal.begin(OTHER, PLAYED_TERMS);
+    expect(again.name).toBe(task.name);
+    expect(await again.write([PLANNED])).not.toBe(tag);
+  });
+
+  test("ARCH-CORE-DATABASE: a core that goes on with a new connection has a new tag, and is the same core", async () => {
+    const { core } = await makeDatabase();
+    const wire = await wireTo(core.reveal());
+    const { journal, waited } = await coreOn(through(core, wire.port));
+    const task = await journal.begin(WORK, PLAYED_TERMS);
+    const tag = await task.write([PLANNED]);
+    wire.cut();
+    await expect.poll(() => waited).toContain("the database");
+    wire.mend();
+    const later = await task.write([
+      ended({ status: "ok", microDollars: undefined }),
+    ]);
+    expect(later).not.toBe(tag);
+    const entries = (await journal.open())[0]?.entries ?? [];
+    expect(entries.map((entry) => entry.tag)).toEqual([tag, tag, later]);
+    expect(new Set(entries.map((entry) => entry.core)).size).toBe(1);
+  });
+
+  test("ARCH-CORE-DATABASE: nothing is added to a journal that has lost entries", async () => {
+    const { owner, core } = await makeDatabase();
+    const { journal } = await coreOn(core);
+    const task = await journal.begin(WORK, PLAYED_TERMS);
+    await task.write([PLANNED]);
+    await using(owner, (database) =>
+      database.ask("delete from core.entries where number = 2"),
+    );
+    await expect(
+      task.write([ended({ status: "ok", microDollars: 1 })]),
+    ).rejects.toThrow("the journal of T1 has lost entries");
+  });
+
   test("ARCH-CORE-DATABASE: one that was cut off and not replaced goes on", async () => {
     const { core } = await makeDatabase();
     const wire = await wireTo(core.reveal());
@@ -664,7 +713,7 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     await using(owner, (database) =>
       database.whole(async () => {
         await database.run("lock table core.entries in exclusive mode");
-        stalled = shift.do(async (own, number) => {
+        stalled = shift.do(async (own, { number }) => {
           if (causes.length === 0)
             await own.run("set local statement_timeout = 50");
           await own.ask(
