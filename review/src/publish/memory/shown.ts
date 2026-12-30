@@ -1,6 +1,6 @@
 import { withoutKeys } from "../../finding/clean/keys.ts";
 import type { Place, Selected } from "../../finding/finding.ts";
-import { areNearlySame } from "../../finding/identity.ts";
+import { areAllSame, areNearlySame } from "../../finding/identity.ts";
 import { showInvisible, type UntrustedText } from "../../finding/untrusted.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import type { Identified } from "../check.ts";
@@ -95,7 +95,7 @@ function whichIsWhich(
   const free = new Set(now);
   const known = new Map<Shown, Identified>();
   // Those that are the same come first, so that none of them is given to one that is only near.
-  for (const isIt of [isSame, isNear])
+  for (const isIt of [isSame, isNear, hasMoved])
     for (const one of shown.filter((earlier) => !known.has(earlier))) {
       const same = [...free].find((other) => isIt(one, other));
       if (same === undefined) continue;
@@ -113,6 +113,10 @@ const isNear = (one: Shown, now: Identified): boolean =>
   // What is kept has no key in it, not even in the name of a file.
   one.finding.place.path === clean(now.finding.place.path) &&
   areNearlySame(one.marks, now.marks);
+
+/** Somebody gave the file another name or another folder. The lines in it are what they were. */
+const hasMoved = (one: Shown, now: Identified): boolean =>
+  one.finding.kind === now.finding.kind && areAllSame(one.marks, now.marks);
 
 /** Everybody who sees the pull request can read the record, so no key may lie in it. */
 function keepable({ finding, ...one }: Identified): Identified {

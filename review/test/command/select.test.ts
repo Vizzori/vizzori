@@ -76,7 +76,12 @@ test("REVIEW-BUDGET: of five confirmed findings, the three most severe are shown
 
 test("REVIEW-BUDGET: findings of one kind about the same lines are one, and no word of them is lost", async () => {
   const desk = await confirmed(
-    at("a.ts", 1, { severity: "low", problem: "The same in other words." }),
+    at("a.ts", 1, {
+      severity: "low",
+      problem: "The same in other words.",
+      failure: "A cart of one that was taken back.",
+      consequence: "The invoice cannot be sent.",
+    }),
     at("a.ts", 1, { problem: "The first words." }),
     at("a.ts", 1, { severity: "medium", problem: "The first words." }),
     at("a.ts", 2),
@@ -93,9 +98,29 @@ test("REVIEW-BUDGET: findings of one kind about the same lines are one, and no w
       "   correctness, severity high, confidence medium",
       "   The first words.",
       "   The same in other words.",
-      "   Fails with: ",
+      `   Fails with: ${DIVISION.failure}`,
+      "   A cart of one that was taken back.",
+      `   What follows: ${DIVISION.consequence}`,
+      "   The invoice cannot be sent.",
     ].join("\n"),
   );
+});
+
+test("ARCH-FINDING-IDENTITY: two defects at the end of two functions are two", async () => {
+  const one = "function one() {\n  lock();\n}\n";
+  const two = "function two() {\n  open();\n}\n";
+  const desk = await deskWith(
+    [
+      findings(at("a.ts", 3), at("a.ts", 6)),
+      verdict("confirmed"),
+      verdict("confirmed"),
+    ],
+    branchOf({}, { "a.ts": one + two }),
+  );
+
+  const { out } = await desk.review();
+
+  expect(headingsIn(out)).toEqual(["1. a.ts:3", "2. a.ts:6"]);
 });
 
 test("one finding too many", async () => {

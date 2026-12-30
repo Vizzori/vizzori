@@ -105,6 +105,28 @@ test("REVIEW-INCREMENTAL: a finding that is not found again stays, and nobody ca
   expect(desk.message()).toContain(`commit \`${second}\``);
 });
 
+test("REVIEW-INCREMENTAL: a finding is not new because its file has another name", async () => {
+  const desk = await pullRequestDesk("GitHub", [
+    ...found,
+    findings({ ...DIVISION, path: "src/money/share.ts", from_line: 2 }),
+    verdict("confirmed"),
+  ]);
+  const first = short(desk.host.state.head);
+  await desk.review();
+  const { repository } = desk;
+  desk.push({
+    "src/money/share.ts": repository.git("show", "my-branch:src/price.ts"),
+    "src/price.ts": "// It is in src/money/share.ts now.\n",
+  });
+
+  await desk.review();
+
+  const message = desk.message();
+  expect(message).toContain("No new findings");
+  expect(message).toContain(`First shown for commit ${first}. Found again.`);
+  expect(message).toContain("1. src/money/share.ts:2");
+});
+
 test("REVIEW-BUDGET: what was shown before takes no place of the new", async () => {
   const desk = await pullRequestDesk(
     "GitHub",
