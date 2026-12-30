@@ -55,13 +55,21 @@ test("ARCH-NO-EXECUTION: a closed file reaches no model, neither in the change n
   expect(ended.code).toBe(0);
   const sent = desk.run.requests().map(({ body }) => JSON.stringify(body));
   for (const body of sent) expect(body).not.toContain("hunter2-");
-  expect(sent[0]).toContain("## .env (changed)\\n\\nClosed: no agent");
+  // Whoever wants to know a name has to say it.
+  for (const name of [".env", "config/prod.ts", "server.pem"])
+    expect(sent[0]).not.toContain(name);
+  expect(sent[0]).toContain("The change also touches one closed file.");
   expect(sent[1]).toContain(".env is closed.");
   expect(sent[1]).toContain("config/prod.ts is closed.");
   expect(sent[1]).toContain("config/dev.ts:1: export const password");
   expect(sent[1]).toContain("3 closed files were not searched.");
   expect(sent[1]).toContain("keys/server.pem is closed.");
-  expect(sent[1]).toContain("keys/server.pem (closed, no tool opens it)");
+  expect(sent[1]).toContain(
+    "Not named here, because no tool opens it: 3 closed.",
+  );
+  expect(sent[1]).toContain("config/dev.ts (");
+  for (const name of [".env", "config/prod.ts", "keys/server.pem"])
+    expect(sent[1]).not.toContain(`${name} (`);
   expect(sent[3]).toContain("Nothing found.\\n3 closed files were not");
 
   expect(ended.out).toContain("read 1 of 2 files.");

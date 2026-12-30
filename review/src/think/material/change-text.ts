@@ -15,7 +15,7 @@ added line, "-" a removed one, and no sign a line that did not change. A removed
 from before the change, and every other line its number after it. Your tools read the whole repository
 as it is after the change. read_diff shows what the change did to a file whose diff is too long to
 stand here, also what it removed. Some files are closed: they may hold secrets, and nobody shows
-them to you.
+them to you or tells you their names.
 
 Where you read ${CUT}, the program that asks you took out a text that may be a secret. The code
 has the text itself there, so the mark is no defect. That a secret stands in the code can be one.
@@ -55,9 +55,14 @@ export function showChange(
     if (canBeReadWhole(file)) whole.push(file.path);
     return `${heading(file)}\n\n${lines}`;
   });
-  const shut = closed.changed.map(
-    (file) => `${heading(file)}\n\nClosed: no agent and no tool may read it.`,
-  );
+  // People see their names in the result. A model needs to know no more than that they are there.
+  const { length } = closed.changed;
+  const shut =
+    length === 0
+      ? []
+      : [
+          `The change also touches ${length === 1 ? "one closed file" : `${length} closed files`}. No agent and no tool may read ${length === 1 ? "it" : "them"}.`,
+        ];
   return { text: [...parts, ...shut].join("\n\n"), whole };
 }
 
