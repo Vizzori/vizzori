@@ -21,16 +21,17 @@ committed is not reviewed. Nothing in the repository changes.
 
 With a link to a pull request of GitHub or a merge request of GitLab, its code
 is fetched and reviewed, and the result goes into one message there. The next
-review of it writes over the same message, and a new finding of high or medium
-severity gets a comment of one line besides. One process reads the code and asks
+review of it writes over the same message, and a new finding of high severity
+gets a comment of one line besides. One process reads the code and asks
 the model, and another one writes the message. Neither gets the keys of the
 other.
 
 A repository can change how it is reviewed in .vizzori/review.yaml. The file is
 read from the main branch, or from the base when two branches are compared, and
 never from the change itself. It also names the label that skips a review, and
-the branches besides the main one to which a pull request may go. A file that
-cannot be read stops nothing: the last one that could be read is used.
+the branches besides the main one to which a pull request may go. When the file
+cannot be read, the last one that could be read is used. Only when nobody can
+tell which files it closes, there is no review.
 
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new
