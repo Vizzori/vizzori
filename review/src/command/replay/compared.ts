@@ -64,6 +64,9 @@ function worthOf(
     `${tally["known bug"]} known`,
     `${tally["worth fixing"]} new`,
     `${tally["not worth fixing"]} not worth fixing`,
+    ...(tally["there before"] === 0
+      ? []
+      : [`${tally["there before"]} there before the change`]),
     ...(tally.waiting === 0 ? [] : [`${tally.waiting} waiting for a person`]),
     ...(tally["not compared"] === 0
       ? []

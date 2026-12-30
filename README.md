@@ -272,8 +272,9 @@ version of the reviewer, and what is there already is not paid for again.
 After the runs each finding is compared with the known bugs. It is one of them when it touches the same
 lines and the model, asked in a request of its own, reads the same defect in both. A bug counts as found
 when two runs of three found it. Every other finding goes to `marks.yaml` in the same folder, once, even
-if many runs repeat it. Write `worth fixing`, `not worth fixing` or `bug 1` after its `verdict:` and call
-the same command again: it asks nothing new and counts what you wrote.
+if many runs repeat it. Write `worth fixing`, `not worth fixing`, `there before` or `bug 1` after its
+`verdict:` and call the same command again: it asks nothing new and counts what you wrote. `there before`
+is for a true finding about code that the change neither broke nor made reachable. A review must not have it.
 
 [`review/reviewers/measured.txt`](review/reviewers/measured.txt) names the version of each reviewer that was
 accepted. A test fails when a task, a setting, a form or a tool is another than that. So measure both

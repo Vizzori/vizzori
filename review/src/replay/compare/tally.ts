@@ -65,6 +65,7 @@ export function tallyFindings(
     "known bug": times("known bug"),
     "worth fixing": times("worth fixing"),
     "not worth fixing": times("not worth fixing"),
+    "there before": times("there before"),
     waiting: times("waiting"),
     "not compared": times("not compared"),
   };

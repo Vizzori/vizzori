@@ -23,7 +23,7 @@ import {
   type StoredAnswer,
 } from "./answers.ts";
 import { askWhetherSame, type Said } from "./judge.ts";
-import { addMark, markOf, nameOf, type Mark } from "./marks.ts";
+import { addMark, markOf, nameOf, type Mark, type Opinion } from "./marks.ts";
 
 export interface CompareOrder {
   readonly pullRequests: readonly ReplayedPullRequest[];
@@ -71,7 +71,7 @@ export interface ComparedFinding {
 export type Meaning =
   /** Counted from 1, in the order of the set. */
   | { readonly kind: "known bug"; readonly number: number }
-  | { readonly kind: "worth fixing" | "not worth fixing" }
+  | { readonly kind: Opinion }
   /** It is for a person. */
   | { readonly kind: "waiting"; readonly maybe: readonly number[] }
   | { readonly kind: "not compared" };

@@ -188,6 +188,22 @@ describe("REVIEW-REPLAY: what is not certain goes to a person", () => {
       "Worth fixing: 0 of 1 finding",
     ],
   ];
+  test("REVIEW-INTRODUCED-ONLY: a defect that was there before the change is counted for itself", async () => {
+    const desk = await replayDesk(
+      [findings(about("apples")), same("no")],
+      [oldPullRequest("apples").entry],
+    );
+    await desk.replay("--runs", "1").ended;
+
+    desk.decide("there before");
+    const { code, out } = await desk.replay("--runs", "1").ended;
+
+    expect(code).toBe(0);
+    expect(out).toContain(
+      "Worth fixing: 0 of 1 finding (0 known, 0 new, 0 not worth fixing, 1 there before the change).",
+    );
+  });
+
   test.each(answers)(
     "a person writes %s, and the next call takes it",
     async (verdict, bugs, worth) => {
