@@ -1,5 +1,12 @@
 import { NEVER_SILENT } from "../../finding/finding.ts";
-import { endOf, handedBy, stopIn } from "../../flow/engine/reading.ts";
+import {
+  endOf,
+  handedBy,
+  resultsOf,
+  stopIn,
+  termsOf,
+  tryIn,
+} from "../../flow/engine/reading.ts";
 import {
   branchOf,
   type Entry,
@@ -14,6 +21,12 @@ export interface Contents {
   readonly end: "ok" | "partial" | "failed" | "stopped" | "under way";
   /** Who stopped it. A person is there by their id. */
   readonly stopped: Stopped | undefined;
+  /** Which try of the task it tells about, of how many, and how long the pause before the next is. */
+  readonly tries: {
+    readonly number: number;
+    readonly of: number;
+    readonly nextInMs: number | undefined;
+  };
   readonly shown: readonly string[];
   readonly leftOut: readonly LeftOut[];
   /** Not shown, and still named, by the kind alone: a person must hear that there was one. */
@@ -42,10 +55,16 @@ export function contentsOf(journal: readonly Entry[]): Contents {
       item,
       why: why.get(item) ?? whyNotShown(item, journal),
     }));
+  const now = tryIn(journal);
   const closed = journal.find((entry) => entry.kind === "closed");
   return {
     end: closed?.end ?? "under way",
     stopped: stopIn(journal),
+    tries: {
+      number: now.number,
+      of: termsOf(journal).pausesMs.length + 1,
+      nextInMs: stopIn(journal) ? undefined : now.waits?.pauseMs,
+    },
     shown,
     leftOut,
     named: leftOut.flatMap(({ item, why: reason }) =>
@@ -68,19 +87,16 @@ const leftOutBy = (
   step: string,
   journal: readonly Entry[],
 ): readonly LeftOut[] =>
-  journal.flatMap((entry) =>
-    entry.kind === "ended" &&
-    entry.run.step === step &&
-    (entry.outcome.status === "ok" || entry.outcome.status === "partial")
-      ? (entry.outcome.left ?? [])
-      : [],
-  );
+  resultsOf(step, journal).flatMap(({ left = [] }) => left);
 
 function gapsIn(journal: readonly Entry[]): Contents["gaps"] {
   const last = new Map<string, string | undefined>();
   for (const entry of journal) {
-    if (entry.kind === "planned")
+    if (entry.kind === "planned") {
+      // In an earlier try the whole step may not have started.
+      if (entry.run.item !== undefined) last.delete(entry.run.step);
       last.set(branchOf(entry.run), gapIn(endOf(entry.run, journal)));
+    }
     // When an earlier run of this branch left a gap, the reason it was not closed is the newer one.
     if (entry.kind === "not started") last.set(branchOf(entry), entry.why);
   }

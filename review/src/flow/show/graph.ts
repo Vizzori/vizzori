@@ -1,4 +1,4 @@
-import { endOf, termsOf } from "../engine/reading.ts";
+import { endOf, termsOf, tryIn } from "../engine/reading.ts";
 import {
   branchOf,
   nameOf,
@@ -64,8 +64,10 @@ function headline(
   journal: readonly Entry[],
   names: ReadonlyMap<string, string>,
 ): string {
-  const { task, flow, microDollars } = termsOf(journal);
-  let end = "under way";
+  const { task, flow, microDollars, pausesMs } = termsOf(journal);
+  const { number, waits } = tryIn(journal);
+  const of = pausesMs.length + 1;
+  let end = waits ? `waits for try ${waits.next} of ${of}` : "under way";
   let by = "";
   let counted = 0;
   for (const entry of journal) {
@@ -77,7 +79,8 @@ function headline(
     }
     if (entry.kind === "closed") ({ end } = entry);
   }
-  return `${task}, ${flow.name} ${flow.version}: ${end}${by}, ${dollars(counted)} of ${dollars(microDollars)}`;
+  const tries = number > 1 ? `, try ${number} of ${of}` : "";
+  return `${task}, ${flow.name} ${flow.version}: ${end}${by}${tries}, ${dollars(counted)} of ${dollars(microDollars)}`;
 }
 
 const countedFor = (outcome: Outcome | undefined, limit: Limit): number =>

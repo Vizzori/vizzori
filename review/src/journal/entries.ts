@@ -202,6 +202,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     task: TASK,
     flow: objectOf({ name: NAME, version: WHOLE_NUMBER }),
     microDollars: AMOUNT,
+    pausesMs: listOf(AMOUNT),
     atOnce: WHOLE_NUMBER,
     limits: eachOf(BRANCH, LIMIT),
     lists: eachOf(
@@ -232,7 +233,15 @@ function formsWith(objectOf: ObjectOf): Forms {
       kind: oneOf(["planned"]),
       run: RUN,
       from: RUNS,
-      because: oneOf(["flow", "restart", ...CAUSES, "missing", "unsure"]),
+      because: oneOf([
+        "flow",
+        "restart",
+        "another try",
+        "stopped",
+        ...CAUSES,
+        "missing",
+        "unsure",
+      ]),
       limit: LIMIT,
     }),
     ended: objectOf<OfKind<"ended">>({
@@ -255,6 +264,15 @@ function formsWith(objectOf: ObjectOf): Forms {
       item: maybe(ITEM),
       from: RUNS,
       why: oneOf(WHY_NOT),
+    }),
+    waits: objectOf<OfKind<"waits">>({
+      kind: oneOf(["waits"]),
+      next: WHOLE_NUMBER,
+      pauseMs: AMOUNT,
+    }),
+    "another try": objectOf<OfKind<"another try">>({
+      kind: oneOf(["another try"]),
+      number: WHOLE_NUMBER,
     }),
     "too late": objectOf<OfKind<"too late">>({
       kind: oneOf(["too late"]),

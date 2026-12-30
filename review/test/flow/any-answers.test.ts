@@ -78,6 +78,7 @@ const anyTerms = (dice: Dice, { steps }: Flow): Terms => ({
   task: "T1",
   flow: { name: "any", version: 1 },
   microDollars: dice(2_000),
+  pausesMs: [1_000, 2_000].slice(dice(3)),
   atOnce: 1 + dice(4),
   lists: {
     parts: ["a", "b", "c"].slice(dice(4)).map((item) => ({ item })),
@@ -136,7 +137,13 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
   const problems = new Set<string>();
   const journal: Entry[] = [{ kind: "begun", terms }];
   journal.push(...next(flow, journal));
-  while (underWay(journal).length > 0) {
+  while (journal.at(-1)?.kind !== "closed") {
+    if (underWay(journal).length === 0) {
+      const due = next(flow, journal, { kind: "due" });
+      if (due.length === 0) break;
+      journal.push(...due);
+      continue;
+    }
     if (counted(journal) > terms.microDollars) problems.add("too much money");
     if (underWay(journal).length > terms.atOnce) problems.add("too many runs");
     if (journal.length > 2_000) {

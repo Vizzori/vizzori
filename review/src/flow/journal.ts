@@ -83,8 +83,11 @@ export type Outcome =
   /** Nobody can say any more what became of it, for example after a restart. */
   | (Spent & { readonly status: "lost" });
 
-/** Its turn in the flow, a restart, or the fact that the run before it ended with. */
-export type Because = "flow" | "restart" | When;
+/**
+ * Its turn in the flow, a restart, another try of the whole task, a stop that has to be told, or the
+ * fact that the run before it ended with.
+ */
+export type Because = "flow" | "restart" | "another try" | "stopped" | When;
 
 export type Stopped =
   | { readonly by: "a newer task" }
@@ -107,6 +110,10 @@ export interface Terms {
   readonly task: string;
   readonly flow: { readonly name: string; readonly version: number };
   readonly microDollars: number;
+  /**
+   * Before each further try of what failed for a reason that can pass. Without any there is one try.
+   */
+  readonly pausesMs: readonly number[];
   /** How many runs go on at the same time. */
   readonly atOnce: number;
   /** By the name of a branch, such as `look.bugs`, or of a step, for all of its branches. */
@@ -184,6 +191,13 @@ export type Entry =
       readonly do: Reaction;
     }
   | NotStarted
+  /** Something failed for a reason that can pass. It is tried again after a pause. */
+  | {
+      readonly kind: "waits";
+      readonly next: number;
+      readonly pauseMs: number;
+    }
+  | { readonly kind: "another try"; readonly number: number }
   /** A result of a run that another one has replaced. It counts for nothing. */
   | { readonly kind: "too late"; readonly run: Run }
   | { readonly kind: "stopped"; readonly stopped: Stopped }

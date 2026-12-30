@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { next } from "../../src/flow/engine/engine.ts";
-import { underWay } from "../../src/flow/engine/reading.ts";
+import { handedBy, underWay } from "../../src/flow/engine/reading.ts";
 import type { Flow, Rule } from "../../src/flow/flow.ts";
 import {
+  branchOf,
   nameOf,
   type Entry,
   type Outcome,
@@ -28,6 +29,7 @@ const terms = (parts: readonly string[], microDollars = 1_000): Terms => ({
   task: "T1",
   flow: { name: "small", version: 1 },
   microDollars,
+  pausesMs: [],
   atOnce: 4,
   lists: { parts: parts.map((item) => ({ item, about: `kind of ${item}` })) },
   limits: { look: LIMIT, tell: { microDollars: 0, timeMs: 1_000 } },
@@ -350,6 +352,193 @@ test("CORE-TASK: what an earlier run brought stays when the next one is cancelle
   );
   expect(runsIn(journal)).toContain("check/1");
   expect(endIn(journal)).toBe("partial");
+});
+
+const NO_ANSWER = {
+  status: "failed",
+  cause: "broke",
+  microDollars: 0,
+} as const;
+
+/** Looks, then counts, then checks what was found, and tells about it. */
+const COUNTING: Flow = {
+  name: "counting",
+  version: 1,
+  steps: [
+    { id: "look", by: "agent", each: { list: "parts" } },
+    { id: "count", by: "tool" },
+    { id: "check", by: "agent", each: { step: "count" } },
+    { id: "tell", by: "publish", always: true },
+  ],
+};
+
+/** Each branch answers from its own list; by itself each part finds one thing. */
+function counting(
+  ends: Readonly<Record<string, readonly Outcome[]>>,
+  more: Partial<Terms> = {},
+): readonly Entry[] {
+  const given: Terms = {
+    ...terms(["a", "b"], 2_000),
+    pausesMs: [600_000, 3_600_000],
+    limits: { look: LIMIT, count: FREE, check: LIMIT, tell: FREE },
+    ...more,
+  };
+  return play(COUNTING, begun(given), {
+    answer: (run, journal) => {
+      const name = branchOf(run);
+      const own = ends[name]?.[run.number - 1] ?? ends[name]?.at(-1);
+      if (own) return own;
+      if (run.step === "look")
+        return ok({
+          handed: [{ item: `of-${run.item}`, from: [nameOf(run)] }],
+        });
+      return run.step === "count"
+        ? ok({ microDollars: 0, handed: handedBy("look", journal) })
+        : ok({ microDollars: 0 });
+    },
+  });
+}
+
+const FREE = { microDollars: 0, timeMs: 1_000 };
+
+const kindsIn = (journal: readonly Entry[]): readonly string[] =>
+  journal.flatMap((entry) => {
+    if (entry.kind === "planned") return [nameOf(entry.run)];
+    if (entry.kind === "waits") return [`waits ${entry.pauseMs}`];
+    return entry.kind === "closed" ? [entry.end] : [];
+  });
+
+test("CORE-TASK: when nobody answered, all of it is tried again after ten minutes and after an hour, and then it has failed", () => {
+  const journal = counting({ "look.a": [NO_ANSWER], "look.b": [NO_ANSWER] });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "look.a/2",
+    "look.b/2",
+    "waits 600000",
+    "tell/1",
+    "look.a/3",
+    "look.b/3",
+    "waits 3600000",
+    "tell/2",
+    "look.a/4",
+    "look.b/4",
+    "tell/3",
+    "failed",
+  ]);
+});
+
+test("CORE-TASK: what finished in an earlier try is not done again, and programs count what is new", () => {
+  const journal = counting({
+    "look.b": [
+      NO_ANSWER,
+      NO_ANSWER,
+      ok({ handed: [{ item: "of-b", from: ["look.b/3"] }] }),
+    ],
+  });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "look.b/2",
+    "count/1",
+    "check.of-a/1",
+    "waits 600000",
+    "tell/1",
+    "look.b/3",
+    "count/2",
+    "check.of-b/1",
+    "tell/2",
+    "ok",
+  ]);
+  // Counted once more, and not twice.
+  expect(handedBy("count", journal).map(({ item }) => item)).toEqual([
+    "of-a",
+    "of-b",
+  ]);
+});
+
+test("CORE-TASK: a program that has nothing new does not run again", () => {
+  const journal = counting({ "check.of-a": [NO_ANSWER, NO_ANSWER, ok()] });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "count/1",
+    "check.of-a/1",
+    "check.of-b/1",
+    "check.of-a/2",
+    "waits 600000",
+    "tell/1",
+    "check.of-a/3",
+    "tell/2",
+    "ok",
+  ]);
+});
+
+test("CORE-TASK: a program that fails in a later try does not take away what it said before", () => {
+  const { microDollars } = NO_ANSWER;
+  const one = ok({ microDollars, handed: [{ item: "of-a", from: [] }] });
+  const journal = counting({
+    "look.b": [NO_ANSWER, NO_ANSWER, ok()],
+    count: [one, NO_ANSWER],
+  });
+  expect(handedBy("count", journal).map(({ item }) => item)).toEqual(["of-a"]);
+  expect(endIn(journal)).toBe("partial");
+});
+
+test("CORE-TASK: what tells about it is tried again as well, when only that failed", () => {
+  const journal = counting({ tell: [NO_ANSWER, NO_ANSWER, ok()] });
+  expect(kindsIn(journal).slice(-5)).toEqual([
+    "tell/1",
+    "tell/2",
+    "waits 600000",
+    "tell/3",
+    "ok",
+  ]);
+});
+
+test.each<
+  [string, Readonly<Record<string, readonly Outcome[]>>, Partial<Terms>]
+>([
+  ["it was refused", { "look.a": [failed("refused")] }, {}],
+  ["it reached its limit", { "look.a": [failed("limit")] }, {}],
+  [
+    "it was lost three times in a row",
+    { "look.a": [{ status: "lost", microDollars: 0 }] },
+    {},
+  ],
+  [
+    "nobody knows whether it still works",
+    {
+      "look.a": [
+        { status: "cancelled", stop: "not confirmed", microDollars: 0 },
+      ],
+    },
+    {},
+  ],
+  ["there is no money for it", {}, { microDollars: 99 }],
+  ["the settings name nobody", {}, { lists: { parts: [] } }],
+])("CORE-TASK: there is one try when %s", (_, ends, more) => {
+  const journal = counting(ends, more);
+  expect(journal.filter(({ kind }) => kind === "waits")).toEqual([]);
+  expect(endIn(journal)).toMatch(/partial|failed/);
+});
+
+test("CORE-STOP: a person who stops a task before its next try hears about it, and nothing else starts", () => {
+  const waiting = counting({ "look.a": [NO_ANSWER] });
+  const at = waiting.findIndex(({ kind }) => kind === "another try");
+  const journal = [...waiting.slice(0, at)];
+  const stopped = { by: "a person", person: "p-1" } as const;
+  journal.push(...next(COUNTING, journal, { kind: "stop", stopped }));
+  expect(journal.at(-1)).toMatchObject({
+    run: { step: "tell", number: 2 },
+    because: "stopped",
+  });
+  expect(next(COUNTING, journal, { kind: "due" })).toEqual([]);
+  const run = { step: "tell", item: undefined, number: 2 };
+  journal.push(
+    ...next(COUNTING, journal, { kind: "ended", run, outcome: ok() }),
+  );
+  expect(endIn(journal)).toBe("stopped");
 });
 
 test("CORE-STOP: after a stop nothing starts but what is always done", () => {

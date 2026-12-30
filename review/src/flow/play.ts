@@ -1,5 +1,5 @@
 import { next } from "./engine/engine.ts";
-import { stopIn, underWay } from "./engine/reading.ts";
+import { stopIn, tryIn, underWay } from "./engine/reading.ts";
 import { haltedBy } from "./engine/why-not.ts";
 import type { Flow } from "./flow.ts";
 import {
@@ -33,7 +33,15 @@ export function play(
     if (now !== undefined)
       journal.push(...next(flow, journal, { kind: "stop", stopped: now }));
     const [run] = underWay(journal);
-    if (run === undefined) return journal;
+    if (run === undefined) {
+      // Nobody waits while it is played.
+      const due = tryIn(journal).waits
+        ? next(flow, journal, { kind: "due" })
+        : [];
+      if (due.length === 0) return journal;
+      journal.push(...due);
+      continue;
+    }
     const stopped = stopIn(journal);
     const halted = stopped ? haltedBy(stopped, flow, journal).map(nameOf) : [];
     const outcome = halted.includes(nameOf(run))

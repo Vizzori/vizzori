@@ -75,7 +75,7 @@ await lead(
     graceMs: 1_000,
     answerMs: 1_000,
   },
-  begun,
+  task,
 ).ended;
 await shift.end();
 stdout.write(String(writes));

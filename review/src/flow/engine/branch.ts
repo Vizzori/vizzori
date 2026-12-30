@@ -24,12 +24,28 @@ export type Branch =
       /** Which reaction of the rule it is. */
       readonly place: number;
     }
-  | { readonly state: "over"; readonly end: "ok" | "partial" | "failed" };
+  | {
+      readonly state: "over";
+      readonly end: "ok" | "partial" | "failed";
+      /** It failed for a reason that can pass, so another try may help. */
+      readonly passes: boolean;
+    };
+
+/** When an end that a branch came to is not the last word. */
+export interface Round {
+  /** What is behind this place in the journal belongs to it. */
+  readonly since: number;
+  /** Begins it once more, also when it had ended well: what it works with is new. */
+  readonly anew: "another try" | "stopped" | undefined;
+}
 
 export type Reacted = Extract<Entry, { kind: "reacted" }>;
 
 interface Tried {
   readonly run: Run;
+  readonly because: Because;
+  /** Where it was planned in the journal. */
+  readonly at: number;
   readonly outcome: Outcome | undefined;
   readonly reacted: readonly Reacted[];
 }
@@ -38,24 +54,49 @@ export function standingOf(
   step: Step,
   part: Item | undefined,
   entries: readonly Entry[],
+  { since, anew }: Round,
 ): Branch {
   const tries = triesIn(step.id, part?.item, entries);
   const last = tries.at(-1);
   const given = entries.some(
-    (entry) =>
+    (entry, at) =>
       entry.kind === "not started" &&
       entry.step === step.id &&
-      (entry.item === undefined || entry.item === part?.item),
+      (entry.item === undefined || entry.item === part?.item) &&
+      // The step before it may do better in this try.
+      (entry.why !== "a step before it failed" || at > since),
   );
   // What an earlier run brought stays, also when the next one never began.
-  if (given)
-    return { state: "over", end: usable(tries) ? "partial" : "failed" };
+  if (given) return overWith("partial");
+  const stands = standingBy(step, part, tries);
+  if (stands.state !== "over" || last === undefined || last.at > since)
+    return stands;
+  const because = anew ?? (stands.passes ? "another try" : undefined);
+  return because === undefined
+    ? stands
+    : { state: "waits", number: last.run.number + 1, after: last.run, because };
+
+  function overWith(end: "partial"): Branch {
+    return {
+      state: "over",
+      end: usable(tries) ? end : "failed",
+      passes: false,
+    };
+  }
+}
+
+/** Where it stands by its own runs. */
+function standingBy(
+  step: Step,
+  part: Item | undefined,
+  tries: readonly Tried[],
+): Branch {
+  const last = tries.at(-1);
   if (last === undefined)
     return { state: "waits", number: 1, after: undefined, because: "flow" };
   const { run, outcome } = last;
   if (outcome === undefined) return { state: "under way", run };
-  if (outcome.status === "cancelled")
-    return { state: "over", end: usable(tries) ? "partial" : "failed" };
+  if (outcome.status === "cancelled") return over("partial");
   const again = { state: "waits", number: run.number + 1, after: run } as const;
   if (outcome.status === "lost" && lostInARow(tries) < LOSSES)
     return { ...again, because: "restart" };
@@ -72,7 +113,7 @@ export function standingOf(
       case "repeat":
         return { ...again, because: fact.when };
       case "fail":
-        return { state: "over", end: usable(tries) ? "partial" : "failed" };
+        return over("partial");
       case "go-on":
         end = "partial";
         break;
@@ -80,10 +121,15 @@ export function standingOf(
         break;
     }
   }
-  return {
-    state: "over",
-    end: usable(tries) ? end : "failed",
-  };
+  return over(end);
+
+  function over(well: "ok" | "partial"): Branch {
+    return {
+      state: "over",
+      end: usable(tries) ? well : "failed",
+      passes: canPass(tries),
+    };
+  }
 
   /** Only forward: each reaction of a list is used once in a branch, and the end stays the end. */
   function placeIn(rule: Standing["rule"]): number {
@@ -102,9 +148,9 @@ function triesIn(
   entries: readonly Entry[],
 ): readonly Tried[] {
   const here = (run: Run) => run.step === step && run.item === item;
-  return entries.flatMap((planned): Tried[] => {
+  return entries.flatMap((planned, at): Tried[] => {
     if (planned.kind !== "planned" || !here(planned.run)) return [];
-    const { run } = planned;
+    const { run, because } = planned;
     const same = (other: Run) => here(other) && other.number === run.number;
     const ended = entries.find(
       (entry) => entry.kind === "ended" && same(entry.run),
@@ -112,6 +158,8 @@ function triesIn(
     return [
       {
         run,
+        because,
+        at,
         outcome: ended?.kind === "ended" ? ended.outcome : undefined,
         reacted: entries.filter(
           (entry): entry is Reacted =>
@@ -127,6 +175,22 @@ const usable = (tries: readonly Tried[]): boolean =>
   tries.some(
     ({ outcome }) => outcome?.status === "ok" || outcome?.status === "partial",
   );
+
+/**
+ * Nobody answered, and in this try nothing came of it. Everything else stays the same however often it
+ * is tried, and a run that was lost again and again does not begin once more by itself.
+ */
+function canPass(tries: readonly Tried[]): boolean {
+  const begins = tries.findLastIndex(
+    ({ because }) => because === "another try",
+  );
+  const { outcome } = tries.at(-1) ?? {};
+  return (
+    outcome?.status === "failed" &&
+    outcome.cause === "broke" &&
+    !usable(tries.slice(Math.max(0, begins)))
+  );
+}
 
 function lostInARow(tries: readonly Tried[]): number {
   const kept = tries.findLastIndex(({ outcome }) => outcome?.status !== "lost");

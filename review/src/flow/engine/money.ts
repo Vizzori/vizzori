@@ -22,13 +22,24 @@ export function freeFor(
   journal: readonly Entry[],
 ): number {
   const all = termsOf(journal).microDollars;
-  let free = all;
-  for (const entry of journal)
-    if (entry.kind === "planned")
-      // Without a word about the price, the whole limit counts as spent.
-      free -=
-        endOf(entry.run, journal)?.microDollars ?? entry.limit.microDollars;
-  for (const { keep } of flow.steps.slice(at + 1))
-    if (keep !== undefined) free -= Math.floor(all / keep);
+  let free = all - countedIn(journal);
+  for (const { id, keep } of flow.steps.slice(at + 1))
+    // What it used of its share is counted already.
+    if (keep !== undefined)
+      free -= Math.max(0, Math.floor(all / keep) - countedIn(journal, id));
   return free;
+}
+
+/** What is spent or set aside, of the whole task or of one step. */
+export function countedIn(journal: readonly Entry[], step?: string): number {
+  let counted = 0;
+  for (const entry of journal)
+    if (
+      entry.kind === "planned" &&
+      (step === undefined || entry.run.step === step)
+    )
+      // Without a word about the price, the whole limit counts as spent.
+      counted +=
+        endOf(entry.run, journal)?.microDollars ?? entry.limit.microDollars;
+  return counted;
 }

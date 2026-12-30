@@ -74,7 +74,7 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
           graceMs: 1_000,
           answerMs: 1_000,
         },
-        begun,
+        task,
       ).ended;
     };
 

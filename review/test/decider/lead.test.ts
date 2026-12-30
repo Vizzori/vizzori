@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { Begun } from "../../src/decider/clock.ts";
 import type { Door, Order } from "../../src/decider/door.ts";
 import { lead, type Led } from "../../src/decider/lead.ts";
 import {
@@ -26,6 +27,17 @@ import { standIn, type Behaviour, type StandIn } from "./stand-in.ts";
 
 checkDoor("a stand-in", standIn);
 
+/** Nobody waits for minutes here. */
+const TERMS: Terms = { ...PLAYED_TERMS, pausesMs: [1, 1] };
+
+const asRead = (
+  entries: readonly Entry[],
+  ago: (entry: Entry) => number = () => 0,
+): Begun => ({
+  entries: entries.map((entry) => ({ entry, at: 1e12 - ago(entry), shift: 1 })),
+  now: { at: 1e12, shift: 1 },
+});
+
 interface Task extends StandIn {
   readonly led: Led;
   /** What was written, in its order, among the calls through the door. */
@@ -37,7 +49,8 @@ interface Task extends StandIn {
 function reviewOf(
   told: Case,
   {
-    begun = begunBy(told, PLAYED_TERMS),
+    begun = begunBy(told, TERMS),
+    at = () => 0,
     unlike = () => undefined,
     onWrite = () => {},
     outlived = false,
@@ -47,6 +60,8 @@ function reviewOf(
   }: {
     leads?: AbortSignal;
     begun?: readonly Entry[];
+    /** How long ago each of them was written. */
+    at?: (entry: Entry) => number;
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
     /** What the core calls in place of the door itself. */
@@ -94,7 +109,7 @@ function reviewOf(
       graceMs,
       answerMs: 20,
     },
-    begun,
+    asRead(begun, at),
   );
   return { led, door, calls, log, alive };
 }
@@ -115,7 +130,7 @@ const ANN: Stopped = { by: "a person", person: PLAYED_PERSON };
 test.each(Object.entries<Case>(CASES))(
   "CORE-TRY: what was played is what happens: %s",
   async (_, told) => {
-    const played = playCase(told);
+    const played = playCase(told, { terms: TERMS });
     const journal = await reviewOf(told).led.ended;
     expect(reasonsIn(journal)).toEqual(reasonsIn(played.journal));
     expect(contentsOf(journal)).toEqual(played.message);
@@ -126,7 +141,7 @@ test("ARCH-CORE-JOURNAL: a run is written down before it is started", async () =
   const { led, log, alive } = reviewOf(CASES["reviewer-silent"]);
   await led.ended;
   const started = log.filter((line) => line.startsWith("start "));
-  expect(started).toHaveLength(8);
+  expect(started).toHaveLength(12);
   for (const line of started) {
     const planned = log.indexOf(line.replace("start", "planned"));
     expect(planned).toBeGreaterThanOrEqual(0);
@@ -137,8 +152,9 @@ test("ARCH-CORE-JOURNAL: a run is written down before it is started", async () =
 
 test("ARCH-CORE-JOURNAL: killed after every kind of entry, it ends with the same message", async () => {
   const told = CASES["reviewer-silent"];
-  const whole = playCase(told).journal;
-  const { shown, leftOut, gaps } = playCase(told).message;
+  const played = playCase(told, { terms: TERMS });
+  const whole = played.journal;
+  const { shown, leftOut, gaps } = played.message;
   // Each time a core that knows nothing but the journal, and nobody behind the door any more.
   const ends = whole.slice(1, -1).map(async (_, at) => {
     const begun = whole.slice(0, at + 1);
@@ -151,6 +167,31 @@ test("ARCH-CORE-JOURNAL: killed after every kind of entry, it ends with the same
     expect(calls.filter((call) => finished.includes(call))).toEqual([]);
   });
   await Promise.all(ends);
+});
+
+test("CORE-TASK: the pause before another try goes on after a restart, and does not begin anew", async () => {
+  const told = CASES["nobody-answers-for-a-while"];
+  const whole = playCase(told).journal;
+  const next = whole.findIndex(({ kind }) => kind === "another try");
+  const begun = whole.slice(0, next);
+  // Ten minutes were planned, and the service was away for most of them.
+  const ago = (ms: number) => (entry: Entry) =>
+    entry.kind === "waits" ? ms : 700_000;
+  const late = reviewOf(told, { begun, at: ago(599_900) });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(late.log).toEqual([]);
+  expect(contentsOf(await late.led.ended)).toMatchObject({
+    end: "ok",
+    shown: ["f1"],
+  });
+  const early = reviewOf(told, { begun, at: ago(1_000) });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(early.log).toEqual([]);
+  early.led.stop({ by: "a newer task" });
+  expect((await early.led.ended).at(-1)).toEqual({
+    kind: "closed",
+    end: "stopped",
+  });
 });
 
 /** Both reviewers were started, and one of them has finished. */
@@ -199,7 +240,7 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
       graceMs: 20,
       answerMs: 20,
     },
-    begun,
+    asRead(begun),
   ).ended;
   expect(calls.filter((call) => call.includes("look"))).toEqual([
     "start played/look.naming/1",
@@ -330,7 +371,7 @@ test("ARCH-CORE-DOOR: whoever does not listen to a stop is waited for only a sho
 });
 
 const withNamingIn = (timeMs: number): Terms => ({
-  ...PLAYED_TERMS,
+  ...TERMS,
   limits: {
     ...PLAYED_TERMS.limits,
     "look.naming": { microDollars: 500_000, timeMs },

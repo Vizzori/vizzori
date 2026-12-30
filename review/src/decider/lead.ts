@@ -1,5 +1,5 @@
 import { next, type Happened } from "../flow/engine/engine.ts";
-import { stopIn, termsOf, underWay } from "../flow/engine/reading.ts";
+import { stopIn, termsOf, tryIn, underWay } from "../flow/engine/reading.ts";
 import { haltedBy } from "../flow/engine/why-not.ts";
 import type { Flow } from "../flow/flow.ts";
 import {
@@ -10,6 +10,7 @@ import {
   type Run,
   type Stopped,
 } from "../flow/journal.ts";
+import { alarm, clockFrom, type Begun } from "./clock.ts";
 import type { Door, Order } from "./door.ts";
 import { answersLate, before, endOfRun } from "./run.ts";
 
@@ -40,14 +41,20 @@ export interface Led {
  * Leads one task to its end, from its first entry or from wherever its journal broke off. The engine
  * decides; here it is written down, and only then done.
  */
-export function lead(all: Work, begun: readonly Entry[]): Led {
+export function lead(all: Work, begun: Begun): Led {
   const { flow, write, leads } = all;
   const work = { ...all, door: whileLeading(all) };
-  const { task } = termsOf(begun);
-  const journal = [...begun];
+  const journal = begun.entries.map(({ entry }) => entry);
+  const { task } = termsOf(journal);
+  const clock = clockFrom(begun);
   const halts = new Map<string, AbortController>();
   const happened = queue<Happened>();
   const over = new AbortController();
+  const nextTry = alarm(() => happened.add({ kind: "due" }));
+  const setAlarms = (): void => {
+    const { waits } = tryIn(journal);
+    nextTry.set(waits && waits.pauseMs - clock.since("waits"));
+  };
 
   const follow = (run: Run, limit: Limit, order?: Order): void => {
     const name = `${task}/${nameOf(run)}`;
@@ -66,6 +73,8 @@ export function lead(all: Work, begun: readonly Entry[]): Led {
     if (entries.length === 0) return;
     await write(entries);
     journal.push(...entries);
+    clock.note(entries);
+    setAlarms();
     for (const entry of entries) {
       if (entry.kind === "stopped") haltAll(entry.stopped);
       if (entry.kind !== "planned") continue;
@@ -85,6 +94,7 @@ export function lead(all: Work, begun: readonly Entry[]): Led {
       // The core before this one may have been killed between writing it down and doing it.
       const stopped = stopIn(journal);
       if (stopped) haltAll(stopped);
+      setAlarms();
       await writeDown(next(flow, journal));
       while (!journal.some(({ kind }) => kind === "closed")) {
         const heard = await before(leads, happened.take());
@@ -94,6 +104,7 @@ export function lead(all: Work, begun: readonly Entry[]): Led {
       return journal;
     } finally {
       over.abort();
+      nextTry.set(undefined);
       // Only when something broke here is anything left. Nobody would hear its end. But what another
       // core leads now is heard by that one.
       if (!leads.aborted) for (const halt of halts.values()) halt.abort();

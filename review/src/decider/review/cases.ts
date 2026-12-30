@@ -30,16 +30,25 @@ export interface Case {
 const LOOKED = { status: "ok", microDollars: 400_000 } as const;
 const JUDGED = { status: "ok", microDollars: 100_000 } as const;
 
-const found = (by: string, item: string, about = "correctness") => ({
+const found = (
+  by: string,
+  item: string,
+  about = "correctness",
+  number = 1,
+) => ({
   ...LOOKED,
-  handed: [{ item, about, from: [`look.${by}/1`] }],
+  handed: [{ item, about, from: [`look.${by}/${number}`] }],
 });
 
 const NOTHING: Outcome = LOOKED;
+/**
+ * The model did not answer, and whoever asked it knows that nothing was spent. Without that the whole
+ * limit would count, and there would be no money left for another try.
+ */
 const SILENT: Outcome = {
   status: "failed",
   cause: "broke",
-  microDollars: undefined,
+  microDollars: 0,
 };
 const BUG = { "look.bugs": [found("bugs", "f1")] };
 const UNSURE = { ...JUDGED, verdict: "unsure" } as const;
@@ -99,6 +108,12 @@ export const CASES = {
   },
   "reviewer-silent": { ends: { ...BUG, "look.naming": [SILENT] } },
   "no-reviewer-answers": { ends: { look: [SILENT] } },
+  "nobody-answers-for-a-while": {
+    ends: {
+      "look.bugs": [SILENT, SILENT, found("bugs", "f1", "correctness", 3)],
+      "look.naming": [SILENT, SILENT, NOTHING],
+    },
+  },
   "session-too-long": {
     ends: {
       "look.bugs": [
@@ -136,11 +151,15 @@ export const CASES = {
 
 export type CaseName = keyof typeof CASES;
 
+/** Ten minutes and an hour, so that an outage of an hour is ridden out. */
+export const PAUSES_MS: readonly number[] = [600_000, 3_600_000];
+
 /** Two reviewers, and limits of about the size a review has. */
 export const PLAYED_TERMS: Terms = {
   task: "played",
   flow: { name: REVIEW.name, version: REVIEW.version },
   microDollars: 4_000_000,
+  pausesMs: PAUSES_MS,
   atOnce: 4,
   lists: { [REVIEWERS]: [{ item: "bugs" }, { item: "naming" }] },
   limits: {
