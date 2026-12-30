@@ -466,6 +466,27 @@ test("ARCH-CORE-RESTART: a run that was cancelled by nobody here was interrupted
   );
 });
 
+test("ARCH-CORE-RESTART: a run that was interrupted three times in a row has failed, and the message says why", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    unlike: ({ run }) =>
+      run.item === "naming"
+        ? { status: "cancelled", microDollars: 3 }
+        : undefined,
+  });
+  const journal = await task.led.ended;
+  expect(task.log.filter((line) => line.startsWith("start look.n"))).toEqual([
+    "start look.naming/1",
+    "start look.naming/2",
+    "start look.naming/3",
+  ]);
+  expect(contentsOf(journal)).toMatchObject({
+    end: "partial",
+    shown: ["f1"],
+    gaps: [{ branch: "look.naming", why: "interrupted 3 times in a row" }],
+    tries: { number: 1 },
+  });
+});
+
 test("CORE-TASK: when it cannot even be started, the others go on", async () => {
   const task = reviewOf(CASES["all-well"], {
     unlike: ({ run }) => (run.item === "naming" ? "breaks" : undefined),

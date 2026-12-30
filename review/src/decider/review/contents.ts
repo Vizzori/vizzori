@@ -91,8 +91,12 @@ const leftOutBy = (
 
 function gapsIn(journal: readonly Entry[]): Contents["gaps"] {
   const last = new Map<string, string | undefined>();
+  const losses = new Map<string, number>();
   for (const entry of journal) {
     if (entry.kind === "planned") {
+      const branch = branchOf(entry.run);
+      const lost = endOf(entry.run, journal)?.status === "lost";
+      losses.set(branch, lost ? (losses.get(branch) ?? 0) + 1 : 0);
       // In an earlier try the whole step may not have started.
       if (entry.run.item !== undefined) last.delete(entry.run.step);
       last.set(branchOf(entry.run), gapIn(endOf(entry.run, journal)));
@@ -100,10 +104,22 @@ function gapsIn(journal: readonly Entry[]): Contents["gaps"] {
     // When an earlier run of this branch left a gap, the reason it was not closed is the newer one.
     if (entry.kind === "not started") last.set(branchOf(entry), entry.why);
   }
-  return [...last].flatMap(([branch, why]) =>
-    why === undefined ? [] : [{ branch, why }],
-  );
+  return [...last].flatMap(([branch, why]) => {
+    if (why === undefined) return [];
+    const times = losses.get(branch) ?? 0;
+    return [
+      {
+        branch,
+        why:
+          why === LOST && times > 1
+            ? `interrupted ${times} times in a row`
+            : why,
+      },
+    ];
+  });
 }
+
+const LOST = "nobody knows how it ended";
 
 function gapIn(outcome: Outcome | undefined): string | undefined {
   if (outcome === undefined) return "under way";
@@ -120,7 +136,7 @@ function gapIn(outcome: Outcome | undefined): string | undefined {
         ? "nobody knows whether it still works"
         : "stopped";
     case "lost":
-      return "nobody knows how it ended";
+      return LOST;
   }
 }
 
