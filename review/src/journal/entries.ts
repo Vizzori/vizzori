@@ -31,11 +31,17 @@ function written(called: string, pattern: RegExp): Check<string> {
 /**
  * Entries cannot be deleted, so nothing gets in that somebody may have to delete: no key, no name of a
  * file, no code, no sentence of an agent. These patterns let through what our own programs write, and
- * not more: a key has capital letters, or an underscore, or a longer row of letters and digits.
+ * not more: a key has capital letters, or an underscore, or letters and digits in turns.
  */
-const WORD_ALONE = "[a-z]{1,24}(?:-[a-z0-9]{1,12}){0,3}";
-/** A word, a letter with its number, or the identity of a finding. One of its parts has a number more. */
-const ONE_OF_SEVERAL = `(?:${WORD_ALONE}|[a-z]\\d{1,6}|[0-9a-f]{32})(?:\\.\\d{1,4})?`;
+const PART = String.raw`(?:[a-z]{1,24}\d{0,4}|\d{1,4})`;
+const WORD_ALONE = `[a-z]{1,24}(?:-${PART}){0,3}`;
+/**
+ * A finding: a letter with its number, or its identity. That is 32 hexadecimal digits, and many a key is,
+ * too. So our own programs write `f-` before it, as `p-` before the id of a person.
+ */
+const FINDING = String.raw`(?:[a-z]\d{1,6}|f-[0-9a-f]{32})`;
+/** A name of the settings, or a finding. One of its parts has a number more. */
+const ONE_OF_SEVERAL = String.raw`(?:${WORD_ALONE}|${FINDING})(?:\.\d{1,4})?`;
 const NAME = written(
   "a short word in small letters",
   new RegExp(`^${WORD_ALONE}$`),
@@ -43,6 +49,11 @@ const NAME = written(
 const ITEM = written(
   "a short word in small letters, or the identity of a finding",
   new RegExp(`^${ONE_OF_SEVERAL}$`),
+);
+/** What a step hands on or leaves out is no word: the name of a file can be one. */
+const FOUND = written(
+  "a letter and a number, or the identity of a finding",
+  new RegExp(String.raw`^${FINDING}(?:\.\d{1,4})?$`),
 );
 const BRANCH = written(
   "the name of a step or of a branch",
@@ -58,7 +69,7 @@ const TASK = written(
 );
 const RECORD = written(
   "the name of a record, such as T42-look-bugs-1",
-  /^T[1-9]\d{0,9}(?:-[a-z0-9]{1,32}){1,6}$/,
+  new RegExp(`^T[1-9]\\d{0,9}(?:-(?:${PART}|${FINDING})){1,6}$`),
 );
 const WORDS = written("a few plain words", /^[a-z][a-z ,-]{0,79}$/);
 const PERSON = written("the id of a person", /^p-[0-9a-f]{32}$/);
@@ -68,7 +79,7 @@ const HOST = written(
 );
 const REPOSITORY = written(
   "the identifier of a repository",
-  /^[0-9a-f-]{1,40}$/,
+  /^(?:\d{1,20}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/,
 );
 const SUBJECT = written(
   "a word and a number, such as pull-42",
@@ -115,6 +126,19 @@ function variantOf<T>(
     called: `an object whose ${field} is one of ${Object.keys(variants).join(", ")}`,
     holds: (value): value is T => which(value)?.holds(value) ?? false,
     inside: (value) => which(value)?.inside?.(value),
+  };
+}
+
+/** In characters. A thousand findings need a fifth of it. */
+const MOST_OF_AN_OUTCOME = 500_000;
+
+/** What nobody could read again in time would keep every task of the core from being opened. */
+function notTooBig<T>(check: Check<T>): Check<T> {
+  return {
+    ...check,
+    called: `${check.called}, with at most ${MOST_OF_AN_OUTCOME} characters`,
+    holds: (value): value is T =>
+      check.holds(value) && JSON.stringify(value).length <= MOST_OF_AN_OUTCOME,
   };
 }
 
@@ -174,9 +198,9 @@ function formsWith(objectOf: ObjectOf): Forms {
     missing: maybe(listOf(oneOf(MISSING))),
     verdict: maybe(oneOf(["confirmed", "refuted", "unsure"])),
     handed: maybe(
-      listOf(objectOf<Handed>({ item: ITEM, about: maybe(NAME), from: RUNS })),
+      listOf(objectOf<Handed>({ item: FOUND, about: maybe(NAME), from: RUNS })),
     ),
-    left: maybe(listOf(objectOf({ item: ITEM, why: WORDS }))),
+    left: maybe(listOf(objectOf({ item: FOUND, why: WORDS }))),
     numbers: maybe(eachOf(WORDS, AMOUNT)),
   };
 
@@ -208,7 +232,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     }),
   };
 
-  const outcome = variantOf<Outcome>("status", OUTCOMES);
+  const outcome = notTooBig(variantOf<Outcome>("status", OUTCOMES));
 
   const TERMS = objectOf<Terms>({
     task: TASK,

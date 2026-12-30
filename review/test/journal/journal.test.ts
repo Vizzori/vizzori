@@ -475,6 +475,7 @@ describe.skipIf(NO_POSTGRES)("fields of their own", () => {
   test.each<[string, Origin]>([
     ["the name of a person", { ...WORK, person: "Ann" }],
     ["the name of a repository", { ...WORK, repository: "shop/pay" }],
+    ["one that looks like a number", { ...WORK, repository: "dead-beef" }],
   ])("ARCH-CORE-JOURNAL: %s is not for the journal", async (_, origin) => {
     const { core } = await makeDatabase();
     const { journal } = await coreOn(core);
@@ -636,6 +637,16 @@ const NOT_FOR_IT: Readonly<Record<string, Entry>> = {
     left: [{ item: "Dockerfile", why: "outside the diff" }],
     microDollars: 0,
   }),
+  "the name of a file in small letters": ended({
+    status: "ok",
+    left: [{ item: "makefile", why: "outside the diff" }],
+    microDollars: 0,
+  }),
+  "the name of a file that is handed on": ended({
+    status: "ok",
+    handed: [{ item: "makefile", from: [] }],
+    microDollars: 0,
+  }),
   "a sentence of an agent": ended({
     status: "ok",
     left: [{ item: "f1", why: "I think pay() is wrong: see README.md" }],
@@ -667,6 +678,23 @@ const NOT_FOR_IT: Readonly<Record<string, Entry>> = {
     ],
     microDollars: 0,
   }),
+  "a key of 32 hexadecimal digits": ended({
+    status: "ok",
+    handed: [{ item: "0123456789abcdef".repeat(2), from: [] }],
+    microDollars: 0,
+  }),
+  "such a key in the name of a record": ended({
+    status: "ok",
+    kept: { record: `T1-${"0123456789abcdef".repeat(2)}`, sha256: SHA256 },
+    microDollars: 0,
+  }),
+  "a key in parts": ended({
+    status: "ok",
+    handed: [
+      { item: "f1", about: "token-a1b2c3d4e5f6-a1b2c3d4e5f6", from: [] },
+    ],
+    microDollars: 0,
+  }),
   "a key in small letters": ended({
     status: "ok",
     left: [{ item: `sk-${"a3b6c9".repeat(5)}`, why: "unsure" }],
@@ -684,12 +712,25 @@ describe.skipIf(NO_POSTGRES)("what is not for the journal", () => {
       const refused = task.write([PLANNED, entry]);
       await expect(refused).rejects.toThrow(/^not for the journal: outcome\./);
       await expect(refused).rejects.not.toThrow(
-        /pay|Docker|if \(a|sk-|ghp|glpat/,
+        /pay|Docker|makefile|if \(a|sk-|ghp|glpat|0123|token/,
       );
       const [open] = await journal.open();
       expect(entriesOf(open).slice(1)).toEqual([]);
     },
   );
+
+  test("ARCH-CORE-DATABASE: an outcome that is so big that nobody could read the journal in time is none", () => {
+    const outcomeWith = (count: number): Outcome => ({
+      status: "ok",
+      microDollars: 0,
+      handed: Array.from({ length: count }, (_, at) => ({
+        item: `f${at}`,
+        from: ["look.bugs/1"],
+      })),
+    });
+    expect(OUTCOME.holds(outcomeWith(1_000))).toBe(true);
+    expect(OUTCOME.holds(outcomeWith(100_000))).toBe(false);
+  });
 
   test("ARCH-CORE-DATABASE: where the record is and its hash are for it", async () => {
     const { core } = await makeDatabase();
@@ -698,7 +739,13 @@ describe.skipIf(NO_POSTGRES)("what is not for the journal", () => {
     const entry = ended({
       status: "ok",
       kept: { record: "T1-look-bugs-1", sha256: SHA256 },
-      handed: [{ item: "0123456789abcdef".repeat(2), from: ["look.bugs.2/1"] }],
+      handed: [
+        {
+          item: `f-${"0123456789abcdef".repeat(2)}`,
+          about: "data-loss",
+          from: ["look.bugs.2/1", "look.bugs-second/1"],
+        },
+      ],
       microDollars: 7,
     });
     await task.write([PLANNED, entry]);
