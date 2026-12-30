@@ -127,7 +127,7 @@ test("ARCH-FINDING-IDENTITY: of a finding that is not found again only its place
   expect(one?.links).toEqual([linkTo(0)]);
 });
 
-test("REVIEW-SHOWN-BEFORE: an update reads what the version before it wrote, and accuses nobody", () => {
+test("REVIEW-INCREMENTAL: an update reads what the version before it wrote, and accuses nobody", () => {
   const { beganAt, shown } = memoryOf(2, 5);
   const before = shown.map((one) => ({ ...one, missed: undefined }));
   const written = (fields: object): string => {

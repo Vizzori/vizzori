@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { readSettingsFile } from "../../src/collect/settings/file.ts";
 import { goesThere } from "../../src/collect/settings/repository/wishes.ts";
 
-test("REVIEW-BASE: a star stands for a part of the name of a branch, and nothing else has a meaning", () => {
+test("REVIEW-ROUND: a star stands for a part of the name of a branch, and nothing else has a meaning", () => {
   const cases: readonly (readonly [string, string, boolean])[] = [
     ["develop", "develop", true],
     ["develop", "develop2", false],
@@ -24,7 +24,7 @@ test("REVIEW-BASE: a star stands for a part of the name of a branch, and nothing
   expect(goesThere("main", { branches: [] })).toBe(false);
 });
 
-test("REVIEW-BASE: a long name does not make a pattern slow", () => {
+test("REVIEW-ROUND: a long name does not make a pattern slow", () => {
   const before = process.cpuUsage();
 
   goesThere(`${"a".repeat(250)}!`, { branches: ["**a**a**b"] });

@@ -72,8 +72,15 @@ const ENGLISH = {
     `Commit ${short(commit)} was not reviewed. Why:`,
   skipped: (label: string): string =>
     `This pull request has the label \`${label}\`, which skips the review. Without the label, the next review happens.`,
-  olderSettings:
-    "**The settings cannot be read.** This review used the last ones that could be read, or those of the release when there never were any. Somebody has to mend this:",
+  olderSettings: (used: CommitSha | "the release" | undefined): string => {
+    const which =
+      used === undefined
+        ? "older ones count"
+        : used === "the release"
+          ? "those of the release count"
+          : `those of commit ${short(used)} count, the last ones that could be read`;
+    return `**The settings cannot be read,** so ${which}. Somebody has to mend this:`;
+  },
   isOff: (reviewer: string, where: string): string =>
     `\`${reviewer}\` is off in ${where}. Nothing was reviewed.`,
   thisRelease: "this release",

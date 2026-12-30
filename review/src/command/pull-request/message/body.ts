@@ -52,7 +52,7 @@ export function bodyOf(telling: Telling, words: Words): readonly Part[] {
     ...(mistake === undefined
       ? []
       : [
-          { ours: words.olderSettings },
+          { ours: words.olderSettings(telling.settings) },
           { quoted: [[{ untrusted: mistake }]] },
         ]),
     ...findingParts(news, words),

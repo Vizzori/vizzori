@@ -147,7 +147,9 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     });
     const message = desk.message();
     expect(message).toContain("**vizzori: 1 finding.**");
-    expect(message).toContain("**The settings cannot be read.**");
+    expect(message).toContain(
+      `**The settings cannot be read,** so those of commit \`${good.slice(0, 12)}\` count`,
+    );
     expect(message).toContain(`settings of commit \`${good}\``);
     for (const text of [unbroken(message), err])
       expect(text).toContain(
@@ -166,7 +168,9 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect((await desk.review()).code).toBe(0);
 
     expect(desk.message()).toContain("**vizzori: 1 finding.**");
-    expect(desk.message()).toContain("**The settings cannot be read.**");
+    expect(desk.message()).toContain(
+      "**The settings cannot be read,** so those of the release count.",
+    );
     expect(desk.message()).toContain("settings of the release");
   });
 
@@ -195,7 +199,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(desk.messages()).toEqual([]);
   });
 
-  test("REVIEW-BASE: a branch that the settings of main name is reviewed like main", async () => {
+  test("REVIEW-ROUND: a branch that the settings of main name is reviewed like main", async () => {
     const desk = await pullRequestDesk(
       name,
       found,
@@ -216,7 +220,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     );
   });
 
-  test("REVIEW-SKIP: a label skips the review, and the message says by which one", async () => {
+  test("REVIEW-ROUND: a label skips the review, and the message says by which one", async () => {
     const desk = await pullRequestDesk(name, found);
     desk.host.state.labels = ["bug", "Vizzori-Skip"];
 
@@ -248,7 +252,7 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(await heard()).toBe(true);
   });
 
-  test("REVIEW-SKIP: the main branch says which label it is", async () => {
+  test("REVIEW-ROUND: the main branch says which label it is", async () => {
     const desk = await pullRequestDesk(
       name,
       [],

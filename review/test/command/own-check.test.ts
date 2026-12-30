@@ -167,6 +167,20 @@ test.each(silent)(
   },
 );
 
+test("REVIEW-CHECK-CHANGED: it is marked also when a label skips the review", async () => {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [],
+    divides({}, { [SETTINGS]: off }),
+  );
+  desk.host.state.labels = ["vizzori-skip"];
+
+  await desk.review();
+
+  expect(desk.message()).toContain("which skips the review");
+  expect(checkIn(desk.message())).toBe(`review settings: ${SETTINGS}`);
+});
+
 test("REVIEW-CHECK-CHANGED: it is marked also when the review failed", async () => {
   const desk = await pullRequestDesk(
     "GitHub",
