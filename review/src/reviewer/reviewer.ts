@@ -5,6 +5,8 @@ import type { ReviewerDefinition } from "./definition.ts";
 /** Where one value came from. */
 export type Source =
   | { readonly from: "release" }
+  /** Whoever runs vizzori decided it. */
+  | { readonly from: "service settings" }
   | { readonly from: "settings file" }
   /** The file asked for more than the release allows. In the unit of the value. */
   | { readonly from: "ceiling"; readonly asked: number }

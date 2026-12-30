@@ -186,6 +186,22 @@ reviewers:
 - **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files, such as
   `package-lock.json` and `go.sum`, and generated ones stay out, whatever the file says.
 
+**Several reviewers.** Each entry under `reviewers` has a name of its own, of small letters, digits and dashes,
+and `uses` says which definition of [`review/reviewers`](review/reviewers) it works by. So the same reviewer
+can work twice, here on two models:
+
+```yaml
+reviewers:
+  bugs: {}
+  second:
+    uses: bugs
+    model: anthropic/claude-opus-5-6
+```
+
+A review of a branch runs all that are on, at most four, one after the other. Each has its own limits, its own
+record and its own bill. `--reviewer second` runs only that one. The message of a pull request holds the
+review of one so far, so there you have to say which when several are on.
+
 To see what counts, and where each value came from:
 
 ```bash
@@ -208,6 +224,8 @@ models: # dollars for a million tokens
 aliases:
   strong: anthropic/claude-opus-5-5
   verifier: anthropic/claude-opus-5-5 # the second agent
+reviewers: # those every repository has, with the fields a repository may use
+  bugs: {}
 ```
 
 - **A repository chooses among these models.** Any other name in its `model` stops the review, and the

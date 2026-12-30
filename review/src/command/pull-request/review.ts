@@ -12,8 +12,8 @@ import {
   answerAbout,
   conduct,
   didNotHappen,
-  inTime,
   orWhyNot,
+  pick,
   readTools,
   stateFolder,
 } from "../review/conduct.ts";
@@ -54,9 +54,15 @@ export function reviewWithoutMessage(
       because(settings.problem, settings.commit);
       return didNotHappen(settings.problem);
     }
-    const limited = inTime(settings.reviewer, options);
-    if (!limited.ok) return limited.answer;
-    const { reviewer } = limited;
+    const picked = pick(settings.reviewers, options);
+    if (!picked.ok) return picked.answer;
+    const [reviewer, ...others] = picked.reviewers;
+    if (reviewer === undefined || others.length > 0) {
+      const names = picked.reviewers.map(({ definition }) => definition.id);
+      const reason = `the message holds the review of one reviewer so far, and ${names.length} are on: ${names.join(", ")}. Say with --reviewer which one.`;
+      because(reason, picked.reviewers[0]?.sources.file);
+      return didNotHappen(reason);
+    }
     const order = { head, base, reviewer };
     const conducted = await conduct(connection, order, options, surroundings);
     if (conducted.kind === "recorded")

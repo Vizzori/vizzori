@@ -7,7 +7,13 @@ import {
   visit,
   type Document,
 } from "yaml";
-import { describe, fits, mistakeIn, type Shape } from "../../shape/shape.ts";
+import {
+  describe,
+  fits,
+  mistakeIn,
+  type Mistake,
+  type Shape,
+} from "../../shape/shape.ts";
 
 export interface Mistaken {
   readonly ok: false;
@@ -22,6 +28,8 @@ export interface Mistaken {
 export function readYaml<T>(
   text: string,
   shape: Shape<T>,
+  /** For what one field alone cannot tell. */
+  alsoWrong: (value: T) => Mistake | undefined = () => undefined,
 ): { readonly ok: true; readonly value: T } | Mistaken {
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter });
@@ -44,11 +52,14 @@ export function readYaml<T>(
 
   // A file of comments only asks for nothing.
   const written: unknown = document.toJS() ?? {};
-  if (fits(written, shape)) return { ok: true, value: written };
-  const mistake = mistakeIn(written, shape) ?? {
-    path: [],
-    called: undefined,
-  };
+  const fine = fits(written, shape);
+  const other = fine ? alsoWrong(written) : undefined;
+  if (fine && other === undefined) return { ok: true, value: written };
+  const mistake = other ??
+    mistakeIn(written, shape) ?? {
+      path: [],
+      called: undefined,
+    };
   return refused(startOf(document, mistake.path), describe(mistake));
 }
 

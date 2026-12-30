@@ -120,6 +120,17 @@ test.each([
     "aliases.strong stands for a model that is not one of the allowed ones",
   ],
   [
+    "a reviewer without a definition",
+    "reviewers:\n  careful: {}",
+    "line 2: reviewers.careful must be one of bugs",
+  ],
+  ["no reviewer", "reviewers: {}", "it names no reviewer"],
+  [
+    "paths that a repository would open again",
+    'reviewers:\n  bugs:\n    paths: ["src/**"]',
+    "line 3: reviewers.bugs.paths must be a list of patterns that begin with !",
+  ],
+  [
     "no alias that the reviewer needs",
     "aliases: { verifier: anthropic/claude-opus-5-5 }",
     "model: strong is not one of the allowed models",
@@ -135,6 +146,20 @@ test.each([
     expect(models).toEqual([]);
   },
 );
+
+test("RULES-REVIEWERS: whoever runs the service names the reviewers every repository has", async () => {
+  const { ended, models } = await reviewWith(
+    "reviewers: { careful: { uses: bugs, model: anthropic/claude-opus-5-6 } }",
+    FOUND,
+  );
+
+  expect(ended.code).toBe(0);
+  expect(models).toEqual(["claude-opus-5-6", "claude-opus-5-5"]);
+  expect(recordNamedIn(ended).record).toMatchObject({
+    settings: { id: "careful", uses: "bugs" },
+    sources: { model: { from: "service settings" } },
+  });
+});
 
 test("REVIEW-OUTBOUND: settings of the service that are not there are not passed over", async () => {
   const desk = await deskWith([]);

@@ -209,7 +209,12 @@ function whatWasProposed({ findings }: Told): string {
 }
 
 function isOff({ settings: { id }, sources: { mode } }: Told): string {
-  const where = mode.from === "release" ? "this release" : SETTINGS_FILE;
+  const where =
+    mode.from === "release"
+      ? "this release"
+      : mode.from === "service settings"
+        ? "the settings of the service"
+        : SETTINGS_FILE;
   return `${id} is off in ${where}. Nothing was reviewed.`;
 }
 

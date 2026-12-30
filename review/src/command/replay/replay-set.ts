@@ -37,13 +37,22 @@ export async function replaySet(
 }
 
 async function replay(
-  { set, runs, budget }: ReplayOptions,
+  { set, runs, budget, reviewer: name }: ReplayOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { cancel, tell } = surroundings;
   const released = await releaseFor(surroundings);
   if (!released.ok) return released.answer;
-  const { definition, models } = released.release;
+  const { reviewers, models } = released.release;
+  const reviewer = reviewers.find(
+    ({ definition: { id } }) => name === undefined || id === name,
+  );
+  if (reviewer === undefined)
+    return misunderstood(
+      `--reviewer needs one of these: ${reviewers.map((one) => one.definition.id).join(", ")}`,
+      USAGE,
+    );
+  const { definition } = reviewer;
   const most = definition.limits.microDollars;
   if (budget < most)
     return misunderstood(
@@ -74,7 +83,7 @@ async function replay(
   );
   const replayed = await runReplay(
     model.connection,
-    { definition, pullRequests, runs, budget, folder },
+    { reviewer, pullRequests, runs, budget, folder },
     cancel,
     (id, round, record) =>
       tell(`${id}, run ${round} of ${runs}: ${shortReportOf(record)}\n`),

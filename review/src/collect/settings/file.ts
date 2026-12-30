@@ -1,25 +1,31 @@
-import type { ModelTable } from "../../model/prices.ts";
+import type { Release } from "../../reviewer/release.ts";
 import {
   LIMITS,
   MODE,
   modelIn,
+  NAME,
   NOT_YET,
   PATHS,
   type WrittenLimits,
 } from "../../reviewer/fields.ts";
 import {
+  mapOf,
   maybe,
   objectOf,
+  oneOf,
   WHOLE_NUMBER,
   type Check,
+  type Mistake,
   type Shape,
 } from "../../shape/shape.ts";
 import { readYaml, type Mistaken } from "./yaml-file.ts";
 
 export const SETTINGS_FILE = ".vizzori/review.yaml";
 
-/** What a repository asks for. A field it does not name stays as the release has it. */
+/** What an entry asks for. A field it does not name stays as the release has it. */
 export interface Wanted {
+  /** The definition behind it. Without it: the one with the name of the entry. */
+  readonly uses: string | undefined;
   readonly mode: "on" | "off" | undefined;
   readonly model: string | undefined;
   readonly paths: readonly string[] | undefined;
@@ -29,12 +35,15 @@ export interface Wanted {
   readonly ladder: unknown;
 }
 
+/** By the name of the entry, in the order of the file. */
+export type Entries = Readonly<Record<string, Wanted>>;
+
 type ReadSettings =
-  { readonly ok: true; readonly wanted: Partial<Wanted> } | Mistaken;
+  { readonly ok: true; readonly reviewers: Entries } | Mistaken;
 
 interface Written {
   readonly version: 1 | undefined;
-  readonly reviewers: { readonly bugs: Wanted | undefined } | undefined;
+  readonly reviewers: Entries | undefined;
 }
 
 /** Of the form of a settings file. */
@@ -43,37 +52,55 @@ export const VERSION: Check<1 | undefined> = maybe({
   holds: (value): value is 1 => value === 1,
 });
 
-const writtenWith = (models: ModelTable): Shape<Written> => ({
-  version: VERSION,
-  reviewers: maybe(
-    objectOf({
-      bugs: maybe(
-        objectOf<Wanted>({
-          mode: maybe(MODE),
-          model: maybe(modelIn(models)),
-          paths: maybe(PATHS),
-          maxFindings: maybe(WHOLE_NUMBER),
-          limits: maybe(
-            objectOf<Partial<WrittenLimits>>({
-              usdPerRun: maybe(LIMITS.usdPerRun),
-              minutes: maybe(LIMITS.minutes),
-              turns: maybe(LIMITS.turns),
-            }),
-          ),
-          skills: NOT_YET,
-          ladder: NOT_YET,
+/** What an entry can refer to. */
+export type Known = Pick<Release, "definitions" | "models">;
+
+export const entriesWith = ({ definitions, models }: Known): Check<Entries> =>
+  mapOf(
+    NAME,
+    objectOf<Wanted>({
+      uses: maybe(oneOf([...definitions.keys()])),
+      mode: maybe(MODE),
+      model: maybe(modelIn(models)),
+      paths: maybe(PATHS),
+      maxFindings: maybe(WHOLE_NUMBER),
+      limits: maybe(
+        objectOf<Partial<WrittenLimits>>({
+          usdPerRun: maybe(LIMITS.usdPerRun),
+          minutes: maybe(LIMITS.minutes),
+          turns: maybe(LIMITS.turns),
         }),
       ),
+      skills: NOT_YET,
+      ladder: NOT_YET,
     }),
-  ),
+  );
+
+const writtenWith = (known: Known): Shape<Written> => ({
+  version: VERSION,
+  reviewers: maybe(entriesWith(known)),
 });
 
-export function readSettingsFile(
-  text: string,
-  models: ModelTable,
-): ReadSettings {
-  const read = readYaml(text, writtenWith(models));
-  return read.ok
-    ? { ok: true, wanted: read.value.reviewers?.bugs ?? {} }
-    : read;
+export function readSettingsFile(text: string, release: Release): ReadSettings {
+  const names = release.reviewers.map(({ definition }) => definition.id);
+  const read = readYaml(text, writtenWith(release), ({ reviewers = {} }) =>
+    withoutDefinition(reviewers, [...release.definitions.keys(), ...names]),
+  );
+  return read.ok ? { ok: true, reviewers: read.value.reviewers ?? {} } : read;
+}
+
+/** The first entry of which nobody can tell what it is: a mistyped name, more often than a new one. */
+export function withoutDefinition(
+  entries: Entries,
+  known: readonly string[],
+): Mistake | undefined {
+  const lost = Object.entries(entries).find(
+    ([name, { uses }]) => uses === undefined && !known.includes(name),
+  );
+  return lost === undefined
+    ? undefined
+    : {
+        path: ["reviewers", lost[0]],
+        called: `one of ${known.join(", ")}, or say with "uses" which of them it uses`,
+      };
 }

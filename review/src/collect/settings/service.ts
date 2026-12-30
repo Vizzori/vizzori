@@ -5,7 +5,11 @@ import {
   type ModelTable,
   type Price,
 } from "../../model/prices.ts";
-import { readDefinition } from "../../reviewer/definition.ts";
+import {
+  definitionNames,
+  readDefinition,
+  type ReviewerDefinition,
+} from "../../reviewer/definition.ts";
 import type { Release } from "../../reviewer/release.ts";
 import {
   mapOf,
@@ -13,16 +17,27 @@ import {
   objectOf,
   TEXT,
   type Check,
+  type Mistake,
   type Shape,
 } from "../../shape/shape.ts";
-import { VERSION } from "./file.ts";
+import {
+  entriesWith,
+  VERSION,
+  withoutDefinition,
+  type Entries,
+  type Known,
+} from "./file.ts";
+import { withEntries } from "./merge.ts";
 import { readYaml, type Mistaken } from "./yaml-file.ts";
 
 /** What whoever runs vizzori may write. A field that is not there stays as the release has it. */
-interface Written {
+interface Written<Reviewers = unknown> {
   readonly version: 1 | undefined;
+  /** The only models that get anything, and their prices. */
   readonly models: Readonly<Record<string, Price>> | undefined;
   readonly aliases: Readonly<Record<string, string>> | undefined;
+  /** The ones every repository has. A repository can change each of them, and add others. */
+  readonly reviewers: Reviewers | undefined;
 }
 
 /** In dollars for a million tokens, as a provider writes it. A price of ours is a whole number. */
@@ -41,20 +56,24 @@ const MODEL_NAME: Check<string> = {
     typeof value === "string" && isModelName(value),
 };
 
-const WRITTEN: Shape<Written> = {
+const PRICE = objectOf<Price>({
+  input: DOLLARS,
+  cacheWrite: DOLLARS,
+  cacheRead: DOLLARS,
+  output: DOLLARS,
+});
+
+const writtenWith = <T>(reviewers: Check<T>): Shape<Written<T>> => ({
   version: VERSION,
-  models: maybe(
-    mapOf(
-      MODEL_NAME,
-      objectOf<Price>({
-        input: DOLLARS,
-        cacheWrite: DOLLARS,
-        cacheRead: DOLLARS,
-        output: DOLLARS,
-      }),
-    ),
-  ),
+  models: maybe(mapOf(MODEL_NAME, PRICE)),
   aliases: maybe(mapOf(TEXT, MODEL_NAME)),
+  reviewers: maybe(reviewers),
+});
+
+/** An entry is checked against the models of the same file, so they are read first. */
+const LATER: Check<unknown> = {
+  called: "reviewers",
+  holds: (value): value is unknown => value !== undefined,
 };
 
 const OWN_FILE = new URL("../../../service.yaml", import.meta.url);
@@ -70,35 +89,88 @@ export type ReadRelease =
 export async function readRelease(
   file: string | undefined,
 ): Promise<ReadRelease> {
-  const own = readServiceFile(await readFile(OWN_FILE, "utf8"));
-  if (!own.ok) return refused("service.yaml", own);
-  let models = own.value;
-  if (file !== undefined) {
-    const text = await readFile(file, "utf8").catch(() => undefined);
-    if (text === undefined)
-      return { ok: false, problem: `${file}: it cannot be read` };
-    const set = readServiceFile(text);
-    if (!set.ok) return refused(file, set);
-    models = { ...own.value, ...given(set.value) };
+  const own = await readSettings("service.yaml", OWN_FILE);
+  if (!own.ok) return own;
+  const set = file === undefined ? own : await readSettings(file, file);
+  if (!set.ok) return set;
+  const written = { ...own.value, ...given(set.value) };
+  const models = tableOf(written);
+  if (typeof models === "string")
+    return { ok: false, problem: `${file ?? "service.yaml"}: ${models}` };
+
+  const definitions = new Map<string, ReviewerDefinition>();
+  for (const name of await definitionNames()) {
+    const read = await readDefinition(name, models);
+    if (!read.ok)
+      return {
+        ok: false,
+        problem: `the reviewer cannot be read: ${read.problem}`,
+      };
+    definitions.set(name, read.definition);
   }
-  const table = tableOf(models);
-  if (typeof table === "string")
-    return { ok: false, problem: `${file ?? "service.yaml"}: ${table}` };
-  const read = await readDefinition("bugs", table);
+  const from = set.value.reviewers === undefined ? own : set;
+  const entries = readEntries(from.text, { definitions, models });
+  if (!entries.ok) return refused(from.name, entries);
+  const reviewers = withEntries(
+    { reviewers: [], definitions, models },
+    entries.value.reviewers ?? {},
+    { from: "service settings" },
+  );
+  return reviewers.length === 0
+    ? { ok: false, problem: `${from.name}: it names no reviewer` }
+    : { ok: true, release: { definitions, reviewers, models } };
+}
+
+async function readSettings(
+  name: string,
+  file: string | URL,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly name: string;
+      readonly text: string;
+      readonly value: Written;
+    }
+  | { readonly ok: false; readonly problem: string }
+> {
+  const text = await readFile(file, "utf8").catch(() => undefined);
+  if (text === undefined)
+    return { ok: false, problem: `${name}: it cannot be read` };
+  const read = readYaml(text, writtenWith(LATER));
   return read.ok
-    ? { ok: true, release: { definition: read.definition, models: table } }
-    : { ok: false, problem: `the reviewer cannot be read: ${read.problem}` };
+    ? { ok: true, name, text, value: read.value }
+    : refused(name, read);
+}
+
+const readEntries = (text: string, known: Known) =>
+  readYaml(text, writtenWith(entriesWith(known)), ({ reviewers = {} }) => {
+    const names = [...known.definitions.keys()];
+    return withoutDefinition(reviewers, names) ?? widerThanAll(reviewers);
+  });
+
+/**
+ * For git a pattern without `!` comes on top of others, so one of a repository would open again what
+ * this one closed.
+ */
+function widerThanAll(entries: Entries): Mistake | undefined {
+  const wide = Object.entries(entries).find(([, { paths = [] }]) =>
+    paths.some((path) => !path.startsWith("!")),
+  );
+  return wide === undefined
+    ? undefined
+    : {
+        path: ["reviewers", wide[0], "paths"],
+        called: "a list of patterns that begin with !",
+      };
 }
 
 const refused = (
   name: string,
   { line, problem }: Mistaken,
-): ReadRelease & { readonly ok: false } => ({
+): { readonly ok: false; readonly problem: string } => ({
   ok: false,
   problem: `the settings of the service cannot be used.\n${name}, line ${line}: ${problem}`,
 });
-
-export const readServiceFile = (text: string) => readYaml(text, WRITTEN);
 
 const given = (written: Written): Partial<Written> =>
   Object.fromEntries(

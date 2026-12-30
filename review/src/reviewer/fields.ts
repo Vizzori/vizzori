@@ -12,6 +12,15 @@ import {
 
 export const MODE = oneOf(["on", "off"]);
 
+/** Of a reviewer. It stands in the message and becomes a part of file names. */
+export const NAME: Check<string> = {
+  called: "a name of small letters, digits and dashes, at most 40",
+  holds: (value): value is string =>
+    typeof value === "string" &&
+    value.length <= 40 &&
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value),
+};
+
 export const modelIn = (models: ModelTable): Check<string> => ({
   called: `one of ${models.names.join(", ")}`,
   holds: (value): value is string =>

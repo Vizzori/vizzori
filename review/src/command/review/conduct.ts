@@ -76,24 +76,50 @@ export async function releaseFor({
   return read.ok ? read : { ok: false, answer: didNotHappen(read.problem) };
 }
 
-/** The person may be in more of a hurry than the settings are, and never in less. */
-export function inTime(
-  reviewer: Reviewer,
-  { timeLimitMs }: ReviewOptions,
-):
-  | { readonly ok: true; readonly reviewer: Reviewer }
-  | { readonly ok: false; readonly answer: Answer } {
-  if (timeLimitMs === undefined) return { ok: true, reviewer };
-  const { timeMs } = reviewer.definition.limits;
-  return timeLimitMs <= timeMs
-    ? { ok: true, reviewer: withTimeLimit(reviewer, timeLimitMs) }
-    : {
-        ok: false,
-        answer: misunderstood(
-          `--time-limit can only lower the limit: at most ${timeMs / 1_000} seconds`,
-          USAGE,
-        ),
-      };
+type Picked =
+  | { readonly ok: true; readonly reviewers: readonly Reviewer[] }
+  | { readonly ok: false; readonly answer: Answer };
+
+export const several = ({ reviewers }: Picked & { readonly ok: true }) =>
+  reviewers.length > 1;
+
+/** The one a person named, or else all that are on. When none is, the first one says so. */
+export function pick(
+  all: readonly Reviewer[],
+  { reviewer: name, record, timeLimitMs }: ReviewOptions,
+): Picked {
+  const wrong = (problem: string): Picked => ({
+    ok: false,
+    answer: misunderstood(problem, USAGE),
+  });
+  const on = all.filter(({ definition }) => definition.mode === "on");
+  const picked =
+    name !== undefined
+      ? all.filter(({ definition }) => definition.id === name)
+      : on.length > 0
+        ? on
+        : all.slice(0, 1);
+  const names = (of: readonly Reviewer[]): string =>
+    of.map(({ definition }) => definition.id).join(", ");
+  if (picked.length === 0)
+    return wrong(`--reviewer needs one of these: ${names(all)}`);
+  if (picked.length > 1 && record !== undefined)
+    return wrong(
+      `--record holds one review. Name one with --reviewer: ${names(picked)}`,
+    );
+  if (timeLimitMs === undefined) return { ok: true, reviewers: picked };
+  // The person may be in more of a hurry than the settings are, and never in less.
+  const most = Math.min(
+    ...picked.map(({ definition }) => definition.limits.timeMs),
+  );
+  return timeLimitMs <= most
+    ? {
+        ok: true,
+        reviewers: picked.map((one) => withTimeLimit(one, timeLimitMs)),
+      }
+    : wrong(
+        `--time-limit can only lower the limit: at most ${most / 1_000} seconds`,
+      );
 }
 
 export type Conducted =
@@ -133,12 +159,15 @@ export async function conduct(
 export const placeOf = (commit: CommitSha): string =>
   `${SETTINGS_FILE} at ${commit}`;
 
-/** What the person who started the review reads. */
-export function answerAbout(conducted: Conducted): Answer {
+/** What the person who started the review reads. With several reviewers, each has its name above. */
+export function answerAbout(conducted: Conducted, reviewer?: string): Answer {
+  const above = reviewer === undefined ? "" : `Reviewer ${reviewer}\n\n`;
   if (conducted.kind !== "recorded")
-    return didNotHappen(`its record cannot be stored.\n${conducted.problem}`);
+    return didNotHappen(
+      `${reviewer === undefined ? "its" : `${reviewer}: its`} record cannot be stored.\n${conducted.problem}`,
+    );
   const { failed, text } = reportOf(conducted.record);
-  const said = `${text}\nRecord: ${conducted.file}\n`;
+  const said = `${above}${text}\nRecord: ${conducted.file}\n`;
   return failed ? { code: 1, err: said } : { code: 0, out: said };
 }
 

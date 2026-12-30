@@ -47,7 +47,10 @@ export type Told = Pick<
   readonly settings: Pick<
     RunRecord["settings"],
     "id" | "model" | "paths" | "maxFindings" | "limits"
-  >;
+  > & {
+    /** Records from before 2026-12-31 do not say it. There it was the one with the same name. */
+    readonly uses?: string | undefined;
+  };
   readonly sources: Pick<RunRecord["sources"], "file"> & {
     readonly mode: Pick<RunRecord["sources"]["mode"], "from">;
   };
@@ -177,6 +180,7 @@ const TOLD: Check<Told> = atLeast<Told>({
   head: COMMIT,
   settings: atLeast({
     id: TEXT,
+    uses: maybe(TEXT),
     model: TEXT,
     paths: NAMES,
     maxFindings: WHOLE_NUMBER,
@@ -189,7 +193,13 @@ const TOLD: Check<Told> = atLeast<Told>({
   sources: atLeast({
     file: maybe(COMMIT),
     mode: atLeast({
-      from: oneOf(["release", "settings file", "ceiling", "command line"]),
+      from: oneOf([
+        "release",
+        "service settings",
+        "settings file",
+        "ceiling",
+        "command line",
+      ]),
     }),
   }),
   outcome: anyOf(

@@ -14,7 +14,8 @@ const MAX_PAGES = 100;
 const MAX_LENGTH = 64_000;
 
 export interface Message {
-  readonly reviewer: string;
+  /** Its name in the settings. Nothing when none has begun. */
+  readonly reviewer: string | undefined;
   readonly commit: CommitSha;
   /** Where they came from. Nothing when none were read. */
   readonly settings: CommitSha | "the release" | undefined;
@@ -105,7 +106,7 @@ function textOf({
 }: Message): SafeText {
   const heading = [
     "**vizzori**",
-    `reviewer \`${reviewer}\``,
+    ...(reviewer === undefined ? [] : [`reviewer \`${reviewer}\``]),
     `commit \`${commit}\``,
     ...(settings === undefined ? [] : [`settings of ${whose(settings)}`]),
     ...(changedCheck ? ["**changed the check**"] : []),

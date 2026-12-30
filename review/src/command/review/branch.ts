@@ -11,9 +11,10 @@ import {
   answerAbout,
   conduct,
   didNotHappen,
-  inTime,
   orWhyNot,
+  pick,
   readTools,
+  several,
 } from "./conduct.ts";
 
 /** `vizzori review`: one branch, or any two commits, of the repository in this folder. */
@@ -37,11 +38,28 @@ export function reviewBranch(
     const from = { ...repository, commit: base };
     const settings = await readSettings(from, release, cancel);
     if (!settings.ok) return didNotHappen(settings.problem);
-    const limited = inTime(settings.reviewer, options);
-    if (!limited.ok) return limited.answer;
-    const order = { head, base, reviewer: limited.reviewer };
-    return answerAbout(await conduct(connection, order, options, surroundings));
+    const picked = pick(settings.reviewers, options);
+    if (!picked.ok) return picked.answer;
+    const answers: Answer[] = [];
+    for (const reviewer of picked.reviewers) {
+      const order = { head, base, reviewer };
+      const { id } = reviewer.definition;
+      const conducted = await conduct(connection, order, options, surroundings);
+      answers.push(answerAbout(conducted, several(picked) ? id : undefined));
+    }
+    return together(answers);
   }, surroundings);
+}
+
+/** Of several reviews, each says for itself whether it happened. All of them have to. */
+function together(answers: readonly Answer[]): Answer {
+  const said = (from: "out" | "err"): string =>
+    answers.flatMap((one) => one[from] ?? []).join("\n");
+  return {
+    code: answers.every(({ code }) => code === 0) ? 0 : 1,
+    out: said("out"),
+    err: said("err"),
+  };
 }
 
 async function findSides(

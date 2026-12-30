@@ -1,14 +1,15 @@
 import type { CommitSha } from "../../git/commit.ts";
 import type { RunLimits } from "../../model/meter.ts";
-import type { ModelTable } from "../../model/prices.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { microDollarsOf, msOf } from "../../reviewer/fields.ts";
+import type { Release } from "../../reviewer/release.ts";
 import {
+  asReleased,
   RELEASE,
   type Reviewer,
   type Source,
 } from "../../reviewer/reviewer.ts";
-import type { Wanted } from "./file.ts";
+import type { Entries, Known, Wanted } from "./file.ts";
 
 /** No repository gets more than this, whatever it asks for. */
 export const CEILINGS: {
@@ -24,34 +25,86 @@ interface Chosen<T> {
   readonly source: Source;
 }
 
-/** The definition of the release first, then the file, then the ceilings of the release. */
+/** Whose settings these are. */
+export type Whose =
+  | { readonly from: "service settings" }
+  | { readonly from: "settings file"; readonly commit: CommitSha };
+
+/**
+ * What whoever runs vizzori has set, or what a repository wants, on top of what was there before.
+ * Entries that are there already keep their order, and new ones come after them.
+ */
+export function withEntries(
+  { reviewers, definitions, models }: Known & Pick<Release, "reviewers">,
+  entries: Entries,
+  whose: Whose,
+): readonly Reviewer[] {
+  const named = new Map(reviewers.map((one) => [one.definition.id, one]));
+  for (const [name, wanted] of Object.entries(entries)) {
+    const before = named.get(name);
+    const definition = definitions.get(
+      wanted.uses ?? before?.definition.uses ?? name,
+    );
+    // Whoever read the entries has refused such a one.
+    if (definition === undefined) continue;
+    named.set(
+      name,
+      tune(
+        before?.definition.uses === definition.uses
+          ? before
+          : asReleased({ ...definition, id: name }),
+        { wanted, whose, models },
+      ),
+    );
+  }
+  return [...named.values()].map((one) =>
+    whose.from === "settings file"
+      ? { ...one, sources: { ...one.sources, file: whose.commit } }
+      : one,
+  );
+}
+
+/** What was there first, then the entry, then the ceilings of the release. */
 export function tune(
-  definition: ReviewerDefinition,
+  { definition, sources }: Reviewer,
   {
-    commit,
     wanted,
+    whose,
     models,
   }: {
-    readonly commit: CommitSha;
     readonly wanted: Partial<Wanted>;
-    readonly models: ModelTable;
+    readonly whose: Whose;
+    readonly models: Release["models"];
   },
 ): Reviewer {
-  const mode = choose(definition.mode, wanted.mode);
+  const { from } = whose;
+  const choose = <T>(
+    own: T,
+    source: Source,
+    asked: T | undefined,
+  ): Chosen<T> =>
+    asked === undefined
+      ? { value: own, source }
+      : { value: asked, source: { from } };
+  const mode = choose(definition.mode, sources.mode, wanted.mode);
   const model = choose(
     definition.model,
+    sources.model,
     wanted.model === undefined ? undefined : models.modelNamed(wanted.model),
   );
-  const paths = narrow(definition.paths, wanted.paths ?? []);
+  const paths = narrow({ definition, sources }, wanted.paths ?? [], { from });
   const maxFindings = atMost(
     CEILINGS.maxFindings,
-    choose(definition.maxFindings, wanted.maxFindings),
+    choose(definition.maxFindings, sources.maxFindings, wanted.maxFindings),
   );
   const limit = (
     name: keyof RunLimits,
     asked: number | undefined,
   ): Chosen<number> =>
-    atMost(CEILINGS.limits[name], choose(definition.limits[name], asked));
+    atMost(
+      CEILINGS.limits[name],
+      choose(definition.limits[name], sources.limits[name], asked),
+    );
   const { minutes, usdPerRun } = wanted.limits ?? {};
   const turns = limit("turns", wanted.limits?.turns);
   const timeMs = limit(
@@ -76,7 +129,7 @@ export function tune(
       },
     },
     sources: {
-      file: commit,
+      file: whose.from === "settings file" ? whose.commit : undefined,
       mode: mode.source,
       model: model.source,
       paths: paths.map(({ source }) => source),
@@ -90,16 +143,6 @@ export function tune(
   };
 }
 
-const ofFile = <T>(value: T): Chosen<T> => ({
-  value,
-  source: { from: "settings file" },
-});
-
-const ofRelease = <T>(value: T): Chosen<T> => ({ value, source: RELEASE });
-
-const choose = <T>(own: T, wanted: T | undefined): Chosen<T> =>
-  wanted === undefined ? ofRelease(own) : ofFile(wanted);
-
 const atMost = (ceiling: number, chosen: Chosen<number>): Chosen<number> =>
   chosen.value > ceiling
     ? { value: ceiling, source: { from: "ceiling", asked: chosen.value } }
@@ -112,15 +155,21 @@ const leavesOut = (pattern: string): boolean => pattern.startsWith("!");
  * read stands in place of the `**` every definition has, and what the release leaves out stays out.
  */
 function narrow(
-  own: readonly string[],
-  wanted: readonly string[],
+  { definition, sources }: Reviewer,
+  wanted: ReviewerDefinition["paths"],
+  source: Source,
 ): readonly Chosen<string>[] {
-  const only = wanted.filter((pattern) => !leavesOut(pattern));
+  const own = definition.paths.map((value, at) => ({
+    value,
+    source: sources.paths[at] ?? RELEASE,
+  }));
+  const asked = wanted.map((value) => ({ value, source }));
+  const only = asked.filter(({ value }) => !leavesOut(value));
   return [
     ...(only.length === 0
-      ? own.filter((pattern) => !leavesOut(pattern)).map(ofRelease)
-      : only.map(ofFile)),
-    ...own.filter(leavesOut).map(ofRelease),
-    ...wanted.filter(leavesOut).map(ofFile),
+      ? own.filter(({ value }) => !leavesOut(value))
+      : only),
+    ...own.filter(({ value }) => leavesOut(value)),
+    ...asked.filter(({ value }) => leavesOut(value)),
   ];
 }

@@ -17,3 +17,11 @@ models:
 aliases:
   strong: anthropic/claude-opus-5-5
   verifier: anthropic/claude-opus-5-5
+
+# The reviewers every repository has, each by a name of its own. `uses` names the definition in the
+# folder `reviewers` it works by; without it, that is the one with the same name. The other fields are
+# those of `.vizzori/review.yaml`. One definition can work twice, for example on two models:
+#
+#   second: { uses: bugs, model: anthropic/claude-opus-5-6 }
+reviewers:
+  bugs: {}

@@ -26,6 +26,8 @@ never from the change itself.
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new
                           file in ~/.local/state/vizzori/runs
+  --reviewer <name>       only this reviewer of the settings. Without it: all that
+                          are on, one after the other
   --no-message            review a pull request and write nothing there. It
                           needs no key that writes
 
@@ -46,6 +48,7 @@ already is not paid for again.
 
   --budget <dollars>      nothing begins that could cost more than is left
   --runs <number>         how often each one is reviewed, 1 to 10. Without it: 3
+  --reviewer <name>       which reviewer is measured. Without it: the first one
 
 review config --explain: every setting, and where it came from.
 
@@ -56,6 +59,10 @@ review config --explain: every setting, and where it came from.
 The model is reached through two variables:
   VIZZORI_MODEL_URL       its address: the provider, or sluice
   VIZZORI_MODEL_TOKEN     the key or the pass for it
+
+Whoever runs vizzori for others can set the reviewers, the models that may get
+the code, and their prices:
+  VIZZORI_SERVICE_SETTINGS  a file like service.yaml of this release
 
 A pull request needs three more:
   VIZZORI_HOST_URL          the address of the code host, https://github.com or
@@ -76,9 +83,13 @@ export interface Branches {
 export interface ReviewOptions {
   readonly timeLimitMs: number | undefined;
   readonly record: string | undefined;
+  /** The name of one of the reviewers in the settings. Without it: all that are on. */
+  readonly reviewer: string | undefined;
 }
 
 export interface ReplayOptions {
+  /** One of those the service has. */
+  readonly reviewer: string | undefined;
   readonly set: string;
   readonly runs: number;
   /** In millionths of a dollar. */
@@ -137,10 +148,12 @@ function readReview(args: readonly string[]): Options {
       "pull-request": { type: "string" },
       "no-message": { type: "boolean", default: false },
       record: { type: "string" },
+      reviewer: { type: "string" },
       "time-limit": { type: "string" },
     },
   });
   const { base = "", head = "", record, "pull-request": link } = values;
+  const { reviewer } = values;
   if (link === "") return wrong("--pull-request needs a link");
   if (link !== undefined && base + head !== "")
     return wrong("--pull-request goes without --base and --head");
@@ -154,7 +167,7 @@ function readReview(args: readonly string[]): Options {
     return wrong("--time-limit needs a whole number of seconds");
   const timeLimitMs =
     seconds === undefined ? undefined : Number(seconds) * 1_000;
-  const options = { record, timeLimitMs };
+  const options = { record, reviewer, timeLimitMs };
   return link === undefined
     ? { kind: "review", branches: { base, head }, options }
     : {
@@ -207,9 +220,10 @@ function readReplay(args: readonly string[]): Options {
       set: { type: "string" },
       budget: { type: "string" },
       runs: { type: "string", default: "3" },
+      reviewer: { type: "string" },
     },
   });
-  const { set = "", budget = "", runs } = values;
+  const { set = "", budget = "", runs, reviewer } = values;
   if (set === "") return wrong("--set needs the folder of a set");
   // No default: thirty runs may cost ninety dollars, and that is for a person to say.
   if (!/^\d{1,4}(\.\d{1,2})?$/.test(budget))
@@ -220,6 +234,7 @@ function readReplay(args: readonly string[]): Options {
     kind: "replay",
     options: {
       set,
+      reviewer,
       runs: Number(runs),
       budget: Math.round(Number(budget) * 1_000_000),
     },

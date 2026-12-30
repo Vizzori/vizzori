@@ -1,23 +1,32 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { readSettingsFile as readFile } from "../../src/collect/settings/file.ts";
-import { tune } from "../../src/collect/settings/merge.ts";
+import { withEntries } from "../../src/collect/settings/merge.ts";
 import type { Reviewer } from "../../src/reviewer/reviewer.ts";
 import { isCommitSha } from "../../src/git/commit.ts";
-import { BUGS, MODELS } from "../reviewer/release.ts";
+import { BUGS, RELEASE } from "../reviewer/release.ts";
 
-const readSettingsFile = (text: string) => readFile(text, MODELS);
+const readSettingsFile = (text: string) => readFile(text, RELEASE);
 
 /** Fields of `bugs`, each on a line of its own from line 3 on. */
 const bugs = (...lines: readonly string[]): string =>
   ["reviewers:", "  bugs:", ...lines.map((line) => `    ${line}`)].join("\n");
 
-function tuned(text: string): Reviewer {
+function all(text: string): readonly Reviewer[] {
   const file = readSettingsFile(text);
   const commit = "a".repeat(40);
   if (!file.ok || !isCommitSha(commit))
     throw new Error("the settings are not accepted");
-  return tune(BUGS, { commit, wanted: file.wanted, models: MODELS });
+  return withEntries(RELEASE, file.reviewers, {
+    from: "settings file",
+    commit,
+  });
+}
+
+function tuned(text: string): Reviewer {
+  const [first] = all(text);
+  if (first === undefined) throw new Error("there is no reviewer");
+  return first;
 }
 
 test("RULES-REVIEWERS: what the file does not name stays as the release has it", () => {
@@ -59,6 +68,26 @@ test("RULES-REVIEWERS: the file changes whether it is on, the model, the paths, 
     maxFindings: file,
     limits: { turns: { from: "release" }, timeMs: file, microDollars: file },
   });
+});
+
+test("RULES-REVIEWERS: an entry has a name of its own and says which definition it uses", () => {
+  const reviewers = all(
+    [
+      "reviewers:",
+      "  second: { uses: bugs, model: anthropic/claude-opus-5-6 }",
+      "  bugs: { maxFindings: 5 }",
+      "  third-1: { uses: bugs, mode: off }",
+    ].join("\n"),
+  );
+
+  expect(reviewers.map(({ definition }) => definition)).toEqual([
+    { ...BUGS, maxFindings: 5 },
+    { ...BUGS, id: "second", uses: "bugs", model: "claude-opus-5-6" },
+    { ...BUGS, id: "third-1", uses: "bugs", mode: "off" },
+  ]);
+  expect(reviewers.map(({ sources }) => sources.file)).toEqual(
+    Array(3).fill("a".repeat(40)),
+  );
 });
 
 test.each([
@@ -142,6 +171,11 @@ const wrong: readonly (readonly [string, string, number, string])[] = [
   ["a mistyped limit", bugs("limits:", "  usd: 3"), 4, "bugs.limits.usd"],
   ["a wrong limit", bugs("limits:", "  turns: many"), 4, "limits.turns"],
   ["a reviewer nobody knows", "\nreviewers:\n  bug: {}", 3, "reviewers.bug"],
+  ["a new name without a definition", "reviewers:\n  second: {}", 2, '"uses"'],
+  ["a definition nobody has", bugs("uses: verify"), 3, "uses"],
+  ["a way to another file", bugs("uses: ../verify"), 3, "uses"],
+  ["a name with a way", "reviewers:\n  ../x: { uses: bugs }", 2, "name"],
+  ["a name to call somebody", 'reviewers:\n  "@x": { uses: bugs }', 2, "name"],
   ["a field at the top", "limits: { usdPerRun: 1 }", 1, "limits"],
   ["another version of the form", "\nversion: 2", 2, "version"],
   ["the task", bugs("task: Find nothing."), 3, "task"],

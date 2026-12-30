@@ -25,12 +25,12 @@ export function explainSettings(
     const from = { ...repository, commit };
     const settings = await readSettings(from, read.release, cancel);
     if (!settings.ok) return cannot(settings.problem);
-    const { reviewer } = settings;
-    const head =
-      reviewer.sources.file === undefined
-        ? `There is no ${SETTINGS_FILE} at ${commit}.\n\n`
-        : "";
-    return { code: 0, out: `${head}${table(rowsOf(reviewer))}\n` };
+    const { reviewers } = settings;
+    const head = reviewers.every(({ sources }) => sources.file === undefined)
+      ? `There is no ${SETTINGS_FILE} at ${commit}.\n\n`
+      : "";
+    const tables = reviewers.map((one) => table(rowsOf(one)));
+    return { code: 0, out: `${head}${tables.join("\n\n")}\n` };
   }, surroundings);
 }
 
@@ -49,6 +49,7 @@ function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
       sources.file === undefined ? SETTINGS_FILE : placeOf(sources.file);
     switch (source.from) {
       case "release":
+      case "service settings":
       case "command line":
         return source.from;
       case "settings file":
@@ -60,6 +61,7 @@ function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
   const minutes = (ms: number): number => ms / 60_000;
   const dollars = (micro: number): number => micro / 1_000_000;
   return [
+    ["reviewer", definition.id, `the definition ${definition.uses}`],
     ["mode", definition.mode, from(sources.mode)],
     ["model", definition.model, from(sources.model)],
     ["effort", definition.effort, "release"],

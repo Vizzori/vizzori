@@ -2,12 +2,13 @@ import type { CommitSha } from "../../git/commit.ts";
 import { toRepoPath, ROOT } from "../../git/path.ts";
 import { listFolder, readObject, type Snapshot } from "../../git/snapshot.ts";
 import type { Release } from "../../reviewer/release.ts";
-import { asReleased, type Reviewer } from "../../reviewer/reviewer.ts";
+import type { Reviewer } from "../../reviewer/reviewer.ts";
 import { readSettingsFile, SETTINGS_FILE } from "./file.ts";
-import { tune } from "./merge.ts";
+import { withEntries } from "./merge.ts";
 
 export type SettingsRead =
-  | { readonly ok: true; readonly reviewer: Reviewer }
+  /** At least one. Some may be off. */
+  | { readonly ok: true; readonly reviewers: readonly Reviewer[] }
   | {
       readonly ok: false;
       /** The commit with the mistake, or none when no commit may be asked. */
@@ -17,10 +18,13 @@ export type SettingsRead =
 
 const MAX_BYTES = 64_000;
 
-/** The reviewer as the settings file of this commit wants it, or as the release has it. */
+/** Every one reads the change anew and is paid for itself. */
+const MOST_ON = 4;
+
+/** The reviewers as the settings file of this commit wants them, or as the release has them. */
 export async function readSettings(
   at: Snapshot,
-  { definition, models }: Release,
+  release: Release,
   signal: AbortSignal,
 ): Promise<SettingsRead> {
   const refused = (path: string, what: string): SettingsRead => ({
@@ -38,7 +42,7 @@ export async function readSettings(
       /\/review\.ya?ml$/i.test(name),
     );
     return other === undefined
-      ? { ok: true, reviewer: asReleased(definition) }
+      ? { ok: true, reviewers: release.reviewers }
       : refused(other.path, "the file must be called review.yaml");
   }
   if (file.kind !== "file") return refused(SETTINGS_FILE, "it is no file");
@@ -48,12 +52,18 @@ export async function readSettings(
       `it is too large, more than ${MAX_BYTES} bytes`,
     );
   const text = (await readObject(at, file, signal)).toString("utf8");
-  const read = readSettingsFile(text, models);
+  const read = readSettingsFile(text, release);
   if (!read.ok)
     return refused(`${SETTINGS_FILE}, line ${read.line}`, read.problem);
-  const { wanted } = read;
-  return {
-    ok: true,
-    reviewer: tune(definition, { commit: at.commit, wanted, models }),
-  };
+  const reviewers = withEntries(release, read.reviewers, {
+    from: "settings file",
+    commit: at.commit,
+  });
+  const on = reviewers.filter(({ definition }) => definition.mode === "on");
+  return on.length > MOST_ON
+    ? refused(
+        SETTINGS_FILE,
+        `${on.length} reviewers are on, and at most ${MOST_ON} may be`,
+      )
+    : { ok: true, reviewers };
 }

@@ -52,7 +52,7 @@ const PUBLISHES: Step = {
  */
 export function reviewPullRequest(
   link: string,
-  { record, timeLimitMs }: ReviewOptions,
+  { record, reviewer, timeLimitMs }: ReviewOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { environment, cancel, tell } = surroundings;
@@ -92,6 +92,7 @@ export function reviewPullRequest(
         target,
         "--no-message",
         ...(record === undefined ? [] : [`--record=${record}`]),
+        ...(reviewer === undefined ? [] : [`--reviewer=${reviewer}`]),
         ...(timeLimitMs === undefined
           ? []
           : [`--time-limit=${timeLimitMs / 1_000}`]),

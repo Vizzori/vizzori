@@ -6,14 +6,14 @@ import {
   type RunRecord,
 } from "../record/record.ts";
 import { takePlace } from "../record/store.ts";
-import type { ReviewerDefinition } from "../reviewer/definition.ts";
-import { asReleased } from "../reviewer/reviewer.ts";
+import type { Reviewer } from "../reviewer/reviewer.ts";
 import { runReview } from "../think/runner.ts";
 import { fileFor, readPastRuns, runOf, type PastRun } from "./results.ts";
 import type { KnownBug, OldPullRequest } from "./set.ts";
 
 export interface ReplayOrder {
-  readonly definition: ReviewerDefinition;
+  /** As the service has it, whatever the old repositories have for settings. */
+  readonly reviewer: Reviewer;
   readonly pullRequests: readonly OldPullRequest[];
   /** How often each pull request is reviewed. One run says little: the next may say something else. */
   readonly runs: number;
@@ -66,7 +66,7 @@ export type OnRun = (id: string, round: number, record: RunRecord) => void;
  */
 export async function runReplay(
   connection: ModelConnection,
-  { definition, pullRequests, runs, budget, folder }: ReplayOrder,
+  { reviewer, pullRequests, runs, budget, folder }: ReplayOrder,
   cancel: AbortSignal,
   onRun: OnRun,
 ): Promise<Replayed> {
@@ -86,7 +86,7 @@ export async function runReplay(
     }),
   );
   const added: PastRun[] = [];
-  const most = definition.limits.microDollars;
+  const most = reviewer.definition.limits.microDollars;
   let left = budget;
 
   const goOn = async (): Promise<ReplayStop | undefined> => {
@@ -101,8 +101,7 @@ export async function runReplay(
         tally.next += 1;
         const end = await runReview(
           connection,
-          // What is measured is the release, whatever the old repository has for settings.
-          { head, base, reviewer: asReleased(definition) },
+          { head, base, reviewer },
           place.place,
           cancel,
         );
