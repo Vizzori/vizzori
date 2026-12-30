@@ -54,7 +54,7 @@ export function meterOf(
   cancel: AbortSignal = new AbortController().signal,
 ): RunMeter {
   return startMeter(
-    { turns: 20, timeMs: 20_000, microDollars: 1_000_000, ...limits },
+    { turns: 20, timeMs: 20_000, microDollars: 3_000_000, ...limits },
     cancel,
   );
 }

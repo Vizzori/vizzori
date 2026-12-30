@@ -3,7 +3,14 @@ import { pauseFor, type OnPause } from "../pause/pause.ts";
 import type { ModelAddress } from "./address.ts";
 import { send } from "./anthropic/send.ts";
 import type { RunMeter, Stop } from "./meter.ts";
-import { costOf, type ModelTable, type Tokens } from "./prices.ts";
+import {
+  costOf,
+  NO_TOKENS,
+  tokensIn,
+  type ModelTable,
+  type Price,
+  type Tokens,
+} from "./prices.ts";
 import {
   failed,
   type Answer,
@@ -34,8 +41,26 @@ export type Reply =
   | { readonly kind: "stopped"; readonly by: Stop }
   | ModelFailure;
 
-/** A token has three characters or more in code and in English. This one is meant to be too high. */
-const CHARACTERS_PER_TOKEN = 3;
+/** A model that has less room than this has hardly thought when it is cut off. */
+const TOKENS_AT_LEAST = 4_000;
+
+/** All that a question tells, in tokens, as high as it may get. */
+export const tokensOf = (question: Question): number =>
+  tokensIn(JSON.stringify(question));
+
+/** The question with as much room for its answer as the money allows, if that is worth asking. */
+function affordable(
+  question: Question,
+  price: Price,
+  microDollars: number,
+): Question | undefined {
+  const told = costOf(price, { ...NO_TOKENS, cacheWrite: tokensOf(question) });
+  // One millionth less: costs are rounded up.
+  const room = Math.floor(((microDollars - told - 1) * 1_000) / price.output);
+  return room >= Math.min(question.maxTokens, TOKENS_AT_LEAST)
+    ? { ...question, maxTokens: Math.min(question.maxTokens, room) }
+    : undefined;
+}
 
 /** What an answer that broke off may have cost: all it was allowed to say, and all it was told. */
 function atMost(question: Question, tokens: Tokens): Tokens {
@@ -47,9 +72,7 @@ function atMost(question: Question, tokens: Tokens): Tokens {
     ...(toldUs
       ? {}
       : {
-          cacheWrite: Math.ceil(
-            JSON.stringify(question).length / CHARACTERS_PER_TOKEN,
-          ),
+          cacheWrite: tokensOf(question),
         }),
   };
 }
@@ -75,16 +98,18 @@ export async function askModel(
   for (let attempt = 1; ; attempt += 1) {
     const stop = meter.stop();
     if (stop !== undefined) return { kind: "stopped", by: stop };
+    const asked = affordable(question, price, meter.microDollarsLeft());
+    if (asked === undefined) return { kind: "stopped", by: "money" };
 
     const started = performance.now();
     const { end, costKnown, requestId, ...sent } = await send(
       connection.address,
-      question,
+      asked,
       connection.silenceLimitMs,
       meter.signal,
     );
     const { tokens } = sent;
-    const worst = costKnown ? tokens : atMost(question, tokens);
+    const worst = costKnown ? tokens : atMost(asked, tokens);
     meter.record({
       model: question.model,
       waitedMs,
@@ -99,8 +124,13 @@ export async function askModel(
     });
     switch (end.kind) {
       case "answered":
-      case "failed":
         return end;
+      case "failed":
+        // It was cut where the money ends, and not where an answer has to.
+        return end.reason === "answer cut" &&
+          asked.maxTokens < question.maxTokens
+          ? { kind: "stopped", by: "money" }
+          : end;
       case "stopped":
         return { kind: "stopped", by: meter.stop() ?? "cancelled" };
       case "try again":

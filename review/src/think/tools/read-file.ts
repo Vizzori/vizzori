@@ -81,8 +81,10 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
             ? name
             : `${name}, which is not UTF-8: where \uFFFD stands, a character cannot be read`;
           const shown = showLines(known, text, { from, to });
-          if (shown.lines !== undefined) reach.onRead({ path, ...shown.lines });
-          return shown.answer;
+          const { answer, lines } = shown;
+          return lines === undefined
+            ? answer
+            : { ...answer, onShown: () => reach.onRead({ path, ...lines }) };
         }
       }
     },

@@ -1,17 +1,22 @@
 import type { KeyMask } from "../finding/clean/keys.ts";
 import { showInvisible } from "../finding/untrusted.ts";
-import { askModel, type ModelConnection, type Reply } from "../model/ask.ts";
+import {
+  askModel,
+  tokensOf,
+  type ModelConnection,
+  type Reply,
+} from "../model/ask.ts";
 import type { RunMeter, Stop } from "../model/meter.ts";
 import {
   failed,
   type Message,
   type ModelFailure,
   type Question,
-  type ToolCall,
-  type ToolResult,
 } from "../model/question.ts";
+import { costOf, tokensIn } from "../model/prices.ts";
 import type { WhyNot } from "../record/record.ts";
 import type { AnswerForm } from "./answer-form.ts";
+import { runTools } from "./tools/run-tools.ts";
 import type { Tool, ToolAnswer } from "./tools/tool.ts";
 
 /** What an agent is asked to do, with what, and in what form it answers. */
@@ -24,7 +29,27 @@ export interface Task<T> extends Omit<
   readonly tools: readonly Tool[];
   readonly form: AnswerForm<T>;
   readonly mask: KeyMask;
+  readonly reading?: ReadingLimit;
 }
+
+/** How long an agent may go on reading. */
+export interface ReadingLimit {
+  /** Asked with what it would cost to show what was read, and to hear the end after that. */
+  readonly allows: (microDollars: number) => boolean;
+  /** What the agent hears from then on. */
+  readonly refusal: ToolAnswer;
+}
+
+/** In characters, all tools of one turn together. One of them never gives as much. */
+const MAX_TOGETHER = 180_000;
+
+const TOO_MUCH: ToolAnswer = {
+  ok: false,
+  text: "This is too much together with the other answers of this turn, so it is not shown. Call this tool again, with fewer others at once.",
+};
+
+/** What an answer needs in most cases, thinking included. */
+const TOKENS_TO_END = 8_000;
 
 /**
  * So often a model is told that nothing more comes. When it then calls a tool once more, the conversation
@@ -48,7 +73,7 @@ export type ConversationEnd<T> =
  */
 export async function converse<T>(
   connection: ModelConnection,
-  { texts, form, mask, ...task }: Task<T>,
+  { texts, form, mask, reading, ...task }: Task<T>,
   meter: RunMeter,
 ): Promise<ConversationEnd<T>> {
   const show = (text: string): string => showInvisible(mask.hideNamed(text));
@@ -65,25 +90,25 @@ export async function converse<T>(
           "it calls tools, and there is nothing left to read",
         );
       const { answer } = reply;
-      const results = await runTools(
+      messages.push({ kind: "answer", answer });
+      const soFar = tokensOf(question);
+      const refusal = (added: string): ToolAnswer | undefined => {
+        if (added.length > MAX_TOGETHER) return TOO_MUCH;
+        const tokens = soFar + tokensIn(added);
+        return reading?.allows(costToGoOn(connection, task, tokens)) === false
+          ? reading.refusal
+          : undefined;
+      };
+      const ran = await runTools(
         task.tools,
         answer.toolCalls,
+        { show, refusal },
         meter.signal,
       );
-      if (results === "stopped")
+      if (ran === "stopped")
         return { kind: "stopped", by: meter.stop() ?? "cancelled" };
-      if (results.some(({ over }) => over === true)) toldItIsOver += 1;
-      messages.push(
-        { kind: "answer", answer },
-        {
-          kind: "tool results",
-          results: results.map(({ callId, ok, text }) => ({
-            callId,
-            ok,
-            text: show(text),
-          })),
-        },
-      );
+      if (ran.over) toldItIsOver += 1;
+      messages.push({ kind: "tool results", results: ran.results });
       continue;
     }
     const read = readWith(form, reply);
@@ -93,6 +118,22 @@ export async function converse<T>(
     if (unreadable >= Math.min(read.most, connection.paidAttempts))
       return read.end;
   }
+}
+
+/** The next answer, and one more, in case the agent wants to read on and hears that it may not. */
+function costToGoOn(
+  { models }: ModelConnection,
+  { model, maxTokens }: Pick<Question, "model" | "maxTokens">,
+  tokens: number,
+): number {
+  const price = models.priceOf(model);
+  if (price === undefined) return Infinity;
+  return costOf(price, {
+    input: 0,
+    cacheWrite: tokens,
+    cacheRead: tokens,
+    output: 2 * Math.min(maxTokens, TOKENS_TO_END),
+  });
 }
 
 /** The end, or one after which the question is worth asking again, so many times at most. */
@@ -119,50 +160,6 @@ function readWith<T>(
         end: failed("answer unreadable", read.problem),
         most: read.onceMore === true ? 2 : Infinity,
       };
-}
-
-/** So many tools work at the same time. Each may be a process of git. */
-const AT_ONCE = 4;
-
-type ToolEnd = ToolResult & Pick<ToolAnswer, "over">;
-
-async function runTools(
-  tools: readonly Tool[],
-  calls: readonly ToolCall[],
-  signal: AbortSignal,
-): Promise<readonly ToolEnd[] | "stopped"> {
-  const results: ToolEnd[] = [];
-  try {
-    for (let from = 0; from < calls.length; from += AT_ONCE) {
-      const together = calls.slice(from, from + AT_ONCE);
-      results.push(
-        ...(await Promise.all(
-          together.map((call) => runTool(tools, call, signal)),
-        )),
-      );
-    }
-    return results;
-  } catch (error) {
-    if (signal.aborted) return "stopped";
-    throw error;
-  }
-}
-
-async function runTool(
-  tools: readonly Tool[],
-  { id, name, input }: ToolCall,
-  signal: AbortSignal,
-): Promise<ToolEnd> {
-  const tool = tools.find((one) => one.name === name);
-  if (tool === undefined) {
-    const known = tools.map((one) => one.name).join(", ");
-    return {
-      callId: id,
-      ok: false,
-      text: `There is no tool ${name}. There are: ${known}.`,
-    };
-  }
-  return { callId: id, ...(await tool.run(input, signal)) };
 }
 
 /** What an exception in the middle of a run means for its record. */

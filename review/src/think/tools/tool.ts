@@ -4,6 +4,8 @@ export interface ToolAnswer {
   readonly text: string;
   /** No tool will give anything any more, so the model has to answer. */
   readonly over?: true;
+  /** Called when the model really gets it. */
+  readonly onShown?: () => void;
 }
 
 interface Values {

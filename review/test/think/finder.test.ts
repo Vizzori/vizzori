@@ -676,9 +676,62 @@ describe("REVIEW-LIMITS: the first agent leaves enough for the second one", () =
     });
     const { run, connection } = await fakeModel([dear, answer()]);
 
-    await proposeFindings(connection, await divides(), meterOf());
+    await proposeFindings(
+      connection,
+      await divides(),
+      meterOf({ microDollars: 1_000_000 }),
+    );
 
     expect(toldIn(run)).toEqual([false, true]);
+  });
+
+  test("money, with the change and what was read, before it is paid for", async () => {
+    // Six calls in one turn: $0.45 at most for all of them, and there is $0.46 for the first agent.
+    const long = `${"const a = b + c; ".repeat(3)}\n`.repeat(6_000);
+    const input = await reviewOf({}, { "long.ts": long });
+    const all: Step = {
+      kind: "answer",
+      parts: Array.from({ length: 6 }, (_, at) => ({
+        tool: "read_file",
+        input: { path: "long.ts", from_line: at * 1_000 + 1 },
+      })),
+    };
+    const { run, connection } = await fakeModel([all, answer()]);
+
+    const { stoppedEarly } = await proposeFindings(
+      connection,
+      input,
+      meterOf({ microDollars: 700_000 }),
+    );
+
+    expect(toldIn(run)).toEqual([false, true]);
+    expect(textIn(run.requests()[1]?.body).length).toBeLessThan(200_000);
+    expect(stoppedEarly).toBe(true);
+  });
+
+  test("one turn gets no more than one can read, and the rest does not count as read", async () => {
+    const files = Object.fromEntries(
+      ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"].map((path) => [
+        path,
+        `${"a".repeat(50)}\n`.repeat(950),
+      ]),
+    );
+    const input = await reviewOf({}, files);
+    const all: Step = {
+      kind: "answer",
+      parts: Object.keys(files).map((path) => ({
+        tool: "read_file",
+        input: { path },
+      })),
+    };
+    const { run, connection } = await fakeModel([all, answer()]);
+
+    await proposeFindings(connection, input, meterOf());
+
+    const second = textIn(run.requests()[1]?.body);
+    expect(second.match(/lines 1-950 of 950/g)).toHaveLength(3);
+    expect(second.match(/too much together with the other/g)).toHaveLength(2);
+    expect(toldIn(run)).toEqual([false, false]);
   });
 
   test("time", async () => {

@@ -19,9 +19,17 @@ export async function verifyFindings(
   findings: readonly Finding[],
   meter: RunMeter,
 ): Promise<readonly VerifiedFinding[]> {
-  const verify = async (finding: Finding): Promise<Verification> => {
+  const verify = async (
+    finding: Finding,
+    waiting: number,
+  ): Promise<Verification> => {
     try {
-      const end = await verifyFinding(connection, input, finding, meter);
+      const end = await verifyFinding(
+        connection,
+        { ...input, waiting },
+        finding,
+        meter,
+      );
       if (end.kind !== "answered") return notVerified(end);
       const { why, verdict } = end.value;
       return { kind: verdict, why: { untrusted: why }, answeredBy: end.model };
@@ -32,9 +40,11 @@ export async function verifyFindings(
 
   const verified: VerifiedFinding[] = [];
   let over: WhyNot | undefined;
-  for (const finding of findings) {
+  for (const [at, finding] of findings.entries()) {
     const verification =
-      over === undefined ? await verify(finding) : notVerified(over);
+      over === undefined
+        ? await verify(finding, findings.length - at)
+        : notVerified(over);
     if (verification.kind === "not verified" && endsAll(verification.because))
       over = verification.because;
     verified.push({ finding, verification });
