@@ -5,6 +5,8 @@ import type { ReviewerDefinition } from "./definition.ts";
 /** Where one value came from. */
 export type Source =
   | { readonly from: "release" }
+  /** Whoever runs vizzori decided it. */
+  | { readonly from: "service settings" }
   | { readonly from: "settings file" }
   /** The file asked for more than the release allows. In the unit of the value. */
   | { readonly from: "ceiling"; readonly asked: number }
@@ -18,6 +20,8 @@ export interface Sources {
   readonly model: Source;
   /** One for each pattern. */
   readonly paths: readonly Source[];
+  /** One for each pattern. */
+  readonly closedPaths: readonly Source[];
   readonly maxFindings: Source;
   readonly limits: { readonly [Name in keyof RunLimits]: Source };
 }
@@ -38,6 +42,7 @@ export function asReleased(definition: ReviewerDefinition): Reviewer {
       mode: RELEASE,
       model: RELEASE,
       paths: definition.paths.map(() => RELEASE),
+      closedPaths: definition.closedPaths.map(() => RELEASE),
       maxFindings: RELEASE,
       limits: { turns: RELEASE, timeMs: RELEASE, microDollars: RELEASE },
     },

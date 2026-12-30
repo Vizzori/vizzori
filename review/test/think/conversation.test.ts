@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { startMask } from "../../src/finding/clean/keys.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import type { AnswerForm } from "../../src/think/answer-form.ts";
 import { converse, type Task } from "../../src/think/conversation.ts";
@@ -12,7 +13,7 @@ import {
   type AnswerStep,
 } from "../model/fake.ts";
 import { MODEL } from "../model/names.ts";
-import { GIT, makeRepository } from "./repository.ts";
+import { EVERYTHING, GIT, makeRepository } from "./repository.ts";
 
 const call = (
   tool: string,
@@ -43,6 +44,7 @@ function taskWith(
     texts: [text],
     tools,
     form: ANY_TEXT,
+    mask: startMask(),
   };
 }
 
@@ -57,7 +59,7 @@ async function toolsOver(
     new AbortController().signal,
   );
   if (!opened.ok) throw new Error(opened.reason);
-  return readOnlyTools(opened.snapshot, () => {});
+  return readOnlyTools(opened.snapshot, [], EVERYTHING);
 }
 
 /** What the model received, one body per request. */
@@ -114,7 +116,7 @@ describe("the reviewer talks to the model and reads code in between", () => {
     expect(meter.spent().turns).toBe(3);
   });
 
-  test("ARCH-SINGLE-EGRESS: a request carries the agreed fields and our three tools", async () => {
+  test("ARCH-SINGLE-EGRESS: a request carries the agreed fields and our four tools", async () => {
     const tools = await toolsOver({ "a.ts": "1\n" });
     const fake = await fakeModel([call("list_files", {}), say("done")]);
 
@@ -133,7 +135,7 @@ describe("the reviewer talks to the model and reads code in between", () => {
       ]);
       // A tool of the provider has a type. Ours have only these fields.
       expect(body.tools.map((tool) => Object.keys(tool).toSorted())).toEqual(
-        Array(3).fill(["description", "input_schema", "name"]),
+        Array(4).fill(["description", "input_schema", "name"]),
       );
     }
   });

@@ -1,5 +1,6 @@
-import { modelNamed, MODEL_NAMES } from "../model/prices.ts";
+import type { ModelTable } from "../model/prices.ts";
 import {
+  listOf,
   maybe,
   oneOf,
   someOf,
@@ -12,11 +13,20 @@ import {
 
 export const MODE = oneOf(["on", "off"]);
 
-export const MODEL: Check<string> = {
-  called: `one of ${MODEL_NAMES.join(", ")}`,
+/** Of a reviewer. It stands in the message and becomes a part of file names. */
+export const NAME: Check<string> = {
+  called: "a name of small letters, digits and dashes, at most 40",
   holds: (value): value is string =>
-    typeof value === "string" && modelNamed(value) !== undefined,
+    typeof value === "string" &&
+    value.length <= 40 &&
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value),
 };
+
+export const modelIn = (models: ModelTable): Check<string> => ({
+  called: `one of ${models.names.join(", ")}`,
+  holds: (value): value is string =>
+    typeof value === "string" && models.modelNamed(value) !== undefined,
+});
 
 /**
  * Patterns for git, from the root of the repository. One that begins with `!` leaves files out. Git
@@ -29,6 +39,13 @@ export const PATHS = someOf<string>({
     /^!?[^!/]/.test(value) &&
     !value.includes("\0") &&
     !/\/\/|(^!?|\/)\.\.?(\/|$)/.test(value),
+});
+
+/** Patterns of files that no model may see. Such a list only grows, so `!` has no meaning in it. */
+export const CLOSED_PATHS: Check<readonly string[]> = listOf<string>({
+  called: "a pattern such as **/.env, and none that begins with !",
+  holds: (value): value is string =>
+    PATHS.holds([value]) && typeof value === "string" && !value.startsWith("!"),
 });
 
 export interface WrittenLimits {

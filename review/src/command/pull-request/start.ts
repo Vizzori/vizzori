@@ -3,7 +3,12 @@ import { readHostAccess } from "../../host/address.ts";
 import { runStage, type StageEnd } from "../../stage/stage.ts";
 import { gitOf, messageOf, type Answer, type Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
-import { didNotHappen, orWhyNot, readTools } from "../review/conduct.ts";
+import {
+  didNotHappen,
+  orWhyNot,
+  readTools,
+  SERVICE_SETTINGS,
+} from "../review/conduct.ts";
 import { MESSAGE_SOURCE, optionsFor } from "./message-source.ts";
 
 /** What a step gets from the environment. Everything else stays with the process that starts it. */
@@ -24,6 +29,7 @@ const FOR_EVERY_STEP = [
   "VIZZORI_HOST_URL",
   "VIZZORI_FETCH_MINUTES",
   ALLOW_HTTP,
+  SERVICE_SETTINGS,
 ];
 
 interface Step {
@@ -48,7 +54,7 @@ const PUBLISHES: Step = {
  */
 export function reviewPullRequest(
   link: string,
-  { record, timeLimitMs }: ReviewOptions,
+  { record, reviewer, timeLimitMs }: ReviewOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { environment, cancel, tell } = surroundings;
@@ -90,6 +96,7 @@ export function reviewPullRequest(
         target,
         "--no-message",
         ...(record === undefined ? [] : [`--record=${record}`]),
+        ...(reviewer === undefined ? [] : [`--reviewer=${reviewer}`]),
         ...(timeLimitMs === undefined
           ? []
           : [`--time-limit=${timeLimitMs / 1_000}`]),

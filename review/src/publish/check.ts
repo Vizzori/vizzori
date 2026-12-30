@@ -27,6 +27,8 @@ export interface Identified extends Linked {
 export interface Measure extends CodePlace {
   /** What the reviewer may report. */
   readonly kinds: readonly Kind[];
+  /** Patterns of files nobody may show. */
+  readonly closed: readonly string[];
   readonly linkToLines: Lookup["linkToLines"];
 }
 
@@ -37,7 +39,7 @@ export interface Measure extends CodePlace {
  */
 export async function checkAgain(
   record: Told,
-  { kinds, linkToLines, ...place }: Measure,
+  { kinds, closed, linkToLines, ...place }: Measure,
   signal: AbortSignal,
 ): Promise<LastCheck> {
   const opened = await openFetched(record.head, place, signal);
@@ -47,7 +49,7 @@ export async function checkAgain(
   const { selection, findings, settings } = record;
   const all = [...selection.shown, ...selection.leftOut];
   if (all.length === 0) return { ok: true, found: [], withheld: 0 };
-  const from = { base, paths: settings.paths };
+  const from = { base, paths: settings.paths, closed };
   const read = await readChange(snapshot, from, signal);
   if (!read.ok)
     return { ok: false, problem: "the change cannot be read again." };

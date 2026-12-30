@@ -1,4 +1,7 @@
-const CUT = "[looks like a key]";
+import { createHash } from "node:crypto";
+
+/** What stands in its place. */
+export const CUT = "[looks like a key]";
 
 /**
  * Tokens that say by their beginning what they are. The lookbehind keeps `task-runner` from being
@@ -21,6 +24,11 @@ const KNOWN: readonly RegExp[] = [
   // npm, Hugging Face, PyPI, SendGrid
   /(?<![A-Za-z0-9])(?:npm_|hf_|pypi-)[\w-]{20,}/g,
   /(?<![A-Za-z0-9])SG\.[\w-]{16,}\.[\w-]{16,}/g,
+  // DigitalOcean, Shopify, Grafana, Vault, Docker, age, Telegram
+  /(?<![A-Za-z0-9])(?:do[opr]_v1_|shp(?:at|ca|pa|ss)_|gls?[ac]_|hv[sbr]\.|dckr_pat_)[\w+/=-]{20,}/g,
+  /(?<![A-Za-z0-9])AGE-SECRET-KEY-1[A-Z0-9]{20,}/g,
+  /(?<![A-Za-z0-9])\d{8,10}:AA[\w-]{30,}/g,
+  /(?<=hooks\.slack\.com\/services\/)[\w/]{20,}/g,
   // A JSON Web Token: three parts, and the first two are JSON.
   /(?<![A-Za-z0-9])eyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]+)?/g,
 ];
@@ -30,7 +38,7 @@ const PRIVATE_KEY =
   /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]{0,20000}?-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|(?:(?:\\[nr]|\s)*[A-Za-z0-9+/=]{20,})*)/g;
 
 /** The name of a secret, and what stands between it and the value. */
-const NAMED = String.raw`(?:pass(?:word|wd|phrase)|pwd|secret|token|credential|(?:api|access|private|signing|encryption|auth)[_-]?key)[\w-]{0,30}["'\`]?\s{0,3}(?:=>|:=|:|!?={1,3})\s{0,3}`;
+const NAMED = String.raw`(?:pass(?:word|wd|phrase)|pwd|secret|token|credential|(?:api|access|account|private|signing|encryption|auth)[_-]?key)[\w-]{0,30}["'\`]?\s{0,3}(?:=>|:=|:|!?={1,3})\s{0,3}`;
 
 /** A value in quotation marks is a value, whatever it looks like. */
 const NAMED_QUOTED = new RegExp(
@@ -52,6 +60,10 @@ const IN_ADDRESS =
 
 const LONG_WORD = /[A-Za-z0-9]{20,}/g;
 
+/** A line from the middle of a key, of which nobody sees the beginning. */
+const LINE_OF_KEY =
+  /(?<=^[\s"'`+]{0,40})[A-Za-z0-9+/]{60,}={0,2}(?=[\s"'`+,;\\n]{0,8}$)/gm;
+
 /**
  * Cuts out what looks like a key. It is a net and no proof: a password of plain words, with no name
  * beside it, looks like any other text.
@@ -59,18 +71,67 @@ const LONG_WORD = /[A-Za-z0-9]{20,}/g;
  * It rather cuts too much. A person can look up what is missing here in the record, and nobody can
  * take back a key that stood in a pull request.
  */
-export function withoutKeys(text: string): string {
-  const cut = KNOWN.reduce(
-    (rest, shape) => rest.replace(shape, CUT),
-    text.replace(PRIVATE_KEY, CUT),
+export const withoutKeys = (text: string): string =>
+  words(
+    named(text, () => CUT),
+    () => CUT,
   );
-  return cut
-    .replace(NAMED_QUOTED, `$1$2${CUT}$2`)
-    .replace(NAMED_BARE, `$1${CUT}`)
-    .replace(IN_HEADER, `$1${CUT}`)
-    .replace(IN_ADDRESS, `$1${CUT}`)
-    .replace(LONG_WORD, (word) => (looksRandom(word) ? CUT : word));
+
+/** Hides what looks like a key from a model, and counts it. It keeps nothing of it. */
+export interface KeyMask {
+  /** For code. As many lines come out as went in, so every line keeps its number. */
+  hide(text: string): string;
+  /**
+   * For whole texts of ours, with names of files in them. It leaves words alone that only look like
+   * chance: such a name must stay as it is, or no tool finds the file.
+   */
+  hideNamed(text: string): string;
+  /** How many different ones there were. */
+  count(): number;
 }
+
+export function startMask(): KeyMask {
+  const seen = new Set<string>();
+  const cut = (key: string): string => {
+    seen.add(createHash("sha256").update(key).digest("base64"));
+    return CUT + "\n".repeat(key.split("\n").length - 1);
+  };
+  return {
+    hide: (text) => words(named(text, cut), cut),
+    hideNamed: (text) => named(text, cut),
+    count: () => seen.size,
+  };
+}
+
+type Cut = (key: string) => string;
+
+/** What its form, or the name beside it, gives away. */
+function named(text: string, cut: Cut): string {
+  /** The part that is no secret stays. */
+  const after = (whole: string, name: string): string =>
+    name + cut(whole.slice(name.length));
+  return KNOWN.reduce(
+    (rest, shape) => rest.replace(shape, cut),
+    text.replace(PRIVATE_KEY, cut),
+  )
+    .replace(
+      NAMED_QUOTED,
+      (whole: string, name: string, quote: string) =>
+        name + quote + cut(whole.slice(name.length + 1, -1)) + quote,
+    )
+    .replace(NAMED_BARE, after)
+    .replace(IN_HEADER, after)
+    .replace(IN_ADDRESS, after);
+}
+
+const words = (text: string, cut: Cut): string =>
+  text
+    .replace(LINE_OF_KEY, (line) =>
+      /[A-Z]/.test(line) && /[a-z]/.test(line) && /\d/.test(line)
+        ? cut(line)
+        : line,
+    )
+    .replace(LONG_WORD, (word) => (looksRandom(word) ? cut(word) : word));
 
 /** Digits in many places between letters. A name such as `monthlyReport2` has them in one. */
 function looksRandom(word: string): boolean {

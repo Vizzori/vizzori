@@ -8,6 +8,11 @@ export interface Question {
   readonly maxTokens: number;
   readonly system: string;
   readonly tools: readonly OfferedTool[];
+  /**
+   * The model may call no tool in this answer. The tools stay in the question all the same: without
+   * them the provider would refuse the thinking of the answers before.
+   */
+  readonly noTools?: boolean;
   /** JSON Schema of the answer. The provider holds the model to it, except for a few rare cases. */
   readonly answerSchema: AnswerSchema;
   /**

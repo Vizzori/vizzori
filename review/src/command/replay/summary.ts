@@ -26,6 +26,7 @@ export function summaryOf(
     ]),
     "",
     ...verdictsIn(all),
+    ...missingIn(all),
     ...resultOf(compared.pullRequests, runs),
     ...waitingIn(compared.pullRequests, marksFile),
     ...(all.length === 0 ? [] : [priceOfRun(all)]),
@@ -41,6 +42,16 @@ function verdictsIn(runs: readonly PastRun[]): readonly string[] {
   return [
     `The second agent looked at ${count(all.length, "proposed finding")}: ${numbered(all.toSorted())}.${leftOut === 0 ? "" : ` The limit left out ${leftOut} of them.`}`,
   ];
+}
+
+/** When it is in nearly every run, nobody reads it any more, and the task has to change. */
+function missingIn(runs: readonly PastRun[]): readonly string[] {
+  const lacking = runs.filter(({ missing }) => missing.length > 0);
+  return lacking.length === 0
+    ? []
+    : [
+        `In ${lacking.length} of ${count(runs.length, "run")} the reviewer lacked something: ${numbered(lacking.flatMap(({ missing }) => missing).toSorted())}.`,
+      ];
 }
 
 function lineOf(

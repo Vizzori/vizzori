@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Selected } from "../finding/finding.ts";
+import type { Need } from "../finding/missing.ts";
 import { readRecord, type Told } from "../record/read.ts";
 import { happened, type Verification } from "../record/record.ts";
 import { settingsOf, type ReviewerDefinition } from "../reviewer/definition.ts";
@@ -19,6 +20,8 @@ export interface PastRun {
   readonly leftOut: number;
   /** What it made of each proposed finding. */
   readonly verdicts: readonly Verification["kind"][];
+  /** What it said it lacked. */
+  readonly missing: readonly Need[];
   readonly microDollars: number;
   readonly costKnown: boolean;
 }
@@ -83,6 +86,7 @@ export function runOf(record: Told, number: number): PastRun {
     findings: selection.shown,
     leftOut: selection.leftOut.length,
     verdicts: record.findings.map(({ verification }) => verification.kind),
+    missing: (record.missing ?? []).map(({ what }) => what),
     microDollars,
     costKnown,
   };

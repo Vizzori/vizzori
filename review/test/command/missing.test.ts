@@ -40,7 +40,8 @@ test("REVIEW-MISSING: beside a finding stands what the reviewer lacked, for whic
 
   expect(ended.code).toBe(0);
   expect(ended.out).toContain(DIVISION.problem);
-  expect(ended.out).toContain(NOT_ALL);
+  // It lacked nothing that puts this finding in doubt, so nobody is told so at the top.
+  expect(ended.out).not.toContain(NOT_ALL);
   expect(ended.out).toContain(
     [
       "",
@@ -71,6 +72,15 @@ test("REVIEW-MISSING: no findings, and right below that the reviewer did not see
   expect(out).toContain(
     `${HEADING}\n- something has to be run\n   ${A_TEST.why}\n`,
   );
+});
+
+test("REVIEW-MISSING: a file it could not read stands at the top, also beside a finding", async () => {
+  const file = { ...ROUNDING, what: "file" };
+  const desk = await deskWith([answer([file], DIVISION), YES]);
+
+  const { out } = await desk.review();
+
+  expect(out).toContain(`confirmed it.\n${NOT_ALL}`);
 });
 
 test.each([

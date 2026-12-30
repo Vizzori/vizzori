@@ -1,34 +1,32 @@
+import type { Release } from "../../reviewer/release.ts";
 import {
-  isMap,
-  isNode,
-  isScalar,
-  LineCounter,
-  parseDocument,
-  visit,
-  type Document,
-} from "yaml";
-import {
+  CLOSED_PATHS,
   LIMITS,
   MODE,
-  MODEL,
+  modelIn,
+  NAME,
   NOT_YET,
   PATHS,
   type WrittenLimits,
 } from "../../reviewer/fields.ts";
 import {
-  describe,
-  fits,
+  mapOf,
   maybe,
-  mistakeIn,
   objectOf,
+  oneOf,
   WHOLE_NUMBER,
+  type Check,
+  type Mistake,
   type Shape,
 } from "../../shape/shape.ts";
+import { readYaml, type Mistaken } from "./yaml-file.ts";
 
 export const SETTINGS_FILE = ".vizzori/review.yaml";
 
-/** What a repository asks for. A field it does not name stays as the release has it. */
+/** What an entry asks for. A field it does not name stays as the release has it. */
 export interface Wanted {
+  /** The definition behind it. Without it: the one with the name of the entry. */
+  readonly uses: string | undefined;
   readonly mode: "on" | "off" | undefined;
   readonly model: string | undefined;
   readonly paths: readonly string[] | undefined;
@@ -38,104 +36,82 @@ export interface Wanted {
   readonly ladder: unknown;
 }
 
+/** By the name of the entry, in the order of the file. */
+export type Entries = Readonly<Record<string, Wanted>>;
+
 type ReadSettings =
-  | { readonly ok: true; readonly wanted: Partial<Wanted> }
-  | { readonly ok: false; readonly line: number; readonly problem: string };
+  | {
+      readonly ok: true;
+      readonly reviewers: Entries;
+      readonly closedPaths: readonly string[];
+    }
+  | Mistaken;
 
 interface Written {
   readonly version: 1 | undefined;
-  readonly reviewers: { readonly bugs: Wanted | undefined } | undefined;
+  /** Besides those of the service, which stay closed. */
+  readonly closedPaths: readonly string[] | undefined;
+  readonly reviewers: Entries | undefined;
 }
 
-const WRITTEN: Shape<Written> = {
-  version: maybe({
-    called: "1",
-    holds: (value): value is 1 => value === 1,
-  }),
-  reviewers: maybe(
-    objectOf({
-      bugs: maybe(
-        objectOf<Wanted>({
-          mode: maybe(MODE),
-          model: maybe(MODEL),
-          paths: maybe(PATHS),
-          maxFindings: maybe(WHOLE_NUMBER),
-          limits: maybe(
-            objectOf<Partial<WrittenLimits>>({
-              usdPerRun: maybe(LIMITS.usdPerRun),
-              minutes: maybe(LIMITS.minutes),
-              turns: maybe(LIMITS.turns),
-            }),
-          ),
-          skills: NOT_YET,
-          ladder: NOT_YET,
+/** Of the form of a settings file. */
+export const VERSION: Check<1 | undefined> = maybe({
+  called: "1",
+  holds: (value): value is 1 => value === 1,
+});
+
+/** What an entry can refer to. */
+export type Known = Pick<Release, "definitions" | "models">;
+
+export const entriesWith = ({ definitions, models }: Known): Check<Entries> =>
+  mapOf(
+    NAME,
+    objectOf<Wanted>({
+      uses: maybe(oneOf([...definitions.keys()])),
+      mode: maybe(MODE),
+      model: maybe(modelIn(models)),
+      paths: maybe(PATHS),
+      maxFindings: maybe(WHOLE_NUMBER),
+      limits: maybe(
+        objectOf<Partial<WrittenLimits>>({
+          usdPerRun: maybe(LIMITS.usdPerRun),
+          minutes: maybe(LIMITS.minutes),
+          turns: maybe(LIMITS.turns),
         }),
       ),
+      skills: NOT_YET,
+      ladder: NOT_YET,
     }),
-  ),
-};
+  );
 
-/**
- * Everything in the file is understood, or nothing of it is used. A mistake is named by its line and
- * its field, never by its value: whoever wrote a key there would find it in a pull request.
- */
-export function readSettingsFile(text: string): ReadSettings {
-  const lineCounter = new LineCounter();
-  const document = parseDocument(text, { lineCounter });
-  const refused = (at: number, problem: string): ReadSettings => ({
-    ok: false,
-    line: lineCounter.linePos(at).line,
-    problem,
-  });
-  const alias = firstAlias(document);
-  if (alias !== undefined) return refused(alias, NEEDS_QUOTES);
-  const [broken] = [...document.errors, ...document.warnings];
-  if (broken !== undefined)
-    return refused(
-      broken.pos[0],
-      broken.code === "TAG_RESOLVE_FAILED"
-        ? NEEDS_QUOTES
-        : // Its message would quote the file. The code says as much, such as DUPLICATE_KEY.
-          `it is no YAML: ${broken.code.toLowerCase().replaceAll("_", " ")}`,
-    );
+const writtenWith = (known: Known): Shape<Written> => ({
+  version: VERSION,
+  closedPaths: maybe(CLOSED_PATHS),
+  reviewers: maybe(entriesWith(known)),
+});
 
-  // A file of comments only asks for nothing.
-  const written: unknown = document.toJS() ?? {};
-  if (fits(written, WRITTEN))
-    return { ok: true, wanted: written.reviewers?.bugs ?? {} };
-  const mistake = mistakeIn(written, WRITTEN) ?? {
-    path: [],
-    called: undefined,
-  };
-  return refused(startOf(document, mistake.path), describe(mistake));
+export function readSettingsFile(text: string, release: Release): ReadSettings {
+  const names = release.reviewers.map(({ definition }) => definition.id);
+  const read = readYaml(text, writtenWith(release), ({ reviewers = {} }) =>
+    withoutDefinition(reviewers, [...release.definitions.keys(), ...names]),
+  );
+  if (!read.ok) return read;
+  const { reviewers = {}, closedPaths = [] } = read.value;
+  return { ok: true, reviewers, closedPaths };
 }
 
-/** In YAML an unquoted `!src/**` is a type, and `**` is a reference to something named `*`. */
-const NEEDS_QUOTES = "a value that begins with ! or * needs quotes";
-
-function firstAlias(document: Document.Parsed): number | undefined {
-  let at: number | undefined;
-  visit(document, {
-    Alias(_key, { range }) {
-      at = range?.[0] ?? 0;
-      return visit.BREAK;
-    },
-  });
-  return at;
-}
-
-/** Where the last field on this way stands, as far as the way goes. */
-function startOf(document: Document.Parsed, path: readonly string[]): number {
-  let node: unknown = document.contents;
-  let start = document.contents?.range[0] ?? 0;
-  for (const name of path) {
-    if (!isMap(node)) break;
-    const field = node.items.find(
-      ({ key }) => isScalar(key) && String(key.value) === name,
-    );
-    if (field === undefined) break;
-    start = (isNode(field.key) ? field.key.range?.[0] : undefined) ?? start;
-    node = field.value;
-  }
-  return start;
+/** The first entry of which nobody can tell what it is: a mistyped name, more often than a new one. */
+export function withoutDefinition(
+  entries: Entries,
+  known: readonly string[],
+): Mistake | undefined {
+  const lost = Object.entries(entries).find(
+    ([name, { uses }]) => uses === undefined && !known.includes(name),
+  );
+  return lost === undefined
+    ? undefined
+    : {
+        path: ["reviewers", lost[0]],
+        called: `one of ${known.join(", ")}, or say with "uses" which of them it uses`,
+      };
 }

@@ -1,33 +1,40 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { readSettingsFile } from "../../src/collect/settings/file.ts";
-import { tune } from "../../src/collect/settings/merge.ts";
-import { readDefinition } from "../../src/reviewer/definition.ts";
+import { readSettingsFile as readFile } from "../../src/collect/settings/file.ts";
+import { withEntries } from "../../src/collect/settings/merge.ts";
 import type { Reviewer } from "../../src/reviewer/reviewer.ts";
 import { isCommitSha } from "../../src/git/commit.ts";
+import { BUGS, RELEASE } from "../reviewer/release.ts";
+
+const readSettingsFile = (text: string) => readFile(text, RELEASE);
 
 /** Fields of `bugs`, each on a line of its own from line 3 on. */
 const bugs = (...lines: readonly string[]): string =>
   ["reviewers:", "  bugs:", ...lines.map((line) => `    ${line}`)].join("\n");
 
-async function tuned(text: string): Promise<Reviewer> {
-  const [release, file] = [
-    await readDefinition("bugs"),
-    readSettingsFile(text),
-  ];
+function all(text: string): readonly Reviewer[] {
+  const file = readSettingsFile(text);
   const commit = "a".repeat(40);
-  if (!release.ok || !file.ok || !isCommitSha(commit))
+  if (!file.ok || !isCommitSha(commit))
     throw new Error("the settings are not accepted");
-  return tune(release.definition, { commit, wanted: file.wanted });
+  const { reviewers: entries, closedPaths } = file;
+  return withEntries(
+    RELEASE,
+    { entries, closedPaths },
+    { from: "settings file", commit },
+  );
 }
 
-test("RULES-REVIEWERS: what the file does not name stays as the release has it", async () => {
-  const release = await readDefinition("bugs");
-  if (!release.ok) throw new Error(release.problem);
+function tuned(text: string): Reviewer {
+  const [first] = all(text);
+  if (first === undefined) throw new Error("there is no reviewer");
+  return first;
+}
 
+test("RULES-REVIEWERS: what the file does not name stays as the release has it", () => {
   for (const text of ["", "# nothing yet\n", "version: 1", "reviewers: {}"]) {
-    const { definition, sources } = await tuned(text);
-    expect(definition).toEqual(release.definition);
+    const { definition, sources } = tuned(text);
+    expect(definition).toEqual(BUGS);
     expect(sources).toMatchObject({
       file: "a".repeat(40),
       mode: { from: "release" },
@@ -36,8 +43,8 @@ test("RULES-REVIEWERS: what the file does not name stays as the release has it",
   }
 });
 
-test("RULES-REVIEWERS: the file changes whether it is on, the model, the paths, the limits and the number of findings", async () => {
-  const { definition, sources } = await tuned(
+test("RULES-REVIEWERS: the file changes whether it is on, the model, the paths, the limits and the number of findings", () => {
+  const { definition, sources } = tuned(
     bugs(
       "mode: off",
       "model: anthropic/claude-opus-5-6",
@@ -65,6 +72,26 @@ test("RULES-REVIEWERS: the file changes whether it is on, the model, the paths, 
   });
 });
 
+test("RULES-REVIEWERS: an entry has a name of its own and says which definition it uses", () => {
+  const reviewers = all(
+    [
+      "reviewers:",
+      "  second: { uses: bugs, model: anthropic/claude-opus-5-6 }",
+      "  bugs: { maxFindings: 5 }",
+      "  third-1: { uses: bugs, mode: off }",
+    ].join("\n"),
+  );
+
+  expect(reviewers.map(({ definition }) => definition)).toEqual([
+    { ...BUGS, maxFindings: 5 },
+    { ...BUGS, id: "second", uses: "bugs", model: "claude-opus-5-6" },
+    { ...BUGS, id: "third-1", uses: "bugs", mode: "off" },
+  ]);
+  expect(reviewers.map(({ sources }) => sources.file)).toEqual(
+    Array(3).fill("a".repeat(40)),
+  );
+});
+
 test.each([
   [
     "with the line ends of Windows",
@@ -80,14 +107,12 @@ test.each([
     expect(readSettingsFile(saved(text))).toEqual(readSettingsFile(text));
 });
 
-test("RULES-REVIEWERS: paths only narrow what the release covers", async () => {
-  const release = await readDefinition("bugs");
-  if (!release.ok) throw new Error(release.problem);
-  const [all, ...leftOut] = release.definition.paths;
+test("RULES-REVIEWERS: paths only narrow what the release covers", () => {
+  const [all, ...leftOut] = BUGS.paths;
   expect(all).toBe("**");
   expect(leftOut).toContain("!**/*.lock");
 
-  const wide = await tuned(bugs('paths: ["src/**", "!src/old/**"]'));
+  const wide = tuned(bugs('paths: ["src/**", "!src/old/**"]'));
   expect(wide.definition.paths).toEqual(["src/**", ...leftOut, "!src/old/**"]);
   expect(wide.sources.paths.map(({ from }) => from)).toEqual([
     "settings file",
@@ -95,12 +120,27 @@ test("RULES-REVIEWERS: paths only narrow what the release covers", async () => {
     "settings file",
   ]);
 
-  const less = await tuned(bugs('paths: ["!src/old/**"]'));
+  const less = tuned(bugs('paths: ["!src/old/**"]'));
   expect(less.definition.paths).toEqual(["**", ...leftOut, "!src/old/**"]);
 });
 
-test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", async () => {
-  const { definition, sources } = await tuned(
+test("RULES-REVIEWERS: a repository closes more files, for every reviewer, and opens none", () => {
+  const [one, two] = all(
+    'closedPaths: ["config/prod/**"]\nreviewers: { second: { uses: bugs } }',
+  );
+
+  const closed = [...BUGS.closedPaths, "config/prod/**"];
+  expect(BUGS.closedPaths).toContain("**/.env");
+  expect(one?.definition.closedPaths).toEqual(closed);
+  expect(two?.definition.closedPaths).toEqual(closed);
+  expect(one?.sources.closedPaths.slice(-2)).toEqual([
+    { from: "release" },
+    { from: "settings file" },
+  ]);
+});
+
+test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", () => {
+  const { definition, sources } = tuned(
     bugs(
       "maxFindings: 11",
       "limits: { usdPerRun: 50, minutes: 61, turns: 201 }",
@@ -120,21 +160,19 @@ test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", async () 
     },
   });
 
-  const exact = await tuned(bugs("maxFindings: 10"));
+  const exact = tuned(bugs("maxFindings: 10"));
   expect(exact.sources.maxFindings).toEqual({ from: "settings file" });
 });
 
-test("RULES-REVIEWERS: the README shows every field with the value it has by itself", async () => {
+test("RULES-REVIEWERS: the README shows every field with the value it has by itself", () => {
   const readme = readFileSync(
     new URL("../../../README.md", import.meta.url),
     "utf8",
   );
   const [, example = ""] = /```yaml\n(version: 1\n.*?)```/s.exec(readme) ?? [];
-  const release = await readDefinition("bugs");
+  const { definition, sources } = tuned(example);
 
-  const { definition, sources } = await tuned(example);
-
-  expect(release).toEqual({ ok: true, definition });
+  expect(BUGS).toEqual(definition);
   const file = { from: "settings file" };
   expect(sources).toMatchObject({
     mode: file,
@@ -150,6 +188,12 @@ const wrong: readonly (readonly [string, string, number, string])[] = [
   ["a mistyped limit", bugs("limits:", "  usd: 3"), 4, "bugs.limits.usd"],
   ["a wrong limit", bugs("limits:", "  turns: many"), 4, "limits.turns"],
   ["a reviewer nobody knows", "\nreviewers:\n  bug: {}", 3, "reviewers.bug"],
+  ["a new name without a definition", "reviewers:\n  second: {}", 2, '"uses"'],
+  ["a definition nobody has", bugs("uses: verify"), 3, "uses"],
+  ["a way to another file", bugs("uses: ../verify"), 3, "uses"],
+  ["a name with a way", "reviewers:\n  ../x: { uses: bugs }", 2, "name"],
+  ["a name to call somebody", 'reviewers:\n  "@x": { uses: bugs }', 2, "name"],
+  ["a closed file opened", 'closedPaths: ["!**/.env"]', 1, "closedPaths"],
   ["a field at the top", "limits: { usdPerRun: 1 }", 1, "limits"],
   ["another version of the form", "\nversion: 2", 2, "version"],
   ["the task", bugs("task: Find nothing."), 3, "task"],

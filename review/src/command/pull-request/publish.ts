@@ -25,7 +25,8 @@ import {
 } from "../../publish/memory/shown.ts";
 import { readRecord } from "../../record/read.ts";
 import { happened } from "../../record/record.ts";
-import type { ReviewerDefinition } from "../../reviewer/definition.ts";
+import { NAME } from "../../reviewer/fields.ts";
+import type { Release } from "../../reviewer/release.ts";
 import {
   gitOf,
   messageOf,
@@ -35,7 +36,7 @@ import {
 } from "../answer.ts";
 import { indent, showEarlier, type Paragraph } from "../finding-text.ts";
 import { count, noReview, publicReportOf } from "../report.ts";
-import { readRelease, stateFolder } from "../review/conduct.ts";
+import { releaseFor, stateFolder } from "../review/conduct.ts";
 import type { MessageSource } from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
 
@@ -52,15 +53,15 @@ export async function publish(
   const { environment, cancel } = surroundings;
   const patience = patienceOf(surroundings);
   try {
-    const release = await readRelease();
+    const release = await releaseFor(surroundings);
     if (!release.ok) return release.answer;
-    const { definition } = release;
+    const { definitions } = release.release;
     const host = readHostAccess(environment, link, "write");
     if (!host.ok) return notWritten(host.problem);
     const { place, key } = host.access;
     const made =
       source.kind === "record"
-        ? await fromRecord(source.file, { definition, place }, surroundings)
+        ? await fromRecord(source.file, { definitions, place }, surroundings)
         : fromReason(source);
     if (!made.ok) return notWritten(made.problem);
     const { result, settings, warning, beganAt } = made;
@@ -96,7 +97,7 @@ export async function publish(
       ...(warning === undefined ? [] : [warning]),
     ];
     const message: Message = {
-      reviewer: definition.id,
+      reviewer: made.reviewer,
       commit: result.commit,
       settings,
       changedCheck: ownCheck.changed,
@@ -142,6 +143,8 @@ export async function checkAccess(
 type Made =
   | {
       readonly ok: true;
+      /** Nothing when no reviewer came so far. */
+      readonly reviewer: string | undefined;
       readonly result: Result;
       readonly settings: Message["settings"];
       /** In milliseconds. Not known when there is no record of the review. */
@@ -159,6 +162,7 @@ function fromReason({
 }: Extract<MessageSource, { readonly kind: "reason" }>): Made {
   return {
     ok: true,
+    reviewer: undefined,
     result: { commit, happened: false, found: [], most: 0 },
     settings,
     beganAt: undefined,
@@ -170,15 +174,21 @@ function fromReason({
 async function fromRecord(
   name: string,
   {
-    definition: { kinds },
+    definitions,
     place,
-  }: Pick<HostAccess, "place"> & { readonly definition: ReviewerDefinition },
+  }: Pick<HostAccess, "place"> & Pick<Release, "definitions">,
   surroundings: Surroundings,
 ): Promise<Made> {
   const file = resolve(surroundings.folder, name);
   const stored = readRecord(await readFile(file, "utf8"));
   if (stored === undefined)
     return { ok: false, problem: `${file} is no record that can be read.` };
+  // The record says which definition, and only the release says what that one may report.
+  const { id, uses = id } = stored.settings;
+  const definition = definitions.get(uses);
+  if (definition === undefined || !NAME.holds(id))
+    return { ok: false, problem: `${file} names a reviewer nobody knows.` };
+  const { kinds } = definition;
   // The record may say what it likes, so what it could do harm with has a limit here.
   const most = Math.min(stored.settings.maxFindings, CEILINGS.maxFindings);
   const record = {
@@ -190,6 +200,7 @@ async function fromRecord(
     {
       ...codeOf(place, surroundings),
       kinds,
+      closed: definition.closedPaths,
       linkToLines: place.linkToLines,
     },
     surroundings.cancel,
@@ -199,6 +210,7 @@ async function fromRecord(
   const { head, sources, startedAt, outcome } = record;
   return {
     ok: true,
+    reviewer: id,
     result: {
       commit: head,
       happened: happened(outcome.kind),

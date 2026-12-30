@@ -9,7 +9,12 @@ export interface AnswerForm<T> {
 
 export type FormRead<T> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly problem: string };
+  | {
+      readonly ok: false;
+      readonly problem: string;
+      /** Asked again it may well come out the same, so it is not worth more than one attempt. */
+      readonly onceMore?: true;
+    };
 
 /**
  * Reads an answer that has to be one object of this shape. `words` are the fields that hold a word of
@@ -20,7 +25,7 @@ export function readAnswer<T>(
   shape: Shape<T>,
   words: readonly string[],
 ): FormRead<T> {
-  const answer = parse(text, words);
+  const answer = parseAnswer(text, words);
   return fits(answer, shape)
     ? { ok: true, value: answer }
     : {
@@ -29,7 +34,7 @@ export function readAnswer<T>(
       };
 }
 
-function parse(text: string, words: readonly string[]): unknown {
+export function parseAnswer(text: string, words: readonly string[]): unknown {
   try {
     return JSON.parse(text, (name, value: unknown) =>
       words.includes(name) && typeof value === "string"

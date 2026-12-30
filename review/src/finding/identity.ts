@@ -7,9 +7,17 @@ import type { Finding } from "./finding.ts";
  * By this a finding is known again after a push. It is made of the file, the kind and the text of the
  * lines without their spacing. So it stays when the lines move, or when the finding comes in other
  * words, and it goes when somebody writes the lines anew.
+ *
+ * Lines that tell nothing, such as a brace, are everywhere. So the nearest line that tells something
+ * counts with them: at the ends of two functions there are two defects.
  */
 export function identityOf(finding: Finding, change: Change): string {
-  const text = textsOf(finding, change).join("");
+  const lines = linesOf(finding.place, change);
+  const texts = textsOf(finding, change);
+  const near = texts.some(tells)
+    ? undefined
+    : (lines?.above.findLast(tells) ?? lines?.below.find(tells));
+  const text = [...texts, ...(near === undefined ? [] : [bare(near)])].join("");
   return hash(JSON.stringify([finding.place.path, finding.kind, text])).slice(
     0,
     32,
@@ -27,10 +35,19 @@ const MAX_MARKED = 60;
 export function marksOf(finding: Finding, change: Change): readonly string[] {
   const texts = textsOf(finding, change);
   if (texts.length > MAX_MARKED) return [];
-  return texts.map((text) =>
-    /[\p{L}\p{N}]/u.test(text) ? hash(text).slice(0, 8) : "",
-  );
+  return texts.map((text) => (tells(text) ? hash(text).slice(0, 8) : ""));
 }
+
+const tells = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
+
+/** Whether every line is the same. Lines that tell nothing are not enough for it. */
+export const areAllSame = (
+  one: readonly string[],
+  other: readonly string[],
+): boolean =>
+  telling(one) > 0 &&
+  one.length === other.length &&
+  one.every((mark, at) => mark === other[at]);
 
 /**
  * Whether both are about the same lines, or nearly: laid over each other they agree on every line they
@@ -59,7 +76,9 @@ const telling = (marks: readonly string[]): number =>
   marks.filter((mark) => mark !== "").length;
 
 const textsOf = ({ place }: Finding, change: Change): readonly string[] =>
-  (linesOf(place, change)?.texts ?? []).map((text) => text.replace(/\s+/g, ""));
+  (linesOf(place, change)?.texts ?? []).map(bare);
+
+const bare = (text: string): string => text.replace(/\s+/g, "");
 
 const hash = (text: string): string =>
   createHash("sha256").update(text).digest("hex");

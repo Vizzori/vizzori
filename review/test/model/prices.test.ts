@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { costOf, priceOf } from "../../src/model/prices.ts";
+import { costOf } from "../../src/model/prices.ts";
+import { MODELS } from "../reviewer/release.ts";
+
+const priceOf = (model: string) => MODELS.priceOf(model);
 
 const NONE = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
 

@@ -5,7 +5,7 @@ import type { Stop } from "../model/meter.ts";
 import type { Pause } from "../pause/pause.ts";
 import type { Earlier, News } from "../publish/memory/shown.ts";
 import type { Told } from "../record/read.ts";
-import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
+import { whyNotVerified, type WhyNot } from "../record/record.ts";
 import {
   indent,
   showEarlier,
@@ -13,6 +13,7 @@ import {
   showMissing,
   type Paragraph,
 } from "./finding-text.ts";
+import { REASONS, whyFailed } from "./review/why-failed.ts";
 
 /**
  * What a person reads about a run. Every number and every label comes from the record. Text of a
@@ -120,9 +121,14 @@ export function noReview(reason: string): string {
 function headline(record: Told, others: boolean): string {
   const { findings, selection, files, missing = [] } = record;
   const shown = selection.shown.length;
-  const all = files.changed.length + files.leftOut.length;
+  const { closed = [] } = files;
+  const all = files.changed.length + files.leftOut.length + closed.length;
   const what = others ? "new finding" : "finding";
   const read = `read ${files.read.length} of ${all} files.`;
+  // What stands above each message is not read any more when it matters. The list below says the rest.
+  const lackedMuch =
+    files.stoppedEarly !== true &&
+    missing.some(({ what }) => shown === 0 || what === "file");
   return [
     ...(shown === 0
       ? [`No ${what}s, ${read}`]
@@ -131,7 +137,7 @@ function headline(record: Told, others: boolean): string {
           `A second agent read the code and confirmed ${shown === 1 ? "it" : "each of them"}.`,
         ]),
     ...(files.stoppedEarly === true ? [STOPPED_EARLY] : []),
-    ...(missing.length === 0 ? [] : [LACKED]),
+    ...(lackedMuch ? [LACKED] : []),
     ...whatWasLeftOut(record),
     // Right below: a change nobody finished looking at must not pass for a clean one.
     ...tally(
@@ -165,21 +171,36 @@ function whatWasLeftOut({
  * What nobody confirmed is no defect, so this says neither where it is nor what it claims. The kind
  * is one of ours, and no word of a model.
  */
-function whatIsNotSilent({ findings }: Told): readonly string[] {
+function whatIsNotSilent({ findings, dropped }: Told): readonly string[] {
   return NEVER_SILENT.flatMap((kind) => {
+    const unchecked = dropped.filter(({ proposal }) => proposal.kind === kind);
     const verdicts = findings
       .filter(({ finding }) => finding.kind === kind)
       .map(({ verification }) => verification.kind)
       .filter((verdict) => verdict !== "confirmed");
     const number = verdicts.length;
     const what = `${kind.replace("-", " ")} finding`;
-    return number === 0
-      ? []
-      : [
-          `${count(number, what)} ${were(number)} not confirmed: ${numbered(verdicts)}. ${inTheRecord(number)}`,
-        ];
+    return [
+      ...(number === 0
+        ? []
+        : [
+            `${count(number, what)} ${were(number)} not confirmed: ${numbered(verdicts)}. ${inTheRecord(number)}`,
+          ]),
+      ...(unchecked.length === 0
+        ? []
+        : [
+            `${count(unchecked.length, what)} ${were(unchecked.length)} dropped before the second agent saw ${unchecked.length === 1 ? "it" : "them"}: ${whyDropped(unchecked)}. ${inTheRecord(unchecked.length)}`,
+          ]),
+    ];
   });
 }
+
+const whyDropped = (dropped: Told["dropped"]): string =>
+  numbered(dropped.map(({ why }) => WHY[why]));
+
+/** One that has a line of its own, by its kind. */
+const isNeverSilent = (kind: string | undefined): boolean =>
+  NEVER_SILENT.some((one) => one === kind);
 
 const were = (number: number): string => (number === 1 ? "was" : "were");
 
@@ -209,34 +230,53 @@ function whatWasProposed({ findings }: Told): string {
 }
 
 function isOff({ settings: { id }, sources: { mode } }: Told): string {
-  const where = mode.from === "release" ? "this release" : SETTINGS_FILE;
+  const where =
+    mode.from === "release"
+      ? "this release"
+      : mode.from === "service settings"
+        ? "the settings of the service"
+        : SETTINGS_FILE;
   return `${id} is off in ${where}. Nothing was reviewed.`;
 }
 
 function nothingToReview({ settings, files }: Told): string {
-  return files.leftOut.length === 0
+  if (files.leftOut.length > 0)
+    return `Nothing to review: ${settings.id} reads none of the files.`;
+  return (files.closed ?? []).length === 0
     ? "Nothing to review: no file differs."
-    : `Nothing to review: ${settings.id} reads none of the files.`;
+    : "Nothing to review: every file that differs is closed.";
 }
 
 /** What the reader has to know about the result besides the findings. */
-function notes({ settings, files, findings, dropped }: Told): string {
+function notes(record: Told): string {
+  const { settings, files, findings, dropped, maskedKeys = 0 } = record;
+  const { closed = [], closedAsked = [] } = files;
   const read = new Set(files.read);
   const notRead = files.changed.filter((path) => !read.has(path));
   const others = findings
     // Those have a line of their own.
-    .filter(({ finding }) => !NEVER_SILENT.includes(finding.kind))
+    .filter(({ finding }) => !isNeverSilent(finding.kind))
     .map(({ verification }) => verification.kind)
     .filter((kind) => kind === "refuted" || kind === "unsure");
+  const silent = dropped.filter(
+    ({ proposal }) => !isNeverSilent(proposal.kind),
+  );
   return [
     others.length === 0
       ? ""
       : `Not confirmed, and only in the record: ${numbered(others)}.`,
-    dropped.length === 0
+    silent.length === 0
       ? ""
-      : `Dropped, and only in the record: ${numbered(dropped.map(({ why }) => WHY[why]))}.`,
+      : `Dropped, and only in the record: ${whyDropped(silent)}.`,
     named("Not read", notRead),
     named(`Left out by the settings of ${settings.id}`, files.leftOut),
+    named("Closed, so no model saw it", closed),
+    closedAsked.length === 0
+      ? ""
+      : `${count(closedAsked.length, "closed file")} that a model asked for ${were(closedAsked.length)} not opened.`,
+    maskedKeys === 0
+      ? ""
+      : `${count(maskedKeys, "text")} that ${maskedKeys === 1 ? "looks" : "look"} like a key ${were(maskedKeys)} hidden from the model.`,
   ]
     .filter((line) => line !== "")
     .join("\n");
@@ -246,6 +286,7 @@ const WHY: Readonly<Record<Dropped["why"], string>> = {
   "another kind": "of another kind",
   "outside the diff": "outside the diff",
   "no failure named": "that did not say how the code fails",
+  "cannot be read": "that nobody can read",
 };
 
 /** How often each of them is there, in the order they first appear. */
@@ -303,15 +344,6 @@ function reasonWithoutDetail(why: WhyNot, record: Told): string {
     : REASONS[why.reason];
 }
 
-type Failed = Extract<Outcome, { readonly kind: "failed" }>;
-
-export function whyFailed({
-  reason,
-  detail,
-}: Pick<Failed, "reason" | "detail">): string {
-  return detail === "" ? REASONS[reason] : `${REASONS[reason]}\n${detail}`;
-}
-
 function stopped(by: Stop, { settings: { limits } }: Told): string {
   switch (by) {
     case "cancelled":
@@ -324,21 +356,6 @@ function stopped(by: Stop, { settings: { limits } }: Told): string {
       return `reached its limit of $${dollars(limits.microDollars, 2)}.`;
   }
 }
-
-const REASONS: Readonly<Record<Failed["reason"], string>> = {
-  "no answer": "the model did not answer.",
-  "asked too often": "the model gets too many requests.",
-  "budget spent": "the money for the model is spent.",
-  "pass closed": "the other side did not accept the token.",
-  "request refused": "the other side refused the request.",
-  "model refused": "the model refused to answer. No other model was asked.",
-  "answer cut": "the answer of the model was too long and has no end.",
-  "answer unreadable": "the answer of the model cannot be read.",
-  "no price": "the price of the model is not known.",
-  "no common commit": "the two sides have no commit in common.",
-  "too large": "the change is too large to read.",
-  "something broke": "something broke on the way.",
-};
 
 /** For a person who waits for the command. */
 export const aboutPause = ({ asks, until }: Pause): string =>

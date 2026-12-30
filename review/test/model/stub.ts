@@ -74,17 +74,40 @@ export interface Stub {
   stepsLeft(): number;
 }
 
+/** The answers for one agent among several that ask at the same time. */
+export interface Lane {
+  /** Every one of these texts stands in the body of its requests, and never all in those of another. */
+  readonly when: readonly string[];
+  readonly steps: readonly StubStep[];
+}
+
+/** Answers for one agent, or for each of several its own. */
+export type Script = readonly StubStep[] | readonly Lane[];
+
+const lanesOf = (script: Script): readonly Lane[] => {
+  const lanes = script.flatMap((one) => ("when" in one ? [one] : []));
+  const steps = script.flatMap((one) => ("when" in one ? [] : [one]));
+  return lanes.length > 0 ? lanes : [{ when: [], steps }];
+};
+
 /**
  * A small server in the place of the provider. It knows no model: the first request gets the first
  * step, the second one the second. A request that no step is left for is refused, so a program that
  * asks too much fails its test.
  *
+ * With lanes each agent gets its own answers, whoever asks first. A request that fits no lane, or more
+ * than one, is refused as well: a test must not pass by luck.
+ *
  * What `aside` has an answer for takes no step and is not in the list of requests.
  */
 export async function startStub(
-  steps: readonly StubStep[],
+  script: Script,
   aside: (body: string) => StubStep | undefined = () => undefined,
 ): Promise<Stub> {
+  const lanes = lanesOf(script).map((lane) => ({
+    ...lane,
+    left: [...lane.steps],
+  }));
   const asked: Asked[] = [];
   let open = 0;
   const server = createServer((request, response) => {
@@ -98,8 +121,17 @@ export async function startStub(
       const body = Buffer.concat(chunks).toString("utf8");
       const answered = aside(body);
       if (answered !== undefined) return void play(answered, response);
-      const step = steps[asked.length];
+      const fitting = lanes.filter(({ when }) =>
+        when.every((text) => body.includes(text)),
+      );
       asked.push({ headers: request.headers, body: JSON.parse(body) });
+      if (fitting.length !== 1)
+        return refuse(
+          response,
+          400,
+          `${fitting.length} lanes fit this request`,
+        );
+      const step = fitting[0]?.left.shift();
       return step === undefined
         ? refuse(response, 400, "no step is left for this request")
         : void play(step, response);
@@ -119,7 +151,7 @@ export async function startStub(
     url: `http://127.0.0.1:${address.port}`,
     requests: () => [...asked],
     waiting: () => open,
-    stepsLeft: () => Math.max(0, steps.length - asked.length),
+    stepsLeft: () => lanes.reduce((sum, { left }) => sum + left.length, 0),
   };
 }
 

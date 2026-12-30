@@ -20,7 +20,10 @@ export function checkProposal(
   { kinds, change }: Allowed,
 ):
   | { readonly ok: true; readonly finding: Finding }
-  | { readonly ok: false; readonly why: Dropped["why"] } {
+  | {
+      readonly ok: false;
+      readonly why: Exclude<Dropped["why"], "cannot be read">;
+    } {
   const kind = kinds.find((one) => one === proposal.kind);
   const { failure } = proposal;
   if (kind === undefined) return { ok: false, why: "another kind" };
@@ -31,23 +34,36 @@ export function checkProposal(
   return { ok: true, finding: { ...proposal, kind, failure } };
 }
 
-/** The file and the text of the lines. Nothing when they are not all in one piece of the diff. */
+/**
+ * The file, the text of the lines, and what stands above and below them in the same piece. Nothing when they are not all in one piece of the diff.
+ */
 export function linesOf(
   { path, side, from, to }: Place,
   { files }: Change,
 ):
-  | { readonly file: ChangedFile; readonly texts: readonly string[] }
+  | {
+      readonly file: ChangedFile;
+      readonly texts: readonly string[];
+      readonly above: readonly string[];
+      readonly below: readonly string[];
+    }
   | undefined {
   const file = files.find((one) => showInvisible(shownPath(one.path)) === path);
   if (file === undefined) return undefined;
   for (const hunk of file.hunks) {
     // Within a piece no line is missing, so there are as many as the numbers say.
-    const lines = hunk.filter((line) => {
-      const number = numberOn(side, line);
-      return number !== undefined && from <= number && number <= to;
-    });
-    if (lines.length > 0 && lines.length === to - from + 1)
-      return { file, texts: lines.map(({ text }) => text) };
+    const own = hunk.filter((line) => numberOn(side, line) !== undefined);
+    const start = own.findIndex((line) => numberOn(side, line) === from);
+    const end = own.findIndex((line) => numberOn(side, line) === to);
+    if (start === -1 || end < start) continue;
+    const textsOf = (lines: readonly DiffLine[]) =>
+      lines.map(({ text }) => text);
+    return {
+      file,
+      texts: textsOf(own.slice(start, end + 1)),
+      above: textsOf(own.slice(0, start)),
+      below: textsOf(own.slice(end + 1)),
+    };
   }
   return undefined;
 }

@@ -1,3 +1,4 @@
+import { without, type ClosedFiles } from "./change/closed.ts";
 import type { CommitSha } from "./commit.ts";
 import type { RepoPath } from "./path.ts";
 import { askGit, emptyTree, outputOf, type Snapshot } from "./snapshot.ts";
@@ -15,6 +16,7 @@ export interface Query {
   readonly regex: boolean;
   /** A file or a folder to stay in. Without it the whole commit is searched. */
   readonly under?: RepoPath | undefined;
+  readonly closed: Pick<ClosedFiles, "patterns" | "files">;
 }
 
 export type Found =
@@ -44,8 +46,16 @@ export async function searchText(
     "--no-textconv",
     "--no-recurse-submodules",
   ];
-  const under = query.under === undefined ? [] : ["--", query.under];
-  const args = ["grep", ...flags, ...how, snapshot.commit, ...under];
+  const { under, closed } = query;
+  const where = [
+    // As a place and never as a pattern, whatever is in its name.
+    ...(under === undefined ? [] : [`:(top,literal)${under}`]),
+    ...without(closed.patterns),
+  ];
+  const args = [
+    ...["--no-literal-pathspecs", "grep", ...flags, ...how],
+    ...[snapshot.commit, "--", ...where],
+  ];
   const answer = await askGit(snapshot, args, signal, MAX_MATCH_BYTES);
   if (answer.kind === "too slow") return answer;
   if (answer.kind === "ended" && answer.exit === 1) {
@@ -63,7 +73,10 @@ export async function searchText(
       return { kind: "bad pattern" };
   }
   const { out, cut } = outputOf(answer);
-  return { kind: "matches", matches: parseMatches(out, snapshot.commit), cut };
+  const matches = parseMatches(out, snapshot.commit)
+    // No pattern names a file that was moved out of a closed place.
+    .filter(({ path }) => !closed.files.has(path));
+  return { kind: "matches", matches, cut };
 }
 
 /** `<commit>:<path>\0<line>\0<text>\n`. A path may hold a line break, the text may not. */

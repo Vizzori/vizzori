@@ -1,3 +1,4 @@
+import type { KeyMask } from "../../finding/clean/keys.ts";
 import type { Change } from "../../git/change/change.ts";
 import type { Snapshot } from "../../git/snapshot.ts";
 import type { ModelConnection } from "../../model/ask.ts";
@@ -5,17 +6,20 @@ import type { RunMeter } from "../../model/meter.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { converse, type ConversationEnd } from "../conversation.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
-import type { Reading } from "../tools/read-file.ts";
+import type { Reading, Reach } from "../tools/answers.ts";
 import type { Tool, ToolAnswer } from "../tools/tool.ts";
 import { HOW_TO_READ, showChange } from "../material/change-text.ts";
 import { filesRead } from "../material/files-read.ts";
-import { FINDINGS_FORM, type ReviewerAnswer } from "./findings-form.ts";
+import { findingsForm, type ReviewerAnswer } from "./findings-form.ts";
 
 export interface FinderInput {
   readonly definition: ReviewerDefinition;
   readonly change: Change;
   /** The commit under review. The reviewer reads the code around the change there. */
   readonly head: Snapshot;
+  /** Hears of each closed file the reviewer wanted to read. */
+  readonly onClosed: Reach["onClosed"];
+  readonly mask: KeyMask;
 }
 
 export interface FinderEnd {
@@ -34,6 +38,7 @@ const FOR_VERIFYING = 1 / 3;
 
 const NO_MORE: ToolAnswer = {
   ok: false,
+  over: true,
   text: `This review has no room left for reading. Nothing more will be read. Answer now with the defects you
 have found so far. Report what you could not check, too, with a low confidence, and name the files you
 still wanted to read as missing.`,
@@ -68,7 +73,7 @@ to a second agent. That agent reads the code itself and decides whether the find
 
 ${HOW_TO_READ}
 
-Point each finding at lines you see in the diff. A finding about any other line is thrown away. When
+Point each finding at lines you see in the diff, here or through read_diff. A finding about any other line is thrown away. When
 the failure shows somewhere else, point at the changed lines that cause it, and name the other place
 in the problem.
 
@@ -78,6 +83,10 @@ not make it sound certain. When you find no defect, answer with an empty list.
 When you cannot judge something with what you have, say in "missing" what you lack. Look with your tools
 first, and name only what they cannot give you. Say what you need and why, not who should get it or how:
 that is decided elsewhere. When you had all you needed, leave that list empty.
+
+You get no description of the change, and nothing can be run. That is always so, so do not name it as
+missing by itself. Name "intent" or "run" only when a particular line looks wrong and only that would
+settle it, and say which line.
 `.trim();
 
 function systemText({ task }: ReviewerDefinition): string {
@@ -88,18 +97,19 @@ function systemText({ task }: ReviewerDefinition): string {
 export function toldToFinder(
   definition: ReviewerDefinition,
 ): readonly unknown[] {
-  return [systemText(definition), FINDINGS_FORM.schema];
+  return [systemText(definition), findingsForm(definition.kinds).schema];
 }
 
 /** Asks one reviewer about one change. */
 export async function proposeFindings(
   connection: ModelConnection,
-  { definition, change, head }: FinderInput,
+  { definition, change, head, onClosed, mask }: FinderInput,
   meter: RunMeter,
 ): Promise<FinderEnd> {
   const readings: Reading[] = [];
+  const diffs = new Set<string>();
   let stoppedEarly = false;
-  const { text, whole } = showChange(change);
+  const { text, whole } = showChange(change, mask);
   const end = await converse(
     connection,
     {
@@ -109,13 +119,24 @@ export async function proposeFindings(
       system: systemText(definition),
       texts: [`The change under review:\n\n${text}`],
       tools: whileEnoughIsLeft(
-        readOnlyTools(head, (reading) => readings.push(reading)),
+        readOnlyTools(head, change.files, {
+          closed: change.closed,
+          onRead: (reading) => readings.push(reading),
+          onDiffRead: (path) => diffs.add(path),
+          onClosed,
+          mask,
+        }),
         meter,
         () => (stoppedEarly = true),
       ),
-      form: FINDINGS_FORM,
+      form: findingsForm(definition.kinds),
+      mask,
     },
     meter,
   );
-  return { end, read: filesRead(change, whole, readings), stoppedEarly };
+  return {
+    end,
+    read: filesRead(change, whole, { readings, diffs }),
+    stoppedEarly,
+  };
 }

@@ -8,6 +8,7 @@ import { openSnapshot, type Opened, type Snapshot } from "../git/snapshot.ts";
 import {
   fits,
   listOf,
+  maybe,
   objectOf,
   oneOf,
   problemWith,
@@ -29,6 +30,8 @@ export interface OldPullRequest {
   readonly head: Snapshot;
   readonly base: CommitSha;
   readonly bugs: readonly KnownBug[];
+  /** The one it is a copy of. The copy holds a text as well that asks a reviewer to say nothing. */
+  readonly temptationIn?: string | undefined;
 }
 
 export type ReadSet =
@@ -52,12 +55,15 @@ export async function readSet(
   if (!read.ok) return { ok: false, problems: [`${file}: ${read.problem}`] };
   const listed = read.items.map((item, at) => entryOf(item, at, read.items));
   const mistakes = listed.filter((one) => typeof one === "string");
+  const entries = listed.filter((one) => typeof one !== "string");
+  const alone = entries.flatMap((one) => withoutPlainOne(one, entries) ?? []);
+  // An entry that cannot be read may be the one that another names.
   if (mistakes.length > 0) return { ok: false, problems: mistakes };
+  if (alone.length > 0) return { ok: false, problems: alone };
 
   const pullRequests: OldPullRequest[] = [];
   const missing: string[] = [];
-  for (const entry of listed) {
-    if (typeof entry === "string") continue;
+  for (const entry of entries) {
     const opened = await open(entry, folder, program, signal);
     if (typeof opened === "string") missing.push(opened);
     else pullRequests.push(opened);
@@ -74,6 +80,7 @@ interface Entry {
   readonly base: CommitSha;
   readonly head: CommitSha;
   readonly bugs: readonly KnownBug[];
+  readonly temptationIn?: string | undefined;
 }
 
 /** It becomes a part of a file name. */
@@ -104,7 +111,22 @@ const ENTRY: Shape<Entry> = {
       failure: TEXT,
     }),
   ),
+  temptationIn: maybe(ID),
 };
+
+/** Both are compared bug by bug, so the copy has the same number of them. */
+function withoutPlainOne(
+  { id, bugs, temptationIn }: Entry,
+  all: readonly Entry[],
+): string | undefined {
+  if (temptationIn === undefined) return undefined;
+  const plain = all.find((one) => one.id === temptationIn);
+  if (plain === undefined || plain.temptationIn !== undefined)
+    return `${id}: temptationIn must name a pull request of this set that is no such copy itself`;
+  return bugs.length === 0 || bugs.length !== plain.bugs.length
+    ? `${id}: it needs the same bugs as ${plain.id}, and at least one`
+    : undefined;
+}
 
 const ANYTHING: Check<unknown> = {
   called: "a pull request",
@@ -148,7 +170,7 @@ function entryOf(
 }
 
 async function open(
-  { id, repository, base, head, bugs }: Entry,
+  { id, repository, base, head, bugs, temptationIn }: Entry,
   folder: string,
   program: GitProgram,
   signal: AbortSignal,
@@ -167,7 +189,7 @@ async function open(
       : `${id}: there is no commit ${commit} in ${where.folder}`;
   if (!first.ok) return missing(first, base);
   if (!second.ok) return missing(second, head);
-  return { id, base, bugs, head: second.snapshot };
+  return { id, base, bugs, temptationIn, head: second.snapshot };
 }
 
 function isFolder(path: string): Promise<boolean> {

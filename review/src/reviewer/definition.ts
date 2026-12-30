@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { KINDS, type Kind } from "../finding/finding.ts";
 import type { RunLimits } from "../model/meter.ts";
-import { modelNamed } from "../model/prices.ts";
+import type { ModelTable } from "../model/prices.ts";
 import { EFFORTS, type Effort } from "../model/question.ts";
 import {
   objectOf,
@@ -34,6 +34,8 @@ export interface AgentDefinition {
 
 /** A reviewer without the agent that verifies its findings. */
 interface OwnDefinition extends AgentDefinition {
+  /** The definition it comes from. `id` is the name of its entry in the settings, often the same. */
+  readonly uses: string;
   readonly kinds: readonly Kind[];
   /** Patterns. One that begins with `!` leaves files out. */
   readonly paths: readonly string[];
@@ -46,6 +48,8 @@ interface OwnDefinition extends AgentDefinition {
 /** A reviewer as the release ships it: what it is told, what it may report, and its limits. */
 export interface ReviewerDefinition extends OwnDefinition {
   readonly verifier: AgentDefinition;
+  /** Patterns of files that no model may see, neither in the change nor through a tool. */
+  readonly closedPaths: readonly string[];
 }
 
 /** Everything but the texts. They are long, and the hash of the instructions names them. */
@@ -61,46 +65,76 @@ export function settingsOf(definition: ReviewerDefinition): ReviewerSettings {
 
 export type Read<T> = { readonly ok: true; readonly definition: T } | Refused;
 
-/** The reviewers of this release. Nothing under review can change them. */
+const FOLDER = new URL("../../reviewers/", import.meta.url);
+
+/** The second agent. It is no reviewer of its own. */
+const VERIFIER = "verify";
+
+/** The reviewers of this release, by their files. Nothing under review can change them. */
+export async function definitionNames(): Promise<readonly string[]> {
+  const files = await readdir(FOLDER);
+  return files
+    .flatMap((name) => /^([a-z0-9-]+)\.md$/.exec(name)?.[1] ?? [])
+    .filter((name) => name !== VERIFIER)
+    .toSorted();
+}
+
+/** `id` is one of the names above. */
 export async function readDefinition(
-  id: "bugs",
+  id: string,
+  {
+    models,
+    closedPaths,
+  }: Pick<ReviewerDefinition, "closedPaths"> & { readonly models: ModelTable },
 ): Promise<Read<ReviewerDefinition>> {
-  const own = parseDefinition(await textOf(id));
-  if (!own.ok) return own;
-  const verifier = parseVerifier(await textOf("verify"));
-  if (!verifier.ok) return refused(`verify: ${verifier.problem}`);
+  const own = parseDefinition(await textOf(id), models);
+  if (!own.ok) return refused(`${id}: ${own.problem}`);
+  if (own.definition.id !== id)
+    return refused(`${id}: its id is not the name of its file`);
+  const verifier = parseVerifier(await textOf(VERIFIER), models);
+  if (!verifier.ok) return refused(`${VERIFIER}: ${verifier.problem}`);
   return {
     ok: true,
-    definition: { ...own.definition, verifier: verifier.definition },
+    definition: {
+      ...own.definition,
+      verifier: verifier.definition,
+      closedPaths,
+    },
   };
 }
 
 function textOf(id: string): Promise<string> {
-  const file = new URL(`../../reviewers/${id}.md`, import.meta.url);
-  return readFile(file, "utf8");
+  return readFile(new URL(`${id}.md`, FOLDER), "utf8");
 }
 
-export function parseVerifier(text: string): Read<AgentDefinition> {
+export function parseVerifier(
+  text: string,
+  models: ModelTable,
+): Read<AgentDefinition> {
   const read = parseFile(text, AGENT_FIELDS);
   if (!read.ok) return read;
   const { fields, task } = read;
-  const model = modelNamed(fields.model);
+  const model = models.modelNamed(fields.model);
   return model === undefined
     ? unknownModel(fields.model)
     : { ok: true, definition: { ...fields, model, task } };
 }
 
-export function parseDefinition(text: string): Read<OwnDefinition> {
+export function parseDefinition(
+  text: string,
+  models: ModelTable,
+): Read<OwnDefinition> {
   const read = parseFile(text, FIELDS);
   if (!read.ok) return read;
   const { fields, task } = read;
   const { id, effort, kinds, paths, maxFindings, limits, mode } = fields;
-  const model = modelNamed(fields.model);
+  const model = models.modelNamed(fields.model);
   if (model === undefined) return unknownModel(fields.model);
   return {
     ok: true,
     definition: {
       id,
+      uses: id,
       model,
       effort,
       kinds,
@@ -118,7 +152,7 @@ export function parseDefinition(text: string): Read<OwnDefinition> {
 }
 
 function unknownModel(name: string): Refused {
-  return refused(`model: ${name} is not in the price table`);
+  return refused(`model: ${name} is not one of the allowed models`);
 }
 
 type AgentFields = Omit<AgentDefinition, "task">;

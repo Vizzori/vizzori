@@ -5,12 +5,15 @@ import {
   listFolder,
   type Snapshot,
 } from "../../git/snapshot.ts";
-import { absent, BAD_PATH } from "./answers.ts";
+import { absent, BAD_PATH, type Reach } from "./answers.ts";
 import { defineTool, type Tool } from "./tool.ts";
 
 const MAX_ENTRIES = 500;
 
-export function listFilesTool(snapshot: Snapshot): Tool {
+export function listFilesTool(
+  snapshot: Snapshot,
+  { closed }: Pick<Reach, "closed">,
+): Tool {
   return defineTool(
     {
       name: "list_files",
@@ -44,7 +47,13 @@ export function listFilesTool(snapshot: Snapshot): Tool {
       const { entries, cut } = await listFolder(snapshot, folder, signal);
       if (entries.length === 0)
         return { ok: true, text: "The repository has no files." };
-      const lines = entries.slice(0, MAX_ENTRIES).map(describe);
+      const lines = entries
+        .slice(0, MAX_ENTRIES)
+        .map((entry) =>
+          closed.files.has(entry.path)
+            ? `${shownPath(entry.path)} (closed, no tool opens it)`
+            : describe(entry),
+        );
       if (cut || entries.length > MAX_ENTRIES)
         lines.push("There are more. Give a deeper path.");
       return { ok: true, text: lines.join("\n") };

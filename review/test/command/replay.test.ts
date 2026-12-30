@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { findings } from "./command.ts";
+import { deskWith, findings } from "./command.ts";
 import {
   about,
   oldPullRequest,
@@ -191,4 +191,24 @@ describe("what is paid for is not run again", () => {
       expect(desk.run.requests()).toHaveLength(1);
     },
   );
+});
+
+test("ARCH-SAME-REVIEW: a replay asks the model the same as a review of the same change", async () => {
+  const { repository, entry } = oldPullRequest("apples");
+  const read = {
+    kind: "answer",
+    parts: [{ tool: "read_file", input: { path: "README.md" } }],
+    stop: "tool_use",
+  } as const;
+  const steps = [read, findings()];
+  const here = await deskWith(steps, repository);
+  const old = await replayDesk(steps, [entry]);
+
+  const review = await here.review();
+  await old.replay("--runs", "1").ended;
+
+  expect(review.code).toBe(0);
+  const asked = bodies(here.run.requests());
+  expect(asked).toHaveLength(2);
+  expect(bodies(old.run.requests())).toEqual(asked);
 });

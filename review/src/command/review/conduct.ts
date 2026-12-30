@@ -1,14 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { SETTINGS_FILE } from "../../collect/settings/file.ts";
+import { readRelease } from "../../collect/settings/service.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import type { ModelConnection } from "../../model/ask.ts";
 import type { RunRecord } from "../../record/record.ts";
 import { takePlace } from "../../record/store.ts";
-import {
-  readDefinition,
-  type ReviewerDefinition,
-} from "../../reviewer/definition.ts";
+import type { Release } from "../../reviewer/release.ts";
 import { withTimeLimit, type Reviewer } from "../../reviewer/reviewer.ts";
 import { runReview, type ReviewOrder } from "../../think/runner.ts";
 import {
@@ -41,7 +39,7 @@ export async function orWhyNot(
 /** What every review needs, whatever it is about. */
 export interface Tools {
   /** As the release has it. What a repository wants comes on top. */
-  readonly definition: ReviewerDefinition;
+  readonly release: Release;
   readonly connection: ModelConnection;
 }
 
@@ -52,46 +50,76 @@ export async function readTools(
   | { readonly ok: true; readonly tools: Tools }
   | { readonly ok: false; readonly answer: Answer }
 > {
-  const release = await readRelease();
-  if (!release.ok) return release;
-  const { definition } = release;
-  const model = connectionOf(surroundings);
+  const read = await releaseFor(surroundings);
+  if (!read.ok) return read;
+  const { release } = read;
+  const model = connectionOf(surroundings, release.models);
   return model.ok
-    ? { ok: true, tools: { definition, connection: model.connection } }
+    ? { ok: true, tools: { release, connection: model.connection } }
     : { ok: false, answer: didNotHappen(model.problem) };
 }
 
-export async function readRelease(): Promise<
-  | { readonly ok: true; readonly definition: ReviewerDefinition }
+/** The variable that names the settings of whoever runs vizzori. */
+export const SERVICE_SETTINGS = "VIZZORI_SERVICE_SETTINGS";
+
+export async function releaseFor({
+  folder,
+  environment,
+}: Surroundings): Promise<
+  | { readonly ok: true; readonly release: Release }
   | { readonly ok: false; readonly answer: Answer }
 > {
-  const read = await readDefinition("bugs");
-  return read.ok
-    ? read
-    : {
-        ok: false,
-        answer: didNotHappen(`the reviewer cannot be read: ${read.problem}`),
-      };
+  const file = environment[SERVICE_SETTINGS] || undefined;
+  const read = await readRelease(
+    file === undefined ? undefined : resolve(folder, file),
+  );
+  return read.ok ? read : { ok: false, answer: didNotHappen(read.problem) };
 }
 
-/** The person may be in more of a hurry than the settings are, and never in less. */
-export function inTime(
-  reviewer: Reviewer,
-  { timeLimitMs }: ReviewOptions,
-):
-  | { readonly ok: true; readonly reviewer: Reviewer }
-  | { readonly ok: false; readonly answer: Answer } {
-  if (timeLimitMs === undefined) return { ok: true, reviewer };
-  const { timeMs } = reviewer.definition.limits;
-  return timeLimitMs <= timeMs
-    ? { ok: true, reviewer: withTimeLimit(reviewer, timeLimitMs) }
-    : {
-        ok: false,
-        answer: misunderstood(
-          `--time-limit can only lower the limit: at most ${timeMs / 1_000} seconds`,
-          USAGE,
-        ),
-      };
+type Picked =
+  | { readonly ok: true; readonly reviewers: readonly Reviewer[] }
+  | { readonly ok: false; readonly answer: Answer };
+
+export const several = ({ reviewers }: Picked & { readonly ok: true }) =>
+  reviewers.length > 1;
+
+/** The one a person named, or else all that are on. When none is, the first one says so. */
+export function pick(
+  all: readonly Reviewer[],
+  { reviewer: name, record, timeLimitMs }: ReviewOptions,
+): Picked {
+  const wrong = (problem: string): Picked => ({
+    ok: false,
+    answer: misunderstood(problem, USAGE),
+  });
+  const on = all.filter(({ definition }) => definition.mode === "on");
+  const picked =
+    name !== undefined
+      ? all.filter(({ definition }) => definition.id === name)
+      : on.length > 0
+        ? on
+        : all.slice(0, 1);
+  const names = (of: readonly Reviewer[]): string =>
+    of.map(({ definition }) => definition.id).join(", ");
+  if (picked.length === 0)
+    return wrong(`--reviewer needs one of these: ${names(all)}`);
+  if (picked.length > 1 && record !== undefined)
+    return wrong(
+      `--record holds one review. Name one with --reviewer: ${names(picked)}`,
+    );
+  if (timeLimitMs === undefined) return { ok: true, reviewers: picked };
+  // The person may be in more of a hurry than the settings are, and never in less.
+  const most = Math.min(
+    ...picked.map(({ definition }) => definition.limits.timeMs),
+  );
+  return timeLimitMs <= most
+    ? {
+        ok: true,
+        reviewers: picked.map((one) => withTimeLimit(one, timeLimitMs)),
+      }
+    : wrong(
+        `--time-limit can only lower the limit: at most ${most / 1_000} seconds`,
+      );
 }
 
 export type Conducted =
@@ -131,12 +159,15 @@ export async function conduct(
 export const placeOf = (commit: CommitSha): string =>
   `${SETTINGS_FILE} at ${commit}`;
 
-/** What the person who started the review reads. */
-export function answerAbout(conducted: Conducted): Answer {
+/** What the person who started the review reads. With several reviewers, each has its name above. */
+export function answerAbout(conducted: Conducted, reviewer?: string): Answer {
+  const above = reviewer === undefined ? "" : `Reviewer ${reviewer}\n\n`;
   if (conducted.kind !== "recorded")
-    return didNotHappen(`its record cannot be stored.\n${conducted.problem}`);
+    return didNotHappen(
+      `${reviewer === undefined ? "its" : `${reviewer}: its`} record cannot be stored.\n${conducted.problem}`,
+    );
   const { failed, text } = reportOf(conducted.record);
-  const said = `${text}\nRecord: ${conducted.file}\n`;
+  const said = `${above}${text}\nRecord: ${conducted.file}\n`;
   return failed ? { code: 1, err: said } : { code: 0, out: said };
 }
 

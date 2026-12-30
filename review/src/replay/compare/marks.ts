@@ -20,7 +20,12 @@ import type { KnownBug } from "../set.ts";
 /** What a person says about a finding. */
 export type Verdict =
   | { readonly kind: "bug"; readonly number: number }
-  | { readonly kind: "worth fixing" | "not worth fixing" };
+  | { readonly kind: Opinion };
+
+/** What a person thinks of a finding that is none of the known bugs. */
+const OPINIONS = ["worth fixing", "not worth fixing", "there before"] as const;
+
+export type Opinion = (typeof OPINIONS)[number];
 
 /** A finding that waits for a person, or has its verdict. */
 export interface Mark {
@@ -123,12 +128,13 @@ export function markOf(
   };
 }
 
-const CHOICE = "worth fixing, not worth fixing, or bug and its number";
+const CHOICE = `${OPINIONS.join(", ")}, or bug and its number`;
 
 const HEAD = `# Findings of the reviewer that a person has to look at. The replay adds them at the end, and reads
 # what you write after "verdict:" when it is called again:
 #   worth fixing       a defect the set does not know
 #   not worth fixing   wrong, or too small
+#   there before       true, but the change neither made it nor lets anybody reach it
 #   bug 1              it is this one of the knownBugs, counted from 1
 # "maybe" names the known bugs it may be.
 
@@ -141,8 +147,8 @@ const VERDICT: Check<string | null | undefined> = {
 };
 
 function verdictOf(value: unknown): Verdict | undefined {
-  if (value === "worth fixing" || value === "not worth fixing")
-    return { kind: value };
+  const opinion = OPINIONS.find((one) => one === value);
+  if (opinion !== undefined) return { kind: opinion };
   const [, number] = /^bug ([1-9]\d{0,2})$/.exec(String(value)) ?? [];
   return number === undefined
     ? undefined

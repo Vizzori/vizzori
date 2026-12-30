@@ -4,7 +4,7 @@ import { showInvisible } from "../../finding/untrusted.ts";
 import { findCommit, findRepository } from "../../git/snapshot.ts";
 import type { Reviewer, Source } from "../../reviewer/reviewer.ts";
 import { gitOf, type Answer, type Surroundings } from "../answer.ts";
-import { orWhyNot, placeOf, readRelease } from "./conduct.ts";
+import { orWhyNot, placeOf, releaseFor } from "./conduct.ts";
 
 /** `vizzori review config --explain`: how a change to this commit would be reviewed, and why so. */
 export function explainSettings(
@@ -13,8 +13,8 @@ export function explainSettings(
 ): Promise<Answer> {
   const { folder, cancel } = surroundings;
   return orWhyNot(async () => {
-    const release = await readRelease();
-    if (!release.ok) return release.answer;
+    const read = await releaseFor(surroundings);
+    if (!read.ok) return read.answer;
     const program = gitOf(surroundings);
     const repository = await findRepository({ folder, program }, cancel);
     if (repository === undefined)
@@ -23,14 +23,14 @@ export function explainSettings(
     if (commit === undefined)
       return cannot(`there is no branch or commit ${base} in this repository.`);
     const from = { ...repository, commit };
-    const settings = await readSettings(from, release.definition, cancel);
+    const settings = await readSettings(from, read.release, cancel);
     if (!settings.ok) return cannot(settings.problem);
-    const { reviewer } = settings;
-    const head =
-      reviewer.sources.file === undefined
-        ? `There is no ${SETTINGS_FILE} at ${commit}.\n\n`
-        : "";
-    return { code: 0, out: `${head}${table(rowsOf(reviewer))}\n` };
+    const { reviewers } = settings;
+    const head = reviewers.every(({ sources }) => sources.file === undefined)
+      ? `There is no ${SETTINGS_FILE} at ${commit}.\n\n`
+      : "";
+    const tables = reviewers.map((one) => table(rowsOf(one)));
+    return { code: 0, out: `${head}${tables.join("\n\n")}\n` };
   }, surroundings);
 }
 
@@ -42,13 +42,14 @@ const cannot = (problem: string): Answer => ({
 type Row = readonly [name: string, value: string, from: string];
 
 function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
-  const { kinds, paths, limits, verifier } = definition;
+  const { kinds, paths, closedPaths, limits, verifier } = definition;
   /** `inFile` turns the unit of a run into the one people write. */
   const from = (source: Source, inFile = (value: number) => value): string => {
     const file =
       sources.file === undefined ? SETTINGS_FILE : placeOf(sources.file);
     switch (source.from) {
       case "release":
+      case "service settings":
       case "command line":
         return source.from;
       case "settings file":
@@ -60,6 +61,7 @@ function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
   const minutes = (ms: number): number => ms / 60_000;
   const dollars = (micro: number): number => micro / 1_000_000;
   return [
+    ["reviewer", definition.id, `the definition ${definition.uses}`],
     ["mode", definition.mode, from(sources.mode)],
     ["model", definition.model, from(sources.model)],
     ["effort", definition.effort, "release"],
@@ -68,6 +70,11 @@ function rowsOf({ definition, sources }: Reviewer): readonly Row[] {
       at === 0 ? "paths" : "",
       showInvisible(path),
       from(sources.paths[at] ?? { from: "release" }),
+    ]),
+    ...closedPaths.map((path, at): Row => [
+      at === 0 ? "closedPaths" : "",
+      showInvisible(path),
+      from(sources.closedPaths[at] ?? { from: "release" }),
     ]),
     ["maxFindings", String(definition.maxFindings), from(sources.maxFindings)],
     [

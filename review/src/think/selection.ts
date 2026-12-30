@@ -1,5 +1,6 @@
 import { placesOf, type Place, type Selected } from "../finding/finding.ts";
 import { identityOf } from "../finding/identity.ts";
+import type { UntrustedText } from "../finding/untrusted.ts";
 import type { Change } from "../git/change/change.ts";
 import {
   confirmedIn,
@@ -31,18 +32,21 @@ export function selectFindings(
  * the second one says stays, below the first.
  */
 function merge(first: Selected, repeat: Selected): Selected {
-  const said = first.problem.untrusted;
-  const more = repeat.problem.untrusted;
   return {
     ...first,
-    ...(said.includes(more)
-      ? {}
-      : { problem: { untrusted: `${said}\n${more}` } }),
+    problem: joined(first.problem, repeat.problem),
+    failure: joined(first.failure, repeat.failure),
+    consequence: joined(first.consequence, repeat.consequence),
     alsoAt: placesOf(first).some((place) => isSame(place, repeat.place))
       ? first.alsoAt
       : [...first.alsoAt, repeat.place],
   };
 }
+
+const joined = (first: UntrustedText, more: UntrustedText): UntrustedText =>
+  first.untrusted.includes(more.untrusted)
+    ? first
+    : { untrusted: `${first.untrusted}\n${more.untrusted}` };
 
 const isSame = (one: Place, other: Place): boolean =>
   one.side === other.side && one.from === other.from && one.to === other.to;

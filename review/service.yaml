@@ -1,0 +1,58 @@
+# What whoever runs vizzori decides for every repository. Each field is optional: one that is left out
+# keeps the value it has here. To change something, copy this file, and name the copy in the variable
+# VIZZORI_SERVICE_SETTINGS. A repository cannot change any of it.
+version: 1
+
+# The models a repository may choose from. No other model gets a request. Prices in dollars for a
+# million tokens; `cacheWrite` is the price of the cache that lives five minutes, the only one we use.
+# Source: https://platform.claude.com/docs/en/about-claude/pricing, read on 2026-12-27.
+models:
+  anthropic/claude-opus-5-5:
+    { input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20 }
+  anthropic/claude-opus-5-6:
+    { input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20 }
+
+# What a reviewer may call a model, so that all of them move to a newer one at once. The second agent
+# has a name of its own, so that it need not be the same model as the first.
+aliases:
+  strong: anthropic/claude-opus-5-5
+  verifier: anthropic/claude-opus-5-5
+
+# Files that no model may see: not in the change, and not through a tool. Patterns from the root of the
+# repository; capital and small letters are the same. A repository can add to them and take none away.
+closedPaths:
+  - "**/.env"
+  - "**/.env.*"
+  - "**/*.env"
+  - "**/.envrc"
+  - "**/*.pem"
+  - "**/*.key"
+  - "**/*.p12"
+  - "**/*.pfx"
+  - "**/*.jks"
+  - "**/*.keystore"
+  - "**/*.kdbx"
+  - "**/*.ppk"
+  - "**/id_rsa"
+  - "**/id_dsa"
+  - "**/id_ecdsa"
+  - "**/id_ed25519"
+  - "**/.netrc"
+  - "**/.npmrc"
+  - "**/.pypirc"
+  - "**/.git-credentials"
+  - "**/.htpasswd"
+  - "**/.aws/credentials"
+  - "**/.docker/config.json"
+  - "**/.kube/config"
+  - "**/*.tfstate"
+  - "**/*.tfstate.*"
+  - "**/*.tfvars"
+
+# The reviewers every repository has, each by a name of its own. `uses` names the definition in the
+# folder `reviewers` it works by; without it, that is the one with the same name. The other fields are
+# those of `.vizzori/review.yaml`. One definition can work twice, for example on two models:
+#
+#   second: { uses: bugs, model: anthropic/claude-opus-5-6 }
+reviewers:
+  bugs: {}

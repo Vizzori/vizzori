@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { ROOT, shownPath, toRepoPath } from "../../git/path.ts";
 import { findEntry, readObject, type Snapshot } from "../../git/snapshot.ts";
 import {
@@ -7,23 +8,19 @@ import {
   type Tool,
   type ToolAnswer,
 } from "./tool.ts";
-import { absent, BAD_PATH } from "./answers.ts";
+import {
+  absent,
+  BAD_PATH,
+  closed,
+  type Reach,
+  type Reading,
+} from "./answers.ts";
 
 const MAX_FILE_BYTES = 5_000_000;
 const MAX_LINES = 1_000;
 const MAX_CHARACTERS = 60_000;
 
-/** Lines of a file that the model has seen. */
-export interface Reading {
-  readonly path: string;
-  readonly from: number;
-  readonly to: number;
-}
-
-export function readFileTool(
-  snapshot: Snapshot,
-  onRead: (reading: Reading) => void,
-): Tool {
+export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
   return defineTool(
     {
       name: "read_file",
@@ -48,6 +45,7 @@ export function readFileTool(
     async (input, signal) => {
       const path = toRepoPath(input.path);
       if (path === undefined || path === ROOT) return BAD_PATH;
+      if (reach.closed.files.has(path)) return closed(path, reach);
       const entry = await findEntry(snapshot, path, signal);
       if (entry === undefined) return absent(path);
       const name = shownPath(path);
@@ -61,9 +59,8 @@ export function readFileTool(
             `${name} is a submodule. Its files are in another repository and cannot be read.`,
           );
         case "link": {
-          const target = (await readObject(snapshot, entry, signal)).toString(
-            "utf8",
-          );
+          const content = await readObject(snapshot, entry, signal);
+          const target = reach.mask.hide(content.toString("utf8"));
           return yes(
             `${name} is a symbolic link. It is not followed. Its target:\n${shorten(target, MAX_LINE_LENGTH)}`,
           );
@@ -79,8 +76,12 @@ export function readFileTool(
             );
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
-          const shown = showLines(name, content.toString("utf8"), { from, to });
-          if (shown.lines !== undefined) onRead({ path, ...shown.lines });
+          const text = reach.mask.hide(content.toString("utf8"));
+          const known = isUtf8(content)
+            ? name
+            : `${name}, which is not UTF-8: where \uFFFD stands, a character cannot be read`;
+          const shown = showLines(known, text, { from, to });
+          if (shown.lines !== undefined) reach.onRead({ path, ...shown.lines });
           return shown.answer;
         }
       }

@@ -4,7 +4,7 @@ import { marksFileIn, readMarks } from "../../replay/compare/marks.ts";
 import { runReplay } from "../../replay/replay.ts";
 import { folderFor } from "../../replay/results.ts";
 import { readSet } from "../../replay/set.ts";
-import { readDefinition } from "../../reviewer/definition.ts";
+import { releaseFor } from "../review/conduct.ts";
 import { instructionsHash } from "../../think/runner.ts";
 import {
   connectionOf,
@@ -37,13 +37,21 @@ export async function replaySet(
 }
 
 async function replay(
-  { set, runs, budget }: ReplayOptions,
+  { set, runs, budget, reviewer: name }: ReplayOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { cancel, tell } = surroundings;
-  const reviewer = await readDefinition("bugs");
-  if (!reviewer.ok)
-    return didNotBegin(`the reviewer cannot be read: ${reviewer.problem}`);
+  const released = await releaseFor(surroundings);
+  if (!released.ok) return released.answer;
+  const { reviewers, models } = released.release;
+  const reviewer = reviewers.find(
+    ({ definition: { id } }) => name === undefined || id === name,
+  );
+  if (reviewer === undefined)
+    return misunderstood(
+      `--reviewer needs one of these: ${reviewers.map((one) => one.definition.id).join(", ")}`,
+      USAGE,
+    );
   const { definition } = reviewer;
   const most = definition.limits.microDollars;
   if (budget < most)
@@ -51,7 +59,7 @@ async function replay(
       `--budget has to be enough for one run: at least $${dollars(most, 2)}`,
       USAGE,
     );
-  const model = connectionOf(surroundings);
+  const model = connectionOf(surroundings, models);
   if (!model.ok) return didNotBegin(model.problem);
 
   const home = resolve(surroundings.folder, set);
@@ -75,7 +83,7 @@ async function replay(
   );
   const replayed = await runReplay(
     model.connection,
-    { definition, pullRequests, runs, budget, folder },
+    { reviewer, pullRequests, runs, budget, folder },
     cancel,
     (id, round, record) =>
       tell(`${id}, run ${round} of ${runs}: ${shortReportOf(record)}\n`),

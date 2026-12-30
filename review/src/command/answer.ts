@@ -3,6 +3,7 @@ import { readOutside } from "../git/remote/outside.ts";
 import type { Patience } from "../host/request.ts";
 import { readModelAddress } from "../model/address.ts";
 import type { ModelConnection } from "../model/ask.ts";
+import type { ModelTable } from "../model/prices.ts";
 import type { OnPause } from "../pause/pause.ts";
 
 /** What the command says, and the exit code it says it with. */
@@ -54,7 +55,7 @@ export const patienceOf = ({ cancel, onPause }: Surroundings): Patience => ({
 });
 
 /** How long we bear with a model. */
-const PATIENCE: Omit<ModelConnection, "address" | "onPause"> = {
+const PATIENCE: Omit<ModelConnection, "address" | "models" | "onPause"> = {
   // With pauses of 3, 6, 12 seconds and so on, an overloaded model has more than six minutes to
   // recover. A review of 15 minutes that began later than that would hardly come to its end.
   attempts: 8,
@@ -64,14 +65,17 @@ const PATIENCE: Omit<ModelConnection, "address" | "onPause"> = {
   silenceLimitMs: 120_000,
 };
 
-export function connectionOf({
-  environment,
-  onPause,
-}: Surroundings):
+export function connectionOf(
+  { environment, onPause }: Surroundings,
+  models: ModelTable,
+):
   | { readonly ok: true; readonly connection: ModelConnection }
   | { readonly ok: false; readonly problem: string } {
   const read = readModelAddress(environment);
   return read.ok
-    ? { ok: true, connection: { ...PATIENCE, onPause, address: read.address } }
+    ? {
+        ok: true,
+        connection: { ...PATIENCE, onPause, models, address: read.address },
+      }
     : read;
 }

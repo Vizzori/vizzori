@@ -2,6 +2,8 @@
 export interface ToolAnswer {
   readonly ok: boolean;
   readonly text: string;
+  /** No tool will give anything any more, so the model has to answer. */
+  readonly over?: true;
 }
 
 interface Values {

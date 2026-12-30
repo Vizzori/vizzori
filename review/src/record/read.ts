@@ -40,6 +40,7 @@ export type Told = Pick<
   | "findings"
   | "selection"
   | "missing"
+  | "maskedKeys"
   | "microDollars"
   | "costKnown"
   | "tookMs"
@@ -47,11 +48,17 @@ export type Told = Pick<
   readonly settings: Pick<
     RunRecord["settings"],
     "id" | "model" | "paths" | "maxFindings" | "limits"
-  >;
+  > & {
+    /** Records from before 2026-12-31 do not say it. There it was the one with the same name. */
+    readonly uses?: string | undefined;
+  };
   readonly sources: Pick<RunRecord["sources"], "file"> & {
     readonly mode: Pick<RunRecord["sources"]["mode"], "from">;
   };
-  readonly dropped: readonly Pick<Dropped, "why">[];
+  readonly dropped: readonly (Pick<Dropped, "why"> & {
+    /** The word of a model. It may be no kind of ours. */
+    readonly proposal: { readonly kind?: string | undefined };
+  })[];
 };
 
 /** Nothing when it is no record, or one of another format. */
@@ -177,6 +184,7 @@ const TOLD: Check<Told> = atLeast<Told>({
   head: COMMIT,
   settings: atLeast({
     id: TEXT,
+    uses: maybe(TEXT),
     model: TEXT,
     paths: NAMES,
     maxFindings: WHOLE_NUMBER,
@@ -189,7 +197,13 @@ const TOLD: Check<Told> = atLeast<Told>({
   sources: atLeast({
     file: maybe(COMMIT),
     mode: atLeast({
-      from: oneOf(["release", "settings file", "ceiling", "command line"]),
+      from: oneOf([
+        "release",
+        "service settings",
+        "settings file",
+        "ceiling",
+        "command line",
+      ]),
     }),
   }),
   outcome: anyOf(
@@ -202,6 +216,8 @@ const TOLD: Check<Told> = atLeast<Told>({
   files: atLeast({
     changed: NAMES,
     leftOut: NAMES,
+    closed: maybe(NAMES),
+    closedAsked: maybe(NAMES),
     read: NAMES,
     stoppedEarly: maybe(YES_OR_NO),
   }),
@@ -209,10 +225,17 @@ const TOLD: Check<Told> = atLeast<Told>({
   selection: atLeast({ shown: listOf(SELECTED), leftOut: listOf(SELECTED) }),
   dropped: listOf(
     atLeast({
-      why: oneOf(["another kind", "outside the diff", "no failure named"]),
+      why: oneOf([
+        "another kind",
+        "outside the diff",
+        "no failure named",
+        "cannot be read",
+      ]),
+      proposal: atLeast({ kind: maybe(TEXT) }),
     }),
   ),
   missing: maybe(listOf(MISSING)),
+  maskedKeys: maybe(COUNT),
   microDollars: COUNT,
   costKnown: YES_OR_NO,
   tookMs: COUNT,

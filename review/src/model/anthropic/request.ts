@@ -37,6 +37,9 @@ export function requestOf(
       description,
       input_schema: { ...inputSchema, required: [...inputSchema.required] },
     })),
+    ...(question.noTools === true
+      ? { tool_choice: { type: "none" as const } }
+      : {}),
     messages: question.messages.map((message, at) =>
       messageOf(message, at === last),
     ),
