@@ -13,7 +13,13 @@ import {
   type ModelFailure,
   type Question,
 } from "../model/question.ts";
-import { costOf, tokensIn } from "../model/prices.ts";
+import {
+  costOf,
+  dearestInput,
+  NO_TOKENS,
+  sumOf,
+  tokensIn,
+} from "../model/prices.ts";
 import type { WhyNot } from "../record/record.ts";
 import type { AnswerForm } from "./answer-form.ts";
 import { runTools } from "./tools/run-tools.ts";
@@ -128,12 +134,12 @@ function costToGoOn(
 ): number {
   const price = models.priceOf(model);
   if (price === undefined) return Infinity;
-  return costOf(price, {
-    input: 0,
-    cacheWrite: tokens,
-    cacheRead: tokens,
-    output: 2 * Math.min(maxTokens, TOKENS_TO_END),
-  });
+  const first = dearestInput(price, tokens);
+  // The second one reads from the cache what the first one wrote. When that is free, there may be no cache.
+  const second =
+    price.cacheRead > 0 ? { ...NO_TOKENS, cacheRead: tokens } : first;
+  const said = { ...NO_TOKENS, output: 2 * Math.min(maxTokens, TOKENS_TO_END) };
+  return costOf(price, sumOf([first, second, said]));
 }
 
 /** The end, or one after which the question is worth asking again, so many times at most. */

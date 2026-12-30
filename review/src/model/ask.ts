@@ -5,7 +5,7 @@ import { send } from "./anthropic/send.ts";
 import type { RunMeter, Stop } from "./meter.ts";
 import {
   costOf,
-  NO_TOKENS,
+  dearestInput,
   tokensIn,
   type ModelTable,
   type Price,
@@ -54,7 +54,7 @@ function affordable(
   price: Price,
   microDollars: number,
 ): Question | undefined {
-  const told = costOf(price, { ...NO_TOKENS, cacheWrite: tokensOf(question) });
+  const told = costOf(price, dearestInput(price, tokensOf(question)));
   // One millionth less: costs are rounded up.
   const room = Math.floor(((microDollars - told - 1) * 1_000) / price.output);
   return room >= Math.min(question.maxTokens, TOKENS_AT_LEAST)
@@ -63,17 +63,12 @@ function affordable(
 }
 
 /** What an answer that broke off may have cost: all it was allowed to say, and all it was told. */
-function atMost(question: Question, tokens: Tokens): Tokens {
+function atMost(question: Question, price: Price, tokens: Tokens): Tokens {
   const { input, cacheRead, cacheWrite } = tokens;
   const toldUs = input + cacheRead + cacheWrite > 0;
   return {
-    ...tokens,
+    ...(toldUs ? tokens : dearestInput(price, tokensOf(question))),
     output: Math.max(tokens.output, question.maxTokens),
-    ...(toldUs
-      ? {}
-      : {
-          cacheWrite: tokensOf(question),
-        }),
   };
 }
 
@@ -109,7 +104,7 @@ export async function askModel(
       meter.signal,
     );
     const { tokens } = sent;
-    const worst = costKnown ? tokens : atMost(asked, tokens);
+    const worst = costKnown ? tokens : atMost(asked, price, tokens);
     meter.record({
       model: question.model,
       waitedMs,

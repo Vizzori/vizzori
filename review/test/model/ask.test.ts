@@ -4,6 +4,7 @@ import { askModel, type ModelConnection } from "../../src/model/ask.ts";
 import type { RunMeter } from "../../src/model/meter.ts";
 import type { Pause } from "../../src/pause/pause.ts";
 import type { Question } from "../../src/model/question.ts";
+import { modelTable } from "../../src/model/prices.ts";
 import { MODELS } from "../reviewer/release.ts";
 import { fakeModel, meterOf, say, type Step } from "./fake.ts";
 import { MODEL, TOKEN } from "./names.ts";
@@ -291,6 +292,48 @@ test("ARCH-RUN-LIMITS: nothing is asked that could cost more than is left, and a
   expect(cut).toEqual({ kind: "stopped", by: "money" });
   expect(none).toEqual({ kind: "stopped", by: "money" });
   expect(run.requests()).toHaveLength(1);
+});
+
+describe("ARCH-RUN-LIMITS: whichever input price is the highest, a request is guessed with it", () => {
+  const kinds = ["input", "cacheWrite", "cacheRead"] as const;
+  const only = (kind: (typeof kinds)[number]) =>
+    modelTable(
+      {
+        [`anthropic/${MODEL}`]: {
+          ...{ input: 0, cacheWrite: 0, cacheRead: 0, output: 1_000 },
+          [kind]: 4_000,
+        },
+      },
+      {},
+    );
+
+  test.each(kinds)("before it is sent: %s", async (kind) => {
+    const { run, connection } = await fakeModel([say("done")], {
+      models: only(kind),
+    });
+    const long = { ...QUESTION, system: "密".repeat(20_000) };
+
+    // It is told about 30,000 tokens, for $0.12, and may answer for $0.001.
+    const meter = meterOf({ microDollars: 100_000 });
+    expect(await askModel(connection, long, meter)).toEqual({
+      kind: "stopped",
+      by: "money",
+    });
+    expect(run.requests()).toEqual([]);
+  });
+
+  test.each(kinds)("when it broke off and said nothing: %s", async (kind) => {
+    const { connection } = await fakeModel([{ kind: "nothing", then: "cut" }], {
+      attempts: 1,
+      models: only(kind),
+    });
+    const long = { ...QUESTION, system: "密".repeat(20_000) };
+    const meter = meterOf();
+
+    await askModel(connection, long, meter);
+
+    expect(meter.attempts()[0]?.atMostMicroDollars).toBeGreaterThan(120_000);
+  });
 });
 
 test("ARCH-RUN-LIMITS: one that broke off before it said anything counts, too", async () => {

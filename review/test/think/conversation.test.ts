@@ -12,6 +12,7 @@ import {
   type FakeRun,
   type AnswerStep,
 } from "../model/fake.ts";
+import { modelTable } from "../../src/model/prices.ts";
 import { MODEL } from "../model/names.ts";
 import { EVERYTHING, GIT, makeRepository } from "./repository.ts";
 
@@ -332,6 +333,28 @@ describe("ARCH-RUN-LIMITS, REVIEW-LIMITS: a run stops at its limits", () => {
 
     expect(end).toEqual({ kind: "stopped", by: "turns" });
     expect(fake.run.requests()).toHaveLength(2);
+  });
+
+  test("money, guessed with the highest input price before what was read is shown", async () => {
+    const prices = { input: 4_000, cacheWrite: 0, cacheRead: 0, output: 0 };
+    const { connection } = await fakeModel([call("look", {}), say("done")], {
+      models: modelTable({ [`anthropic/${MODEL}`]: prices }, {}),
+    });
+    const look = defineTool(
+      { name: "look", description: "For a test.", fields: {} },
+      () => Promise.resolve({ ok: true, text: "密".repeat(20_000) }),
+    );
+    const guessed: number[] = [];
+    const allows = (microDollars: number): boolean => {
+      guessed.push(microDollars);
+      return true;
+    };
+    const reading = { allows, refusal: { ok: false, text: "No." } } as const;
+
+    await converse(connection, { ...taskWith([look]), reading }, meterOf());
+
+    // 30,000 tokens at $4 a million, and once more when nothing keeps them.
+    expect(Math.max(...guessed)).toBeGreaterThan(240_000);
   });
 
   test("money, with the cache counted, and the next agent of the run gets nothing", async () => {

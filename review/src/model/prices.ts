@@ -78,6 +78,17 @@ export function tokensIn(text: string): number {
   );
 }
 
+/**
+ * So many tokens of a request that nobody has charged yet, as the kind of input that costs the most.
+ * Whoever runs vizzori writes the prices, and any of them can be zero.
+ */
+export function dearestInput(price: Price, tokens: number): Tokens {
+  const [first] = (["cacheWrite", "input", "cacheRead"] as const).toSorted(
+    (one, other) => price[other] - price[one],
+  );
+  return { ...NO_TOKENS, [first ?? "input"]: tokens };
+}
+
 /** In millionths of a dollar, rounded up: a limit may be reached early, never late. */
 export function costOf(price: Price, tokens: Tokens): number {
   const thousandths =
