@@ -1,4 +1,4 @@
-import type { HostAccess } from "../../../host/address.ts";
+import type { WriteAccess } from "../../../host/address.ts";
 import type { Patience } from "../../../host/request.ts";
 import {
   findMessage,
@@ -9,6 +9,7 @@ import {
   readRecordLine,
   signerFor,
   writeRecordLine,
+  type Sign,
 } from "../../../publish/memory/record-line.ts";
 import {
   compareWithShown,
@@ -43,17 +44,21 @@ const MOST_TRIES = 5;
  */
 export async function putMessage(
   toSay: ToSay,
-  { place, key }: HostAccess,
+  { place, key, signs, messages, accountGiven }: WriteAccess,
   patience: Patience,
   words: Words,
 ): Promise<Answer> {
-  const messages = place.messages(key);
-  const sign = signerFor(key, place);
+  // The key of the host signed before there was one for it.
+  const signers = [signs, key].map((one) => signerFor(one, place));
   for (let tries = 0; tries < MOST_TRIES; tries++) {
     const before = await findMessage(messages, patience);
     if (!before.ok) return notWritten(whyNot(before));
     const { value: seen } = before;
-    const next = join(toSay, seen, { sign, words });
+    const next = join(toSay, seen, {
+      signs: signerFor(signs, place),
+      signers,
+      words,
+    });
     if (next === undefined)
       return notWritten(
         "it already holds the result of a review that began later.",
@@ -66,7 +71,13 @@ export async function putMessage(
     );
     if (!written.ok) return notWritten(whyNot(written));
     if (written.value.kind === "changed meanwhile") continue;
-    const { link } = written.value;
+    const { link, found } = written.value;
+    // The next review would not find it either, and write another one.
+    if (!found && accountGiven)
+      return {
+        code: 1,
+        err: `Message: ${link}\nIt was written by another account than VIZZORI_HOST_ACCOUNT_ID names. Give the number of the right one, or every review writes a new message.\n`,
+      };
     const serious = next.remembers ? seriousIn(news) : [];
     const told =
       serious.length === 0
@@ -103,10 +114,13 @@ function join(
   { result, beganAt, withheld, ...telling }: ToSay,
   seen: Found | undefined,
   {
-    sign,
+    signs,
+    signers,
     words,
   }: {
-    readonly sign: Parameters<typeof readRecordLine>[1];
+    /** The first one signs, and each of them is believed. */
+    readonly signers: readonly Sign[];
+    readonly signs: Sign;
     readonly words: Words;
   },
 ):
@@ -119,14 +133,18 @@ function join(
     }
   | undefined {
   const known =
-    seen === undefined ? NOTHING_SHOWN : readRecordLine(seen.record, sign);
+    seen === undefined
+      ? NOTHING_SHOWN
+      : signers
+          .map((sign) => readRecordLine(seen.record, sign))
+          .find((read) => read !== undefined);
   const isLost = known === undefined || known === "of another version";
   const memory = isLost ? NOTHING_SHOWN : known;
   if (beganAt !== undefined && beganAt < memory.beganAt) return undefined;
   const { news, shown } = compareWithShown(memory.shown, result);
   const { line: record, forgotten } = writeRecordLine(
     { beganAt: beganAt ?? memory.beganAt, shown },
-    sign,
+    signs,
   );
   const notices = [
     ...(known === undefined ? [words.notRemembered] : []),

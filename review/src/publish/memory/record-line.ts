@@ -11,6 +11,7 @@ import {
   parseJson,
   TEXT,
   WHOLE_NUMBER,
+  YES_OR_NO,
   type Check,
   type Shape,
 } from "../../shape/shape.ts";
@@ -170,10 +171,7 @@ function memoryOf<const Format extends number, T>(
 
 const NOW = memoryOf<4, Shown>(4, {
   ...SHOWN_BEFORE,
-  missed: {
-    called: "true or false",
-    holds: (value): value is boolean => typeof value === "boolean",
-  },
+  missed: YES_OR_NO,
 });
 
 /** It did not say which of them were missed. */

@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { keptCode } from "../../code/kept.ts";
 import { CEILINGS } from "../../collect/settings/merge.ts";
-import { readHostAccess, type HostAccess } from "../../host/address.ts";
+import { readWriteAccess, type HostAccess } from "../../host/address.ts";
 import type { PullRequestPlace } from "../../host/code-host.ts";
 import { checkAgain } from "../../publish/check.ts";
 import type { CodePlace } from "../../publish/fetched.ts";
 import { findMessage } from "../../publish/message.ts";
 import { readOwnCheck } from "../../publish/own-check/mark.ts";
+import { showInvisible } from "../../finding/untrusted.ts";
 import { readRecord } from "../../record/read.ts";
 import { happened } from "../../record/record.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
@@ -40,9 +41,9 @@ export async function publish(
     const release = await readRelease();
     if (!release.ok) return release.answer;
     const { definition } = release;
-    const host = readHostAccess(environment, link, "write");
+    const host = readWriteAccess(environment, link);
     if (!host.ok) return notWritten(host.problem);
-    const { place, key } = host.access;
+    const { place } = host.access;
     const made =
       source.kind === "record"
         ? await fromRecord(source.file, { definition, place }, surroundings)
@@ -60,7 +61,7 @@ export async function publish(
         ownCheck,
         mistake: source.mistake,
       },
-      { place, key },
+      host.access,
       patience,
       WORDS[source.language ?? "en"],
     );
@@ -74,15 +75,30 @@ export async function checkAccess(
   link: string,
   surroundings: Surroundings,
 ): Promise<Answer> {
-  const host = readHostAccess(surroundings.environment, link, "write");
+  const host = readWriteAccess(surroundings.environment, link);
   if (!host.ok) return { code: 1, err: `${host.problem}\n` };
-  const { place, key } = host.access;
-  const found = await findMessage(
-    place.messages(key),
-    patienceOf(surroundings),
-  );
-  return found.ok ? { code: 0 } : { code: 1, err: `${whyNot(found)}\n` };
+  const { messages } = host.access;
+  const patience = patienceOf(surroundings);
+  const found = await findMessage(messages, patience);
+  if (!found.ok) return { code: 1, err: `${whyNot(found)}\n` };
+  const rights = await messages.rights(patience.signal);
+  // Not every host tells it of every key. Then only the message itself can show it.
+  const { missing, tooMuch } = rights.ok
+    ? rights.value
+    : { missing: undefined, tooMuch: undefined };
+  if (missing !== undefined) return { code: 1, err: `${missing}\n` };
+  if (tooMuch === undefined) return { code: 0, err: `${RIGHTS_NOT_KNOWN}\n` };
+  return {
+    code: 0,
+    err:
+      tooMuch.length === 0
+        ? ""
+        : `The token may do more than a message needs: ${showInvisible(tooMuch.join(", "))}. README.md says what is enough.\n`,
+  };
 }
+
+const RIGHTS_NOT_KNOWN =
+  "The comments can be read. Whether the token may write one, the code host does not say.";
 
 type Made =
   | (Outcome & { readonly ok: true })

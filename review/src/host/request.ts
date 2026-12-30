@@ -69,7 +69,13 @@ export async function ask<T>(
   { method, path, body }: Request,
   expected: Check<T>,
   signal: AbortSignal,
-): Promise<HostAnswer<{ readonly said: T; readonly more: boolean }>> {
+): Promise<
+  HostAnswer<{
+    readonly said: T;
+    readonly more: boolean;
+    readonly headers: Headers;
+  }>
+> {
   const shown = (detail: string): string =>
     key.hideIn(detail).slice(0, MAX_DETAIL);
   const failed = (reason: Refusal["reason"], detail: string): Refusal => ({
@@ -107,7 +113,7 @@ export async function ask<T>(
     if (!expected.holds(said))
       return failed("answer unreadable", `not ${expected.called}`);
     const more = /;\s*rel="?next"?/.test(response.headers.get("link") ?? "");
-    return { ok: true, value: { said, more } };
+    return { ok: true, value: { said, more, headers: response.headers } };
   } catch (error) {
     if (signal.aborted) return failed("stopped", "");
     // The connection broke, or nothing came in time. The cause says which.

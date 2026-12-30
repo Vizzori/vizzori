@@ -215,7 +215,7 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     // REVIEW-ADVISORY: it approves nothing and merges nothing.
     for (const one of by(WRITE_TOKEN))
       expect(one).toMatch(
-        /^(GET .*\/user|(GET|POST) .*\/12\/(comments|notes))$/,
+        /^(GET .*\/(user|repos\/shop\/till|personal_access_tokens\/self|projects\/[^/]+)|(GET|POST) .*\/12\/(comments|notes))$/,
       );
     expect(asked).toHaveLength(by(READ_TOKEN).length + by(WRITE_TOKEN).length);
 

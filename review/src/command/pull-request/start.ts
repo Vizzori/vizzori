@@ -1,5 +1,5 @@
 import type { Environment } from "../../access/access.ts";
-import { readHostAccess } from "../../host/address.ts";
+import { readHostAccess, readWriteAccess } from "../../host/address.ts";
 import { runStage, StageKilled, type StageEnd } from "../../stage/stage.ts";
 import type { Answer, Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
@@ -43,7 +43,11 @@ const REVIEWS: Step = {
   timeLimitMs: 90 * 60_000,
 };
 const PUBLISHES: Step = {
-  gets: ["VIZZORI_HOST_WRITE_TOKEN"],
+  gets: [
+    "VIZZORI_HOST_WRITE_TOKEN",
+    "VIZZORI_HOST_ACCOUNT_ID",
+    "VIZZORI_RECORD_KEY",
+  ],
   timeLimitMs: 30 * 60_000,
 };
 
@@ -94,10 +98,11 @@ export function reviewPullRequest(
     // Whatever is missing is said now, and not by the step that needs it, after others have run.
     const ready = await readTools(surroundings);
     if (!ready.ok) return ready.answer;
-    for (const right of ["read", "write"] as const) {
-      const host = readHostAccess(environment, link, right);
+    for (const host of [
+      readHostAccess(environment, link, "read"),
+      readWriteAccess(environment, link),
+    ])
       if (!host.ok) return didNotHappen(host.problem);
-    }
 
     const access = await run(PUBLISHES, ["publish", target, "--check"], quiet);
     if (access.code !== 0)

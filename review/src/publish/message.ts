@@ -75,7 +75,12 @@ export async function firstOfOurs(
 }
 
 export type Written =
-  | { readonly kind: "written"; readonly link: string }
+  | {
+      readonly kind: "written";
+      readonly link: string;
+      /** By the account whose messages are ours. */
+      readonly found: boolean;
+    }
   /** By another review. What we wanted to write knows nothing of what that one found. */
   | { readonly kind: "changed meanwhile" };
 
@@ -128,7 +133,14 @@ export async function writeMessage(
   }
   return first !== undefined && first.record !== message.record
     ? MEANWHILE
-    : { ok: true, value: { kind: "written", link: messages.linkTo(id) } };
+    : {
+        ok: true,
+        value: {
+          kind: "written",
+          link: messages.linkTo(id),
+          found: !after.ok || first !== undefined,
+        },
+      };
 }
 
 const MEANWHILE = {

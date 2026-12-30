@@ -16,6 +16,8 @@ export interface Dialect {
   readonly comments: string;
   readonly change: { readonly method: string; readonly path: string };
   tokenOf(headers: IncomingHttpHeaders): string;
+  /** GitHub says in a header what a classic token may do. */
+  scopesIn(scopes: readonly string[]): Readonly<Record<string, string>>;
   showPullRequest(state: State): object;
   showComment(comment: Comment): object;
   inOrder(all: readonly Comment[], asked: URLSearchParams): readonly Comment[];
@@ -40,6 +42,7 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       path: "/api/v3/repos/shop/till/issues/comments",
     },
     tokenOf: ({ authorization = "" }) => authorization.replace(/^Bearer /, ""),
+    scopesIn: (scopes) => ({ "x-oauth-scopes": scopes.join(", ") }),
     showPullRequest: ({ open, head, baseBranch, mainBranch, labels }) => ({
       number: 12,
       state: open ? "open" : "closed",
@@ -74,6 +77,7 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       path: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
     },
     tokenOf: (headers) => String(headers["private-token"] ?? ""),
+    scopesIn: () => ({}),
     showPullRequest: ({ open, head, baseBranch, labels }) => ({
       iid: 12,
       state: open ? "opened" : "merged",
