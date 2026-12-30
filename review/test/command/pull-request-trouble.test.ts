@@ -103,6 +103,42 @@ describe.each(HOSTS)("%s: what can go wrong", (name) => {
   });
 });
 
+/** Somebody pushes after the host named the head and before git fetched it, so many times. */
+function pushesMeanwhile(desk: PullRequestDesk, times: number): void {
+  let left = times;
+  desk.host.trouble = ({ token, path }, carryOut) => {
+    if (token !== READ_TOKEN || !path.endsWith("/12") || left-- <= 0)
+      return undefined;
+    const before = carryOut();
+    desk.push({ "src/more.ts": `export const more = ${left};\n` });
+    return before;
+  };
+}
+
+describe.each(HOSTS)("%s: a push while the code is fetched", (name) => {
+  test("ARCH-PUBLISH-CHECKS: the new head is reviewed, and its message is written", async () => {
+    const desk = await pullRequestDesk(name, found);
+    pushesMeanwhile(desk, 1);
+
+    const { code } = await desk.review();
+
+    expect(code).toBe(0);
+    expect(desk.run.requests()).toHaveLength(2);
+    expect(desk.message()).toContain(`commit \`${desk.host.state.head}\``);
+  });
+
+  test("REVIEW-BUDGET: with a push each time, nothing is paid for that nobody could publish", async () => {
+    const desk = await pullRequestDesk(name, found);
+    pushesMeanwhile(desk, 9);
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toContain("its head changed while it was read");
+    nothingBegan(desk);
+  });
+});
+
 const links: readonly (readonly [string, string, RegExp])[] = [
   // The tokens are for one host, and a link can come from anybody.
   [
