@@ -12,6 +12,13 @@ const PATHS: Readonly<Record<PartOfCheck, readonly string[]>> = {
     ".vizzori",
     ".Vizzori/review.yaml",
   ],
+  "who must review": [
+    "CODEOWNERS",
+    ".github/CODEOWNERS",
+    ".gitlab/CODEOWNERS",
+    "docs/CODEOWNERS",
+    ".bitbucket/CODEOWNERS",
+  ],
   "instructions for agents": [
     "CLAUDE.md",
     "packages/till/claude.md",
@@ -38,6 +45,38 @@ const PATHS: Readonly<Record<PartOfCheck, readonly string[]>> = {
     "deploy/Jenkinsfile.release",
     "azure-pipelines.yml",
     "bitbucket-pipelines.yml",
+  ],
+  "checks before merge": [
+    ".husky/pre-commit",
+    "packages/till/.husky/pre-push",
+    ".lintstagedrc",
+    "packages/till/.lintstagedrc.mjs",
+    ".mergify.yml",
+    ".github/settings.yml",
+    ".github/codeql/config.yml",
+    ".semgrepignore",
+    ".snyk",
+    ".gitleaks.toml",
+    ".trivyignore",
+    ".gitattributes",
+    "src/.gitattributes",
+    ".pre-commit-config.yaml",
+    "lefthook.yml",
+    ".lefthook.yaml",
+    ".config/lefthook.yml",
+    "sonar-project.properties",
+    "packages/till/sonar-project.properties",
+    "eslint.config.js",
+    "packages/till/eslint.config.mts",
+    ".eslintrc.json",
+    ".eslintignore",
+    "review/.oxlintrc.json",
+    "biome.jsonc",
+    ".golangci.yml",
+    "ruff.toml",
+    ".pylintrc",
+    ".flake8",
+    ".rubocop.yml",
   ],
   "test setup": [
     "vitest.config.ts",
@@ -82,9 +121,16 @@ test("REVIEW-CHECK-CHANGED: a file is known by its path", () => {
 });
 
 test("REVIEW-CHECK-CHANGED: a stranger cannot make it slow with a long path", () => {
-  const long = ["-test", "test_", "/.github", "Test", "claude.", "/"].map(
-    (piece) => `${piece.repeat(50_000)}!`,
-  );
+  const long = [
+    "-test",
+    "test_",
+    "/.github",
+    "Test",
+    "claude.",
+    "/",
+    "/.husky",
+    "/.lintstagedrc.",
+  ].map((piece) => `${piece.repeat(50_000)}!`);
   const before = process.cpuUsage();
 
   for (const path of long) partOfCheck(path);
@@ -112,6 +158,18 @@ test("REVIEW-CHECK-CHANGED: a name that only resembles one means nothing", () =>
     "src/github/workflows/a.ts",
     "src/testing.ts",
     "src/action.ts",
+    "src/CODEOWNERS",
+    "docs/CODEOWNERS.md",
+    "docs/eslint.config.md",
+    "src/husky/run.ts",
+    "src/lefthook.ts",
+    "lefthook-local.yml",
+    "renovate.json",
+    ".github/dependabot.yml",
+    "src/settings.yml",
+    "src/codeql/run.ts",
+    "docs/gitleaks.toml",
+    "src/a.gitattributes",
   ])
     expect([path, partOfCheck(path)]).toEqual([path, undefined]);
 });

@@ -112,8 +112,8 @@ does not know what was shown before, and shows all it finds. The same happens af
 
 **When a pull request changes the check** that would have caught a mistake in it, the first line of the message
 says **changed the check**, and below it stand the files, for a person to look at. These are the settings of
-vizzori, instructions for agents such as `CLAUDE.md`, the CI, the setup of the tests, and tests that were
-changed, deleted or moved. A test that is only added sets no mark. The review itself stays the same.
+vizzori, who must review (`CODEOWNERS`), instructions for agents such as `CLAUDE.md`, the CI, checks before a
+merge such as hooks and linters, the setup of the tests, and tests that were changed, deleted or moved. A test that is only added sets no mark. The review itself stays the same.
 
 A file is known by its path alone. So the mark does not notice a `package.json` that starts other tests, and it
 can be wrong about a file that only has such a name. When the files cannot be read, the message says so.

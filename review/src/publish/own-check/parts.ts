@@ -1,6 +1,12 @@
 /** What would have caught a mistake, or decides how strictly somebody looks for one. */
 export type PartOfCheck =
-  "review settings" | "instructions for agents" | "CI" | "test setup" | "tests";
+  | "review settings"
+  | "who must review"
+  | "instructions for agents"
+  | "CI"
+  | "checks before merge"
+  | "test setup"
+  | "tests";
 
 /** Files that people read and nothing runs, whatever word is in their name. */
 const NO_CODE = String.raw`(?![^/]*\.(?:md|mdx|txt|rst|adoc|html|ya?ml|json)$)`;
@@ -14,6 +20,11 @@ const NO_CODE = String.raw`(?![^/]*\.(?:md|mdx|txt|rst|adoc|html|ya?ml|json)$)`;
  */
 const PARTS: readonly (readonly [PartOfCheck, readonly RegExp[]])[] = [
   ["review settings", [/^\.vizzori(?:\/|$)/i]],
+  // The places where GitHub, GitLab or Bitbucket looks for it.
+  [
+    "who must review",
+    [/^(?:(?:\.github|\.gitlab|\.bitbucket|docs)\/)?CODEOWNERS$/i],
+  ],
   [
     "instructions for agents",
     [
@@ -38,6 +49,31 @@ const PARTS: readonly (readonly [PartOfCheck, readonly RegExp[]])[] = [
       /^(?:appveyor|bitbucket-pipelines)\.ya?ml$/i,
       /(?:^|\/)azure-pipelines[^/]*\.ya?ml$/i,
       /(?:^|\/)Jenkinsfile[^/]*$/i,
+    ],
+  ],
+  [
+    "checks before merge",
+    [
+      /(?:^|\/)\.husky(?:\/|$)/i,
+      /(?:^|\/)\.lintstagedrc(?:\.[^/.]+)?$/i,
+      /^\.pre-commit-config\.ya?ml$/i,
+      /^(?:\.config\/)?\.?lefthook\.(?:ya?ml|toml|json)$/i,
+      // What a merge needs, where a program sets it from a file.
+      /^\.mergify\.ya?ml$/i,
+      /^\.github\/settings\.ya?ml$/i,
+      // It can take a file out of the diff that people read.
+      /(?:^|\/)\.gitattributes$/i,
+      // The scanners.
+      /^\.github\/codeql(?:\/|$)/i,
+      /(?:^|\/)\.(?:semgrepignore|snyk|gitleaks\.toml|trivyignore)$/i,
+      /(?:^|\/)sonar-project\.properties$/i,
+      // The linters. A folder may have a configuration of its own.
+      /(?:^|\/)eslint\.config\.[cm]?[jt]s$/i,
+      /(?:^|\/)\.eslint(?:ignore|rc(?:\.[^/.]+)?)$/i,
+      /(?:^|\/)\.oxlintrc\.jsonc?$/i,
+      /(?:^|\/)\.?biome\.jsonc?$/i,
+      /(?:^|\/)\.golangci\.(?:ya?ml|toml|json)$/i,
+      /(?:^|\/)(?:\.?ruff\.toml|\.?pylintrc|\.flake8|\.rubocop\.yml)$/i,
     ],
   ],
   [
