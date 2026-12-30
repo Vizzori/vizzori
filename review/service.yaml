@@ -1,6 +1,8 @@
 # What whoever runs vizzori decides for every repository. Each field is optional: one that is left out
 # keeps the value it has here. To change something, copy this file, and name the copy in the variable
-# VIZZORI_SERVICE_SETTINGS. A repository cannot change any of it.
+# VIZZORI_SERVICE_SETTINGS: an absolute path, outside the repositories under review. `closedPaths` come
+# on top of the ones here. A repository can add entries and closed paths, and change an entry within
+# what this file sets for it. It opens no file, allows no model and turns on nothing that is off here.
 version: 1
 
 # The models a repository may choose from. No other model gets a request. Prices in dollars for a
@@ -38,6 +40,7 @@ closedPaths:
   - "**/id_ecdsa"
   - "**/id_ed25519"
   - "**/.netrc"
+  - "**/.pgpass"
   - "**/.npmrc"
   - "**/.pypirc"
   - "**/.git-credentials"

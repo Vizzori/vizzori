@@ -89,7 +89,7 @@ export function heading({ path, status, before }: ListedFile): string {
 }
 
 function showLines(
-  { hunks, binary, damaged }: ChangedFile,
+  { path, hunks, binary, damaged }: ChangedFile,
   mask: KeyMask,
 ): string {
   if (binary) return "A binary file.";
@@ -100,7 +100,7 @@ function showLines(
   const lines = hunks
     .map((hunk) => {
       // Together: a key can go over many lines, and no line of it looks like one.
-      const texts = mask.hide(hunk.map(({ text }) => text).join("\n"));
+      const texts = mask.hide(hunk.map(({ text }) => text).join("\n"), path);
       const hidden = texts.split("\n");
       return hunk
         .map((line, at) => showLine({ ...line, text: hidden[at] ?? "" }))

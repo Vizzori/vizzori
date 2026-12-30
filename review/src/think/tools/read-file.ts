@@ -76,7 +76,7 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
             );
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
-          const text = reach.mask.hide(content.toString("utf8"));
+          const text = reach.mask.hide(content.toString("utf8"), path);
           const known = isUtf8(content)
             ? name
             : `${name}, which is not UTF-8: where \uFFFD stands, a character cannot be read`;
