@@ -63,6 +63,7 @@ test("every line has its number on the side where it exists", async () => {
   expect(files).toEqual([
     {
       path: "a.ts",
+      around: [expect.any(Array)],
       status: "changed",
       binary: false,
       hunks: [

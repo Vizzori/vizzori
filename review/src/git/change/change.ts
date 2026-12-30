@@ -28,6 +28,11 @@ export interface ChangedFile extends ListedFile {
   readonly damaged?: true;
   /** Pieces of the file in which something changed. Within one, no line is missing. */
   readonly hunks: readonly (readonly DiffLine[])[];
+  /**
+   * The same pieces with more lines around them, where there are more. Nobody is shown those: they tell
+   * what a line is about, such as a password whose name stands above it.
+   */
+  readonly around?: readonly (readonly DiffLine[])[];
 }
 
 /** A line and its number on each side where it exists. */
@@ -73,27 +78,26 @@ export async function readChange(
   const base = await commonCommit(head, from.base, signal);
   if (base === undefined) return { ok: false, reason: "no common commit" };
   const patterns = patternsOf(from.closed);
-  const [[before, after], diff, names, alike] = await Promise.all([
+  const paths = [...from.paths.map(pathspec), ...without(patterns)];
+  const [[before, after], diff, wide, names, alike] = await Promise.all([
     closedIn(head, [base, head.commit], patterns, signal),
+    // As many lines around a change as a code host shows: a finding may point at them.
+    compare(head, base, { options: patchWith(3), paths }, signal),
     compare(
       head,
       base,
-      {
-        options: [
-          "--patch",
-          // As many lines around a change as a code host shows: a finding may point at them.
-          "--unified=3",
-          "--no-ext-diff",
-          "--no-textconv",
-        ],
-        paths: [...from.paths.map(pathspec), ...without(patterns)],
-      },
+      { options: patchWith(AROUND), paths, most: MAX_WIDE_BYTES },
       signal,
     ),
     compare(head, base, NAMES_OF_ALL, signal),
     compare(head, base, NAMES_OF_ALIKE, signal),
   ]);
-  if (diff === undefined || names === undefined || alike === undefined)
+  if (
+    diff === undefined ||
+    wide === undefined ||
+    names === undefined ||
+    alike === undefined
+  )
     return { ok: false, reason: "too large" };
   const all = parseList(names.toString("utf8"));
   const shut = new Set([...(before ?? []), ...(after ?? [])]);
@@ -102,9 +106,17 @@ export async function readChange(
     namesOf(file).some((name) => shut.has(name)),
   );
   const closed = new Set(changed.flatMap(namesOf));
-  const files = parseDiff(diff).filter(
-    (file) => !namesOf(file).some((name) => closed.has(name)),
+  const around = new Map(
+    parseDiff(wide).map(({ path, hunks }) => [path, hunks]),
   );
+  const files = parseDiff(diff)
+    .filter((file) => !namesOf(file).some((name) => closed.has(name)))
+    .map((file) => {
+      const more = around.get(file.path) ?? [];
+      return more.flat().length > file.hunks.flat().length
+        ? { ...file, around: more }
+        : file;
+    });
   const known = new Set([...files.map(({ path }) => path), ...closed]);
   const leftOut = all
     .map(({ path }) => path)
@@ -170,9 +182,21 @@ async function commonCommit(
   return base;
 }
 
+const AROUND = 25;
+const MAX_WIDE_BYTES = 5 * MAX_DIFF_BYTES;
+
+const patchWith = (around: number): readonly string[] => [
+  "--patch",
+  `--unified=${around}`,
+  "--no-ext-diff",
+  "--no-textconv",
+];
+
 interface Asked {
   readonly options: readonly string[];
   readonly paths: readonly string[];
+  /** In bytes. */
+  readonly most?: number;
 }
 
 const NAMES_OF_ALL: Asked = { options: [], paths: [] };
@@ -187,7 +211,7 @@ const NAMES_OF_ALIKE: Asked = {
 async function compare(
   head: Snapshot,
   base: CommitSha,
-  { options, paths }: Asked,
+  { options, paths, most = MAX_DIFF_BYTES }: Asked,
   signal: AbortSignal,
 ): Promise<Buffer | undefined> {
   const { out, cut } = outputOf(
@@ -208,7 +232,7 @@ async function compare(
         ...paths,
       ],
       signal,
-      MAX_DIFF_BYTES,
+      most,
     ),
   );
   return cut ? undefined : out;

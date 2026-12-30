@@ -431,6 +431,40 @@ describe("what the model gets", () => {
     expect(second).toContain("line30();");
   });
 
+  test("ARCH-SINGLE-EGRESS: a password is hidden in the change, on both sides, also when its name stands above what is shown", async () => {
+    const deploy = (password: string, extra: string): string =>
+      [
+        "password: |",
+        ...Array.from({ length: 8 }, (_, at) => `  part-${at}-of-it`),
+        `  ${extra}`,
+        "login:",
+        "  password:",
+        `    "${password}"`,
+        "",
+      ].join("\n");
+    const input = await reviewOf(
+      { "a.yaml": deploy("correct-horse", "old-end") },
+      { "a.yaml": deploy("battery-staple", "new-end") },
+    );
+
+    const { task } = await requestFor(input);
+
+    for (const text of ["part-7", "-end", "correct-horse", "battery-staple"])
+      expect(task).not.toContain(text);
+    expect(task).toContain("- 10 |   [looks like a key]\n");
+    expect(task).toContain('+ 13 |     "[looks like a key]"');
+    expect(input.mask.places()).toContainEqual({
+      path: "a.yaml",
+      side: "old",
+      line: 13,
+    });
+    expect(input.mask.places()).not.toContainEqual({
+      path: "a.yaml",
+      side: "new",
+      line: 2,
+    });
+  });
+
   test("ARCH-SINGLE-EGRESS: a file whose name looks like a key keeps its name everywhere, and a finding in it is not lost", async () => {
     const key = "ghp_a7Bq2Zx9a7Bq2Zx9a7Bq2Zx9";
     const path = `tests/${key}.py`;

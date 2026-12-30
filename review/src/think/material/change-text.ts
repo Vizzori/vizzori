@@ -93,7 +93,7 @@ export function heading(
 }
 
 function showLines(
-  { path, hunks, binary, damaged }: ChangedFile,
+  { path, hunks, around = hunks, binary, damaged }: ChangedFile,
   mask: KeyMask,
 ): string {
   if (binary) return "A binary file.";
@@ -101,26 +101,64 @@ function showLines(
   const lost = damaged
     ? "It is not UTF-8. Where \uFFFD stands, a character cannot be read.\n\n"
     : "";
+  const hidden = hideIn(path, { shown: hunks.flat(), around }, mask);
   const lines = hunks
-    .map((hunk) => {
-      // Together: a key can go over many lines, and no line of it looks like one.
-      const texts = mask.hide(hunk.map(({ text }) => text).join("\n"), {
-        path,
-        at: (index) => placeOf(hunk[index]),
-      });
-      const hidden = texts.split("\n");
-      return hunk
-        .map((line, at) => showLine({ ...line, text: hidden[at] ?? "" }))
-        .join("\n");
-    })
+    .map((hunk) =>
+      hunk
+        .map((line) =>
+          showLine({ ...line, text: hidden.get(keyOf(line)) ?? line.text }),
+        )
+        .join("\n"),
+    )
     .join("\n\n[lines that did not change]\n\n");
   return lost + lines;
 }
 
+/**
+ * The lines in which something is hidden, by their keys. Those of one side are looked at together: a key
+ * can go over many of them, and the name of a password can stand above it. Side by side with the lines of
+ * the other one, a name would have a value that is not its own.
+ */
+function hideIn(
+  path: string,
+  {
+    shown,
+    around,
+  }: {
+    readonly shown: readonly DiffLine[];
+    readonly around: readonly (readonly DiffLine[])[];
+  },
+  mask: KeyMask,
+): ReadonlyMap<string, string> {
+  const known = new Set(shown.map(keyOf));
+  const hidden = new Map<string, string>();
+  for (const piece of around)
+    for (const other of ["added", "removed"] as const) {
+      const side = piece.filter(({ kind }) => kind !== other);
+      const texts = mask
+        .hide(side.map(({ text }) => text).join("\n"), {
+          path,
+          at: (index) => placeOf(side[index], known),
+        })
+        .split("\n");
+      side.forEach((line, at) => {
+        const text = texts[at];
+        if (text !== undefined && text !== line.text)
+          hidden.set(keyOf(line), text);
+      });
+    }
+  return hidden;
+}
+
+const keyOf = (line: DiffLine): string =>
+  line.kind === "removed" ? `-${line.old}` : `+${line.new}`;
+
+/** Nothing for a line that nobody sees. */
 function placeOf(
   line: DiffLine | undefined,
+  known: ReadonlySet<string>,
 ): Pick<Masked, "side" | "line"> | undefined {
-  if (line === undefined) return undefined;
+  if (line === undefined || !known.has(keyOf(line))) return undefined;
   return line.kind === "removed"
     ? { side: "old", line: line.old }
     : { side: "new", line: line.new };
