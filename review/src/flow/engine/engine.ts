@@ -1,12 +1,23 @@
-import { standingOf, type Branch } from "./branch.ts";
+import { standingOf, type Branch, type Round } from "./branch.ts";
+import { freeFor, limitOf, mostFor } from "./money.ts";
+import {
+  cameOf,
+  endOf,
+  handedBy,
+  hasNoPrice,
+  heldIn,
+  isLate,
+  originOf,
+  stopIn,
+  termsOf,
+  tryIn,
+  underWay,
+} from "./reading.ts";
+import { lackOf, whyNot } from "./why-not.ts";
 import type { Flow, Item, Step } from "../flow.ts";
 import {
-  branchOf,
   nameOf,
   type Entry,
-  type Handed,
-  type Limit,
-  type NotStarted,
   type Outcome,
   type Run,
   type Stopped,
@@ -17,6 +28,18 @@ import {
 /** Something the core hears from outside. */
 export type Happened =
   | { readonly kind: "ended"; readonly run: Run; readonly outcome: Outcome }
+  /** A run that was given up answered after all. */
+  | { readonly kind: "late"; readonly run: Run }
+  /** What a run cost that had ended without a price. Undefined when nobody can say it. */
+  | {
+      readonly kind: "priced";
+      readonly run: Run;
+      readonly microDollars: number | undefined;
+    }
+  /** The pause before another try is over. */
+  | { readonly kind: "due" }
+  /** The time of the task is used up. */
+  | { readonly kind: "out of time" }
   | { readonly kind: "stop"; readonly stopped: Stopped };
 
 /**
@@ -38,49 +61,52 @@ export function next(
   }
 }
 
-/** The runs that were planned and have no end yet. */
-export function underWay(journal: readonly Entry[]): readonly Run[] {
-  return journal.flatMap((entry) =>
-    entry.kind === "planned" && endOf(entry.run, journal) === undefined
-      ? [entry.run]
-      : [],
-  );
-}
-
-/** What a run came to. Undefined while it is under way. */
-export function endOf(
-  run: Run,
-  journal: readonly Entry[],
-): Outcome | undefined {
-  const name = nameOf(run);
-  for (const entry of journal)
-    if (entry.kind === "ended" && nameOf(entry.run) === name)
-      return entry.outcome;
-  return undefined;
-}
-
 /** Said twice is heard once. A run that another one has replaced is not heard at all. */
 function hear(
   journal: readonly Entry[],
   happened: Happened,
 ): Entry | undefined {
+  if (journal.some(({ kind }) => kind === "closed")) return undefined;
+  const stopped = stopIn(journal);
   if (happened.kind === "stop")
-    return journal.some(({ kind }) => kind === "stopped" || kind === "closed")
-      ? undefined
-      : { kind: "stopped", stopped: happened.stopped };
-  const { run, outcome } = happened;
+    return stopped ? undefined : { kind: "stopped", stopped: happened.stopped };
+  if (happened.kind === "out of time")
+    return stopped || isLate(journal) ? undefined : { kind: "out of time" };
+  if (happened.kind === "due") {
+    const { waits } = tryIn(journal);
+    // What the runs before it cost may be what pays for it.
+    return waits && !stopped && heldIn(journal).length === 0
+      ? { kind: "another try", number: waits.next }
+      : undefined;
+  }
+  const { run } = happened;
+  if (happened.kind === "priced")
+    return hasNoPrice(run, journal)
+      ? { kind: "priced", run, microDollars: happened.microDollars }
+      : undefined;
   const name = nameOf(run);
-  if (underWay(journal).some((one) => nameOf(one) === name))
-    return { kind: "ended", run, outcome };
-  const late =
-    endOf(run, journal)?.status === "lost" &&
-    !journal.some(
-      (entry) => entry.kind === "too late" && nameOf(entry.run) === name,
-    );
-  return late ? { kind: "too late", run } : undefined;
+  const works = underWay(journal).some((one) => nameOf(one) === name);
+  if (happened.kind === "ended")
+    return works
+      ? { kind: "ended", run, outcome: happened.outcome }
+      : undefined;
+  const said = journal.some(
+    (entry) => entry.kind === "too late" && nameOf(entry.run) === name,
+  );
+  return works || said || endOf(run, journal) === undefined
+    ? undefined
+    : { kind: "too late", run };
 }
 
 type StepEnd = "ok" | "partial" | "failed";
+
+interface Over {
+  readonly over: StepEnd;
+  /** Something in it failed for a reason that can pass. */
+  readonly passes: boolean;
+  /** It brought something in this try, so the programs after it have new work. */
+  readonly renewed: boolean;
+}
 
 /** The one entry that comes next, or nothing while the core has to wait. */
 function following(flow: Flow, journal: readonly Entry[]): Entry | undefined {
@@ -89,20 +115,61 @@ function following(flow: Flow, journal: readonly Entry[]): Entry | undefined {
   const terms = termsOf(journal);
   // Looked at before the first step: what cannot reach its end must not spend on its beginning.
   const unfit = flow.steps.some((step) => lackOf(step, terms) !== undefined);
-  let end: StepEnd = "ok";
+  const now = tryIn(journal);
+  const pauseMs = terms.pausesMs[now.number - 1];
+  const again: Entry | undefined =
+    stopped || now.waits || pauseMs === undefined
+      ? undefined
+      : { kind: "waits", next: now.number + 1, pauseMs };
+  let sofar: Over = { over: "ok", passes: false, renewed: false };
   for (const [at, step] of flow.steps.entries()) {
+    // Said before the message is written, so that the message can say it, too.
+    if (step.always && sofar.passes && again) return again;
     const why = whyNot(step, {
-      failed: end === "failed",
+      failed: sofar.over === "failed",
       stopped,
+      late: isLate(journal),
       lack: lackOf(step, terms),
       unfit,
     });
-    const now = inStep(at, flow, journal, why);
-    if (now === "waits") return undefined;
-    if (typeof now === "object") return now;
-    end = worse(end, now);
+    const round = roundOf(step, sofar.renewed, journal);
+    const found = inStep(at, flow, journal, { why, round });
+    if (found === "waits") return undefined;
+    if (!("over" in found)) return found;
+    sofar = {
+      over: worse(sofar.over, found.over),
+      passes: sofar.passes || found.passes,
+      renewed: sofar.renewed || found.renewed,
+    };
   }
-  return { kind: "closed", end: stopped === undefined ? end : "stopped" };
+  if (sofar.passes && again) return again;
+  if (now.waits && !stopped) return undefined;
+  // Without the steps it began with, only its runs are left, and each of them has to end.
+  if (underWay(journal).length > 0) return undefined;
+  if (stopped) return { kind: "closed", end: "stopped" };
+  return {
+    kind: "closed",
+    end: sofar.over,
+    ...(sofar.passes ? { cause: "can pass" as const } : {}),
+  };
+}
+
+/**
+ * What an agent has finished is not done again. A program is, when there is something new for it: it
+ * costs nothing. And what is always done is done in every try, because it tells about it.
+ */
+function roundOf(
+  { by, always = false }: Step,
+  renewed: boolean,
+  journal: readonly Entry[],
+): Round {
+  const { since, waits } = tryIn(journal);
+  const stopped = journal.findIndex(({ kind }) => kind === "stopped");
+  // Whoever reads the message still expects another try.
+  if (always && waits && stopped > journal.indexOf(waits))
+    return { since: stopped, anew: "stopped" };
+  const anew = always || (by !== "agent" && renewed);
+  return { since, anew: anew && since > 0 ? "another try" : undefined };
 }
 
 /** What one step needs now: an entry, some patience, or nothing any more because it is over. */
@@ -110,14 +177,14 @@ function inStep(
   at: number,
   flow: Flow,
   journal: readonly Entry[],
-  why: NotStarted["why"] | undefined,
-): Entry | "waits" | StepEnd {
+  { why, round }: { readonly why: WhyNot | undefined; readonly round: Round },
+): Entry | "waits" | Over {
   const step = flow.steps[at];
   if (step === undefined) throw new Error(`there is no step ${at}`);
   const terms = termsOf(journal);
   const branches = partsOf(step, terms, journal).map((part) => ({
     item: part?.item,
-    branch: standingOf(step, part, journal),
+    branch: standingOf(step, part, journal, round),
   }));
   const before = flow.steps.slice(0, at);
   const no = { kind: "not started", step: step.id } as const;
@@ -131,7 +198,7 @@ function inStep(
     );
     const from = originOf(undefined, before, journal);
     return said
-      ? "failed"
+      ? { over: "failed", passes: false, renewed: false }
       : { ...no, item: undefined, from, why: why ?? nobody };
   }
   for (const { branch } of branches)
@@ -144,7 +211,22 @@ function inStep(
     const ends = branches.map(({ branch }) =>
       branch.state === "over" ? branch.end : undefined,
     );
-    return ends.includes(undefined) ? "waits" : endOfStep(ends);
+    if (ends.includes(undefined)) return "waits";
+    const { since } = tryIn(journal);
+    return {
+      over: endOfStep(ends),
+      passes:
+        branches.some(
+          ({ branch }) => branch.state === "over" && branch.passes,
+        ) && why !== "no time",
+      renewed: journal.some(
+        (entry, place) =>
+          place > since &&
+          entry.kind === "planned" &&
+          entry.run.step === step.id &&
+          cameOf(entry.run, journal) !== undefined,
+      ),
+    };
   }
   const { item, branch } = first;
   const from = originOf(branch.after, before, journal);
@@ -157,78 +239,25 @@ function inStep(
   const busy = underWay(journal).length;
   if (busy >= terms.atOnce) return "waits";
   const limit = limitOf({ step: step.id, item }, terms);
-  if (limit.microDollars > 0 && limit.microDollars > freeFor(at, flow, journal))
+  const needs = limit.microDollars;
+  const most = mostFor(at, flow, terms);
+  // Waiting does not help, and the others need not wait for it.
+  if (needs > 0 && needs > most)
+    return { ...no, item, from, why: "no money", money: { needs, most } };
+  if (needs > 0 && needs > freeFor(at, flow, journal)) {
     // Most runs cost less than was set aside for them, so what is under way may still make room.
-    return busy > 0 ? "waits" : { ...no, item, from, why: "no money" };
+    if (busy > 0) return "waits";
+    const held = needs <= freeFor(at, flow, journal, "hoped");
+    return {
+      ...no,
+      item,
+      from,
+      why: held ? "failed runs hold its money" : "no money",
+    };
+  }
   const run = { step: step.id, item, number: branch.number };
   const { because } = branch;
   return { kind: "planned", run, from, because, limit };
-}
-
-export function termsOf(journal: readonly Entry[]): Terms {
-  const [first] = journal;
-  if (first?.kind !== "begun")
-    throw new Error("a journal begins with the terms of its task");
-  return first.terms;
-}
-
-/** Who stopped the task, if anybody did. */
-export function stopIn(journal: readonly Entry[]): Stopped | undefined {
-  for (const entry of journal)
-    if (entry.kind === "stopped") return entry.stopped;
-  return undefined;
-}
-
-/**
- * Whether a stop ends this step, or keeps it from starting. A person who stopped a task still gets its
- * message. What a newer task replaced, nobody waits for.
- */
-function endedBy(
-  { by }: Stopped,
-  { always = false }: Pick<Step, "always">,
-): boolean {
-  return by === "a newer task" || !always;
-}
-
-interface Standing {
-  readonly failed: boolean;
-  readonly stopped: Stopped | undefined;
-  /** What the settings do not say about this step. */
-  readonly lack: WhyNot | undefined;
-  /** Whether they leave out something about any step. */
-  readonly unfit: boolean;
-}
-
-function whyNot(step: Step, so: Standing): WhyNot | undefined {
-  if (so.stopped && endedBy(so.stopped, step)) return "stopped";
-  if (so.lack !== undefined) return so.lack;
-  if (step.always) return undefined;
-  if (so.unfit) return "another step cannot start";
-  return so.failed ? "a step before it failed" : undefined;
-}
-
-/** What a step needs from the terms and does not find there. */
-function lackOf({ id, each }: Step, terms: Terms): WhyNot | undefined {
-  const { lists, limits } = terms;
-  let limited = limits[id] !== undefined;
-  // What an earlier step will hand on is not known yet, so then only the limit of the step helps.
-  if (each && "list" in each) {
-    const items = lists[each.list];
-    if (items === undefined) return "the settings have no list for it";
-    limited ||= items.every(({ item }) => limits[branchOf({ step: id, item })]);
-  }
-  return limited ? undefined : "the settings have no limit for it";
-}
-
-/** The runs under way that a stop ends. */
-export function haltedBy(
-  stopped: Stopped,
-  flow: Flow,
-  journal: readonly Entry[],
-): readonly Run[] {
-  return underWay(journal).filter(({ step }) =>
-    endedBy(stopped, flow.steps.find(({ id }) => id === step) ?? {}),
-  );
 }
 
 function reactionTo({
@@ -241,13 +270,6 @@ function reactionTo({
   if (reaction === undefined)
     throw new Error(`the rule for ${rule.when} has no place ${place}`);
   return { kind: "reacted", run, ...fact, rule: level, place, do: reaction };
-}
-
-/** Without a limit there is no way to say whether it fits. `lackOf` has looked for it before. */
-function limitOf(run: Omit<Run, "number">, { limits }: Terms): Limit {
-  const limit = limits[branchOf(run)] ?? limits[run.step];
-  if (limit === undefined) throw new Error(`no limit for ${branchOf(run)}`);
-  return limit;
 }
 
 /** The equal parts of a step. A step without any is one part without a name. */
@@ -263,57 +285,6 @@ function partsOf(
       : handedBy(each.step, journal);
   // Two of one name would be one branch that is led twice.
   return [...new Map(items.map((item) => [item.item, item])).values()];
-}
-
-/** All that the runs of a step hand on, in the order in which they ended. */
-export function handedBy(
-  step: string,
-  journal: readonly Entry[],
-): readonly Handed[] {
-  return journal.flatMap((entry) =>
-    entry.kind === "ended" &&
-    entry.run.step === step &&
-    (entry.outcome.status === "ok" || entry.outcome.status === "partial")
-      ? (entry.outcome.handed ?? [])
-      : [],
-  );
-}
-
-/** What a run grows out of: the one before it, or the last step that did anything. */
-function originOf(
-  after: Run | undefined,
-  before: readonly Step[],
-  journal: readonly Entry[],
-): readonly string[] {
-  if (after) return [nameOf(after)];
-  for (const { id } of before.toReversed()) {
-    const runs = journal.flatMap((entry) =>
-      entry.kind === "planned" && entry.run.step === id ? [entry.run] : [],
-    );
-    const useful = runs.filter((run) => {
-      const status = endOf(run, journal)?.status;
-      return status === "ok" || status === "partial";
-    });
-    // Where nothing came of a step, the last run of each branch says why.
-    const last = new Map(runs.map((run) => [branchOf(run), run])).values();
-    if (runs.length > 0)
-      return (useful.length > 0 ? useful : [...last]).map((run) => nameOf(run));
-  }
-  return [];
-}
-
-/** What a step may still set aside: not what is spent or set aside, nor what a later step keeps. */
-function freeFor(at: number, flow: Flow, journal: readonly Entry[]): number {
-  const all = termsOf(journal).microDollars;
-  let free = all;
-  for (const entry of journal)
-    if (entry.kind === "planned")
-      // Without a word about the price, the whole limit counts as spent.
-      free -=
-        endOf(entry.run, journal)?.microDollars ?? entry.limit.microDollars;
-  for (const { keep } of flow.steps.slice(at + 1))
-    if (keep !== undefined) free -= Math.floor(all / keep);
-  return free;
 }
 
 function endOfStep(ends: readonly (StepEnd | undefined)[]): StepEnd {

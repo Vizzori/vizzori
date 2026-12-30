@@ -68,6 +68,14 @@ export function checkDoor(
     expect(await door.state("T1/look.bugs/9")).toBe("unknown");
   });
 
+  test(`ARCH-CORE-DOOR: ${who}: what a run cost can be asked for, and one that never began cost nothing`, async () => {
+    const { door } = make(() => done);
+    await door.start(ORDER);
+    await door.listen(name, () => {});
+    expect(await door.cost(name)).toEqual({ microDollars: 3 });
+    expect(await door.cost("T1/look.bugs/9")).toEqual({ microDollars: 0 });
+  });
+
   test(`ARCH-CORE-DOOR: ${who}: stopped before it was started, it never starts`, async () => {
     const { door, calls } = make(() => done);
     await door.stop(name);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { onTestFinished } from "vitest";
 import { Key } from "../../src/access/access.ts";
-import { connect, type Database } from "../../src/journal/database.ts";
+import { connect, type Database } from "../../src/journal/postgres/database.ts";
 import {
   applyTables,
   readTableFiles,

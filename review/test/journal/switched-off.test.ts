@@ -9,7 +9,7 @@ import { REVIEW } from "../../src/decider/review/flow.ts";
 import type { Entry } from "../../src/flow/journal.ts";
 import { OUTCOME } from "../../src/journal/entries.ts";
 import { journalOf } from "../../src/journal/journal.ts";
-import { beginShift } from "../../src/journal/shift.ts";
+import { beginShift } from "../../src/journal/postgres/shift.ts";
 import { standIn } from "../decider/stand-in.ts";
 import { makeDatabase, NO_POSTGRES, through } from "./test-database.ts";
 import { wireTo } from "./wire.ts";
@@ -34,9 +34,21 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
     let ends = (): void => {};
     const mayEnd = new Promise<void>((resolve) => (ends = resolve));
     const calls: string[] = [];
-    const leadOne = async (work: string): Promise<readonly Entry[]> => {
-      const task = await journal.begin(work, PLAYED_TERMS);
-      const entries = [...task.entries];
+    const leadOne = async (subject: string): Promise<readonly Entry[]> => {
+      const found = await journal.begin(
+        {
+          host: "code.example",
+          repository: "4711",
+          subject,
+          version: "c0ffee",
+          trigger: "round",
+        },
+        PLAYED_TERMS,
+      );
+      if (found.is !== "to lead") throw new Error(`it is ${found.is}`);
+      const { task } = found;
+      const begun = task.entries.map(({ entry }) => entry);
+      const entries = [...begun];
       const { answer } = standInFor(CASES["all-well"]);
       const { door } = standIn((order) => {
         calls.push(order.name);
@@ -44,7 +56,7 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
       });
       return lead(
         {
-          flow: REVIEW,
+          flows: [REVIEW],
           door: {
             ...door,
             listen: async (name, alive) => {
@@ -53,22 +65,24 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
             },
           },
           write: async (more) => {
-            await task.write(more);
+            const tag = await task.write(more);
             entries.push(...more);
+            return tag;
           },
           fits: (value) => OUTCOME.holds(value),
+          leads: shift.leads,
           alive: () => {},
           graceMs: 1_000,
           answerMs: 1_000,
         },
-        task.entries,
+        task,
       ).ended;
     };
 
-    const underWay = leadOne("one");
-    await expect.poll(() => calls).toContain("T1/look.naming/1");
+    const underWay = leadOne("pull-1");
+    await expect.poll(() => calls.join()).toContain("T1/look.naming/1/");
     wire.cut();
-    const waiting = leadOne("two");
+    const waiting = leadOne("pull-2");
     await expect.poll(() => waited).toContain("the database");
     const before = [...calls];
     ends();

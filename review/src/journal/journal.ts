@@ -1,123 +1,201 @@
-import type { Entry, Terms } from "../flow/journal.ts";
-import { objectOf, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
-import type { Database } from "./database.ts";
-import { ENTRY, problemOf } from "./entries.ts";
-import type { Shift } from "./shift.ts";
+import { stopIn } from "../flow/engine/reading.ts";
+import type { Entry, Origin, Stopped, Terms } from "../flow/journal.ts";
+import type { Stamp, Written } from "../flow/written.ts";
+import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
+import {
+  addEntries,
+  checked,
+  clockOf,
+  readEntries,
+  spentToday,
+} from "./kept.ts";
+import type { Database } from "./postgres/database.ts";
+import type { Row, Shift } from "./postgres/shift.ts";
 
 /** One task as it is kept, for the one who leads it. */
 export interface Task {
   /** `T42` */
   readonly name: string;
   /** As they were when the task was opened. */
-  readonly entries: readonly Entry[];
-  /** Adds to its journal, and waits as long as the database does not answer. */
-  write(entries: readonly Entry[]): Promise<void>;
+  readonly entries: readonly Written[];
+  /** When they were read, by the same clock as their own times, and by which core. */
+  readonly now: Stamp;
+  /** Adds to its journal, and waits as long as the database does not answer. Gives the tag it has there. */
+  write(entries: readonly Entry[]): Promise<string>;
+  /** Says that nobody here leads it any more although it has not ended, so it may be found again. */
+  leave(): void;
+}
+
+/** A task whose journal this release cannot read. Nobody leads it until a release comes that can. */
+export interface SetAside {
+  readonly name: string;
+  /** One line for whoever runs the service. */
+  readonly line: string;
+}
+
+export type Found =
+  /** By whoever gets this, and by nobody else until they leave it. */
+  | { readonly is: "to lead"; readonly task: Task }
+  | { readonly is: "led already"; readonly name: string }
+  | {
+      readonly is: "over";
+      readonly name: string;
+      readonly stopped: Stopped | undefined;
+    }
+  | ({ readonly is: "set aside" } & SetAside)
+  /**
+   * No task was made: with the most it may cost, all that is about this subject would cost more in a
+   * day than it may. Asked again on the next day, or with a higher limit, there is one.
+   */
+  | {
+      readonly is: "no money today";
+      readonly spent: number;
+      readonly most: number;
+    };
+
+export interface Open {
+  readonly tasks: readonly Task[];
+  readonly aside: readonly SetAside[];
 }
 
 export interface Journal {
   /**
-   * The task for this work: a new one, or the one that is there already. `work` says what is worked on,
-   * such as a pull request at a commit. It is kept for good, so there is no name of a file in it.
+   * The task for this work: a new one, or the one that is there already. When that one is over, there
+   * is a further one only if a person asks for it, or if the last one ended because of an update. A
+   * person gets one, too, when nobody can read the last one.
    */
-  begin(work: string, terms: Omit<Terms, "task">): Promise<Task>;
-  /** The tasks that have not ended, the oldest first. */
-  open(): Promise<readonly Task[]>;
+  begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Found>;
+  /**
+   * The tasks that have not ended and that nobody here leads, the oldest first. One that was set aside
+   * and has a further one after it stays as it is: at most one is under way for the same work.
+   */
+  open(): Promise<Open>;
 }
 
 const TASK = objectOf({ number: WHOLE_NUMBER });
-const KEPT = objectOf({ entry: ENTRY });
+const ATTEMPT = objectOf({ number: WHOLE_NUMBER, attempt: WHOLE_NUMBER });
 
+/** One for a shift: it remembers which tasks are led. */
 export function journalOf(shift: Shift): Journal {
-  const taskOf = async (database: Database, number: number): Promise<Task> => {
-    const entries = await entriesOf(database, number);
+  const led = new Set<string>();
+  const find = async (
+    database: Database,
+    number: number,
+    { core }: Row,
+  ): Promise<Found> => {
+    const name = `T${number}`;
+    if (led.has(name)) return { is: "led already", name };
+    const kept = await readEntries(database, number);
+    if (!kept.ok)
+      return {
+        is: "set aside",
+        name,
+        line: `${name} is set aside, this release cannot read it: ${kept.problem}`,
+      };
+    const { entries } = kept;
+    const journal = entries.map(({ entry }) => entry);
+    if (journal.some(({ kind }) => kind === "closed"))
+      return { is: "over", name, stopped: stopIn(journal) };
     let count = entries.length;
-    return {
-      name: `T${number}`,
+    const task: Task = {
+      name,
       entries,
+      now: { at: await clockOf(database), core },
       write: async (more) => {
-        const place = { number, after: count };
+        const tag = await shift.do((own, row) =>
+          addEntries(own, { task: number, after: count, shift: row }, more),
+        );
+        // Not before it is kept: after a refusal the next entry would leave a gap.
         count += more.length;
-        await shift.do((now) => add(now, place, more));
+        if (more.some(({ kind }) => kind === "closed")) led.delete(name);
+        return tag;
       },
+      leave: () => led.delete(name),
     };
+    return { is: "to lead", task };
+  };
+  /**
+   * Two that lead one task would write the same entries, until they differ and one of them stops what
+   * the other one waits for. So it is given out once, and only when what was asked for is kept.
+   */
+  const giveOut = (found: Found): Found => {
+    if (found.is !== "to lead") return found;
+    const { name } = found.task;
+    if (led.has(name)) return { is: "led already", name };
+    led.add(name);
+    return found;
   };
   return {
-    begin: (work, terms) =>
-      shift.do(async (database) => {
-        // Looked for first: the round asks for the same work again and again, and a number is used up
-        // even by a row that is not added.
-        const [there] = await database.ask(
-          "select number from core.tasks where work = $1",
-          [work],
-        );
-        if (there) return taskOf(database, checked(there, TASK).number);
-        const [made] = await database.ask(
-          "insert into core.tasks (work) values ($1) returning number",
-          [work],
-        );
-        const { number } = checked(made, TASK);
-        await add(database, { number, after: 0 }, [
-          { kind: "begun", terms: { ...terms, task: `T${number}` } },
-        ]);
-        return taskOf(database, number);
-      }),
-    open: () =>
-      shift.do(async (database) => {
+    begin: async (origin, terms) => {
+      const { host, repository, subject, version } = origin;
+      const same = [host, repository, subject, version];
+      const found = await shift.do(
+        async (database, current): Promise<Found> => {
+          // Looked for first: the round asks for the same work again and again, and a number is used up
+          // even by a row that is not added.
+          const [there] = await database.ask(
+            `select number, attempt from core.tasks
+           where host = $1 and repository = $2 and subject = $3 and version = $4
+           order by attempt desc limit 1`,
+            same,
+          );
+          let attempt = 1;
+          if (there) {
+            const last = checked(there, ATTEMPT);
+            const task = await find(database, last.number, current);
+            const asked = origin.person !== undefined;
+            const again =
+              task.is === "over"
+                ? asked || task.stopped?.by === "an update"
+                : task.is === "set aside" && asked;
+            if (!again) return task;
+            attempt = last.attempt + 1;
+          }
+          const spent = await spentToday(database, origin, terms.microDollars);
+          const most = terms.microDollarsADay;
+          if (spent + terms.microDollars > most)
+            return { is: "no money today", spent, most };
+          const [made] = await database.ask(
+            `insert into core.tasks (host, repository, subject, version, attempt)
+           values ($1, $2, $3, $4, $5) returning number`,
+            [...same, attempt],
+          );
+          const { number } = checked(made, TASK);
+          const full = { ...terms, task: `T${number}` };
+          await addEntries(
+            database,
+            { task: number, after: 0, shift: current },
+            [{ kind: "begun", terms: full, origin }],
+          );
+          return find(database, number, current);
+        },
+      );
+      return giveOut(found);
+    },
+    open: async () => {
+      const all = await shift.do(async (database, current) => {
         const rows = await database.ask(
           `select number from core.tasks where not exists (
              select from core.entries where task = tasks.number and entry ->> 'kind' = 'closed'
+           ) and not exists (
+             select from core.tasks as later
+             where (later.host, later.repository, later.subject, later.version)
+               = (tasks.host, tasks.repository, tasks.subject, tasks.version)
+               and later.attempt > tasks.attempt
            ) order by number`,
         );
-        const tasks: Task[] = [];
+        const found: Found[] = [];
         for (const row of rows)
-          tasks.push(await taskOf(database, checked(row, TASK).number));
-        return tasks;
-      }),
+          found.push(await find(database, checked(row, TASK).number, current));
+        return found;
+      });
+      const found = all.map(giveOut);
+      return {
+        tasks: found.flatMap((one) => (one.is === "to lead" ? [one.task] : [])),
+        aside: found.flatMap((one) =>
+          one.is === "set aside" ? [{ name: one.name, line: one.line }] : [],
+        ),
+      };
+    },
   };
-}
-
-async function entriesOf(
-  database: Database,
-  task: number,
-): Promise<readonly Entry[]> {
-  const rows = await database.ask(
-    "select entry from core.entries where task = $1 order by number",
-    [task],
-  );
-  return rows.map((row) => checked(row, KEPT).entry);
-}
-
-const NEW = `jsonb_array_elements($3::jsonb) with ordinality as new (entry, place)`;
-
-/** Entries that are there already, because the answer was lost the first time, are left as they are. */
-async function add(
-  database: Database,
-  { number, after }: { readonly number: number; readonly after: number },
-  entries: readonly Entry[],
-): Promise<void> {
-  for (const entry of entries)
-    if (!ENTRY.holds(entry))
-      throw new Error(`not for the journal: ${problemOf(entry)}`);
-  if (entries.length === 0) return;
-  const values = [number, after, JSON.stringify(entries)];
-  await database.ask(
-    `insert into core.entries (task, number, entry)
-     select $1, $2::integer + place, entry from ${NEW}
-     on conflict (task, number) do nothing`,
-    values,
-  );
-  const same = await database.ask(
-    `select old.number from core.entries as old
-     join ${NEW} on old.number = $2::integer + place and old.entry = new.entry
-     where old.task = $1`,
-    values,
-  );
-  if (same.length !== entries.length)
-    throw new Error(`the journal of T${number} goes on in another way`);
-}
-
-function checked<T>(row: unknown, check: Check<T>): T {
-  if (!check.holds(row))
-    throw new Error(`the journal holds something that is not ${check.called}`);
-  return row;
 }

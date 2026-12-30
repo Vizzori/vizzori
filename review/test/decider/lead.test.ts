@@ -1,17 +1,22 @@
 import { expect, test } from "vitest";
+import type { Begun } from "../../src/decider/clock.ts";
 import type { Door, Order } from "../../src/decider/door.ts";
 import { lead, type Led } from "../../src/decider/lead.ts";
 import {
   begunBy,
   CASES,
+  PLAYED_PERSON,
   PLAYED_TERMS,
   playCase,
   standInFor,
   type Case,
 } from "../../src/decider/review/cases.ts";
 import { contentsOf } from "../../src/decider/review/contents.ts";
+import { termsFor } from "../../src/decider/review/terms.ts";
+import { countedIn } from "../../src/flow/engine/money.ts";
 import { REVIEW } from "../../src/decider/review/flow.ts";
-import { underWay } from "../../src/flow/engine/engine.ts";
+import { underWay } from "../../src/flow/engine/reading.ts";
+import type { Flow } from "../../src/flow/flow.ts";
 import {
   nameOf,
   type Entry,
@@ -25,6 +30,23 @@ import { standIn, type Behaviour, type StandIn } from "./stand-in.ts";
 
 checkDoor("a stand-in", standIn);
 
+/** Nobody waits for minutes here. */
+const TERMS: Terms = { ...PLAYED_TERMS, pausesMs: [1, 1] };
+
+const asRead = (
+  entries: readonly Entry[],
+  ago: (entry: Entry) => number = () => 0,
+  core = "second",
+): Begun => ({
+  entries: entries.map((entry) => ({
+    entry,
+    at: 1e12 - ago(entry),
+    core,
+    tag: "tag",
+  })),
+  now: { at: 1e12, core: "second" },
+});
+
 interface Task extends StandIn {
   readonly led: Led;
   /** What was written, in its order, among the calls through the door. */
@@ -36,14 +58,27 @@ interface Task extends StandIn {
 function reviewOf(
   told: Case,
   {
-    begun = begunBy(told, PLAYED_TERMS),
+    begun = begunBy(told, TERMS),
+    at = () => 0,
+    core = "second",
     unlike = () => undefined,
     onWrite = () => {},
     outlived = false,
     way = (door) => door,
     graceMs = 20,
+    flows = [REVIEW],
+    tag = "tag",
+    leads = new AbortController().signal,
   }: {
+    leads?: AbortSignal;
+    flows?: readonly Flow[];
+    /** Of what this core writes. What was there before has "tag". */
+    tag?: string;
     begun?: readonly Entry[];
+    /** How long ago each of them was written. */
+    at?: (entry: Entry) => number;
+    /** In which they were written. This one is the second. */
+    core?: string;
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
     /** What the core calls in place of the door itself. */
@@ -64,14 +99,14 @@ function reviewOf(
   const running = outlived ? underWay(begun).map(nameOf) : [];
   for (const entry of begun)
     if (entry.kind === "planned" && running.includes(nameOf(entry.run)))
-      void door.start({ ...entry, name: `played/${nameOf(entry.run)}` });
+      void door.start({ ...entry, name: `played/${nameOf(entry.run)}/tag` });
   const led = lead(
     {
-      flow: REVIEW,
+      flows,
       door: way({
         ...door,
         stop: (name) => {
-          log.push(`stop ${name.replace("played/", "")}`);
+          log.push(`stop ${name.replace("played/", "").replace("/tag", "")}`);
           return door.stop(name);
         },
       }),
@@ -84,13 +119,15 @@ function reviewOf(
           );
         const stopped = stop?.(journal);
         if (stopped) led.stop(stopped);
+        return tag;
       },
       fits: (value) => OUTCOME.holds(value),
+      leads,
       alive: (name) => alive.push(name),
       graceMs,
       answerMs: 20,
     },
-    begun,
+    asRead(begun, at, core),
   );
   return { led, door, calls, log, alive };
 }
@@ -106,12 +143,12 @@ const reasonsIn = (journal: readonly Entry[]): readonly string[] =>
     )
     .toSorted();
 
-const ANN: Stopped = { by: "a person", name: "Ann" };
+const ANN: Stopped = { by: "a person", person: PLAYED_PERSON };
 
 test.each(Object.entries<Case>(CASES))(
   "CORE-TRY: what was played is what happens: %s",
   async (_, told) => {
-    const played = playCase(told);
+    const played = playCase(told, { terms: TERMS });
     const journal = await reviewOf(told).led.ended;
     expect(reasonsIn(journal)).toEqual(reasonsIn(played.journal));
     expect(contentsOf(journal)).toEqual(played.message);
@@ -122,24 +159,25 @@ test("ARCH-CORE-JOURNAL: a run is written down before it is started", async () =
   const { led, log, alive } = reviewOf(CASES["reviewer-silent"]);
   await led.ended;
   const started = log.filter((line) => line.startsWith("start "));
-  expect(started).toHaveLength(8);
+  expect(started).toHaveLength(12);
   for (const line of started) {
     const planned = log.indexOf(line.replace("start", "planned"));
     expect(planned).toBeGreaterThanOrEqual(0);
     expect(planned).toBeLessThan(log.indexOf(line));
   }
-  expect(alive).toContain("played/look.bugs/1");
+  expect(alive).toContain("played/look.bugs/1/tag");
 });
 
 test("ARCH-CORE-JOURNAL: killed after every kind of entry, it ends with the same message", async () => {
   const told = CASES["reviewer-silent"];
-  const whole = playCase(told).journal;
-  const { shown, leftOut, gaps } = playCase(told).message;
+  const played = playCase(told, { terms: TERMS });
+  const whole = played.journal;
+  const { shown, leftOut, gaps } = played.message;
   // Each time a core that knows nothing but the journal, and nobody behind the door any more.
   const ends = whole.slice(1, -1).map(async (_, at) => {
     const begun = whole.slice(0, at + 1);
     const finished = begun.flatMap((entry) =>
-      entry.kind === "ended" ? [`start played/${nameOf(entry.run)}`] : [],
+      entry.kind === "ended" ? [`start played/${nameOf(entry.run)}/tag`] : [],
     );
     const { led, calls } = reviewOf(told, { begun });
     const journal = await led.ended;
@@ -147,6 +185,161 @@ test("ARCH-CORE-JOURNAL: killed after every kind of entry, it ends with the same
     expect(calls.filter((call) => finished.includes(call))).toEqual([]);
   });
   await Promise.all(ends);
+});
+
+test("ARCH-CORE-MONEY: the time of a task ends its agents, and the message tells what was found by then", async () => {
+  const told = CASES["all-well"];
+  const task = reviewOf(told, {
+    begun: begunBy(told, { ...TERMS, timeMs: 60 }),
+    unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+  });
+  const journal = await task.led.ended;
+  expect(journal).toContainEqual({
+    kind: "ended",
+    run: { step: "look", item: "naming", number: 1 },
+    outcome: {
+      status: "failed",
+      cause: "limit",
+      about: "task-time",
+      microDollars: 7,
+    },
+  });
+  expect(contentsOf(journal)).toMatchObject({
+    end: "failed",
+    shown: [],
+    leftOut: [{ item: "f1", why: "not verified" }],
+    gaps: [
+      { branch: "look.naming", why: "limit: task-time" },
+      { branch: "verify", why: "no time" },
+      { branch: "select", why: "a step before it failed" },
+    ],
+    tries: { number: 1 },
+  });
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
+});
+
+test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of its time, without the time nobody led", async () => {
+  const told = CASES["all-well"];
+  // Of its ten minutes it worked nearly all. After that nothing led for a day.
+  const day = 86_400_000;
+  const begunAt = (ms: number) =>
+    reviewOf(told, {
+      begun: halfway(),
+      outlived: true,
+      unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+      at: (entry) =>
+        entry.kind === "ended" && entry.run.item ? day : day + ms,
+      core: "first",
+    });
+  const nearlyOver = begunAt(599_900);
+  const journal = await nearlyOver.led.ended;
+  expect(contentsOf(journal).gaps).toEqual([
+    { branch: "look.naming", why: "limit: time" },
+  ]);
+  const hasTime = begunAt(1_000);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(ofNaming(hasTime.log)).toEqual(["start look.naming/1"]);
+  hasTime.led.stop(ANN);
+  await hasTime.led.ended;
+});
+
+test("CORE-TASK: the pause before another try goes on after a restart, and does not begin anew", async () => {
+  const told = CASES["nobody-answers-for-a-while"];
+  const whole = playCase(told).journal;
+  const next = whole.findIndex(({ kind }) => kind === "another try");
+  const begun = whole.slice(0, next);
+  // Ten minutes were planned, and the service was away for most of them.
+  const ago = (ms: number) => (entry: Entry) =>
+    entry.kind === "waits" ? ms : 700_000;
+  const late = reviewOf(told, { begun, at: ago(599_900) });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(late.log).toEqual([]);
+  expect(contentsOf(await late.led.ended)).toMatchObject({
+    end: "ok",
+    shown: ["f1"],
+  });
+  const early = reviewOf(told, { begun, at: ago(1_000) });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(early.log).toEqual([]);
+  early.led.stop({ by: "a newer task" });
+  expect((await early.led.ended).at(-1)).toEqual({
+    kind: "closed",
+    end: "stopped",
+  });
+});
+
+/** Two reviewers with the sums of a release, and a gateway that goes away while both work. */
+function withoutGateway(begun?: readonly Entry[], askCostMs = 60_000) {
+  const gateway = { away: true };
+  const terms = {
+    ...termsFor({ reviewers: [{ name: "bugs" }, { name: "naming" }] }),
+    task: "played",
+    pausesMs: [1, 1],
+    askCostMs,
+  };
+  const task = reviewOf(CASES["all-well"], {
+    begun: begun ?? [{ kind: "begun", terms }],
+    unlike: ({ run }) =>
+      run.step === "look" && run.number === 1
+        ? { status: "failed", cause: "broke", microDollars: undefined }
+        : undefined,
+    way: (door) => ({
+      ...door,
+      cost: async () => {
+        if (gateway.away) throw new Error("the gateway does not answer");
+        return { microDollars: 400_000 };
+      },
+    }),
+  });
+  return { task, gateway };
+}
+
+const LOOKS_AGAIN = ["start look.bugs/2", "start look.naming/2"];
+
+test("ARCH-CORE-MONEY: the gateway goes away in the middle, and the second try is paid from the money that was held and came back", async () => {
+  const { task, gateway } = withoutGateway();
+  await expect.poll(() => task.log).toContain("ended message/1");
+  // The pause of one millisecond is long over.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(task.log).not.toContain("another try");
+  gateway.away = false;
+  const journal = await task.led.ended;
+  const again = task.log.indexOf("another try");
+  expect(task.log.slice(0, again)).toEqual(
+    expect.arrayContaining(["priced look.bugs/1", "priced look.naming/1"]),
+  );
+  expect(task.log.slice(again)).toEqual(expect.arrayContaining(LOOKS_AGAIN));
+  expect(contentsOf(journal)).toMatchObject({ end: "ok", gaps: [] });
+  // Twice 0.40 for the runs that failed, and twice 0.40 for those that did it.
+  expect(countedIn(journal, "look")).toBe(1_600_000);
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
+});
+
+test("ARCH-CORE-MONEY: after a restart what the failed runs cost is asked for again", async () => {
+  const first = withoutGateway();
+  await expect.poll(() => first.task.log).toContain("ended message/1");
+  first.task.led.stop({ by: "a newer task" });
+  const journal = await first.task.led.ended;
+  const stopped = journal.findIndex(({ kind }) => kind === "stopped");
+  const second = withoutGateway(journal.slice(0, stopped));
+  second.gateway.away = false;
+  await second.task.led.ended;
+  expect(second.task.log).toEqual(expect.arrayContaining(LOOKS_AGAIN));
+});
+
+test("ARCH-CORE-MONEY: the wait for what a run cost has an end, and then its whole limit is spent", async () => {
+  const { task } = withoutGateway(undefined, 50);
+  const journal = await task.led.ended;
+  expect(journal).toContainEqual({
+    kind: "priced",
+    run: { step: "look", item: "bugs", number: 1 },
+    microDollars: undefined,
+  });
+  expect(journal.at(-1)).toEqual({
+    kind: "closed",
+    end: "failed",
+    cause: "can pass",
+  });
 });
 
 /** Both reviewers were started, and one of them has finished. */
@@ -164,12 +357,21 @@ test("ARCH-CORE-RESTART: only the reviewer that had not finished runs again", as
   const looked = task.calls.filter((call) => call.includes("look"));
   // Told to stop first: two must not do the same work.
   expect(looked).toEqual([
-    "stop played/look.naming/1",
-    "start played/look.naming/2",
+    "stop played/look.naming/1/tag",
+    "start played/look.naming/2/tag",
   ]);
   expect(reasonsIn(journal)).toContain(
     "look.naming/2 from look.naming/1 because restart",
   );
+});
+
+test("ARCH-CORE-DATABASE: outside, a run has the tag it was planned with, so its name does not come again", async () => {
+  const task = reviewOf(CASES["all-well"], { begun: halfway(), tag: "new" });
+  await task.led.ended;
+  expect(task.calls.filter((call) => call.includes("look"))).toEqual([
+    "stop played/look.naming/1/tag",
+    "start played/look.naming/2/new",
+  ]);
 });
 
 test("ARCH-CORE-RESTART: a run that still works is listened to and not started again", async () => {
@@ -183,23 +385,62 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
     (one) => one.kind === "planned" && nameOf(one.run) === "look.naming/1",
   );
   if (entry?.kind !== "planned") throw new Error("it was planned");
-  await door.start({ ...entry, name: "played/look.naming/1" });
+  await door.start({ ...entry, name: "played/look.naming/1/tag" });
   const journal = await lead(
     {
-      flow: REVIEW,
+      flows: [REVIEW],
       door,
-      write: async () => {},
+      write: async () => "tag",
       fits: (value) => OUTCOME.holds(value),
+      leads: new AbortController().signal,
       alive: () => {},
       graceMs: 20,
       answerMs: 20,
     },
-    begun,
+    asRead(begun),
   ).ended;
   expect(calls.filter((call) => call.includes("look"))).toEqual([
-    "start played/look.naming/1",
+    "start played/look.naming/1/tag",
   ]);
   expect(contentsOf(journal).gaps).toEqual([]);
+});
+
+const NEWER: Flow = {
+  ...REVIEW,
+  version: 2,
+  steps: [{ id: "split", by: "tool" }, ...REVIEW.steps],
+};
+
+test("ARCH-CORE-VERSIONS: a release that carries the older version as well goes on by its steps", async () => {
+  const begun = halfway();
+  const task = reviewOf(CASES["all-well"], { begun, flows: [NEWER, REVIEW] });
+  const journal = await task.led.ended;
+  expect(task.log.join()).not.toContain("split");
+  expect(contentsOf(journal)).toMatchObject({ end: "ok", shown: ["f1"] });
+});
+
+test("ARCH-CORE-VERSIONS: a release without the version a task began with ends it, and leads it by no other steps", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    begun: halfway(),
+    outlived: true,
+    unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+    flows: [NEWER],
+  });
+  const journal = await task.led.ended;
+  expect(task.log.slice(1)).toEqual([
+    "stopped",
+    "stop look.naming/1",
+    "ended look.naming/1",
+    "closed",
+  ]);
+  expect(contentsOf(journal)).toMatchObject({
+    end: "stopped",
+    stopped: { by: "an update" },
+  });
+  // What it had cost by then is known.
+  expect(journal.at(-2)).toMatchObject({ outcome: { microDollars: 7 } });
+  expect(drawGraph(journal)).toContain("stopped by an update");
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
 });
 
 test("CORE-STOP: a person stops a review, and its message is still written", async () => {
@@ -324,13 +565,13 @@ test("ARCH-CORE-DOOR: whoever does not listen to a stop is waited for only a sho
   });
 });
 
-const quick: Terms = {
-  ...PLAYED_TERMS,
+const withNamingIn = (timeMs: number): Terms => ({
+  ...TERMS,
   limits: {
     ...PLAYED_TERMS.limits,
-    "look.naming": { microDollars: 500_000, timeMs: 20 },
+    "look.naming": { microDollars: 500_000, timeMs },
   },
-};
+});
 
 test.each([
   ["works on", 7],
@@ -341,7 +582,7 @@ test.each([
   async (behaviour, microDollars) => {
     const told = CASES["all-well"];
     const task = reviewOf(told, {
-      begun: begunBy(told, quick),
+      begun: begunBy(told, withNamingIn(20)),
       unlike: ({ run }) => (run.item === "naming" ? behaviour : undefined),
     });
     const journal = await task.led.ended;
@@ -379,6 +620,25 @@ test("ARCH-CORE-RESTART: a run that was cancelled by nobody here was interrupted
   );
 });
 
+test("ARCH-CORE-RESTART: a run that was interrupted three times in a row in each try has failed, and the message says why", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    unlike: ({ run }) =>
+      run.item === "naming"
+        ? { status: "cancelled", microDollars: 3 }
+        : undefined,
+  });
+  const journal = await task.led.ended;
+  expect(task.log.filter((line) => line.startsWith("start look.n"))).toEqual(
+    Array.from({ length: 9 }, (_, at) => `start look.naming/${at + 1}`),
+  );
+  expect(contentsOf(journal)).toMatchObject({
+    end: "partial",
+    shown: ["f1"],
+    gaps: [{ branch: "look.naming", why: "interrupted 3 times in a row" }],
+    tries: { number: 3 },
+  });
+});
+
 test("CORE-TASK: when it cannot even be started, the others go on", async () => {
   const task = reviewOf(CASES["all-well"], {
     unlike: ({ run }) => (run.item === "naming" ? "breaks" : undefined),
@@ -390,7 +650,7 @@ test("CORE-TASK: when it cannot even be started, the others go on", async () => 
   });
 });
 
-const NAMING = "played/look.naming/1";
+const NAMING = "played/look.naming/1/tag";
 
 /** The way to the first run of one reviewer breaks: these calls fail so many times. */
 function breaking(
@@ -495,6 +755,39 @@ test("ARCH-CORE-RESTART: whoever cannot be asked right after a restart is asked 
   expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);
 });
 
+test("ARCH-CORE-JOURNAL: a run that was silent and was replaced answers after all, and the journal says that it was refused", async () => {
+  const seen: string[] = [];
+  const until = (what: string) => expect.poll(() => seen).toContain(what);
+  const task = reviewOf(CASES["all-well"], {
+    begun: begunBy(CASES["all-well"], withNamingIn(20)),
+    unlike: ({ name }) => (name === NAMING ? "does not listen" : undefined),
+    way: (door) => ({
+      ...door,
+      listen: async (name, alive) => {
+        if (name === NAMING) return until("ended look.naming/1");
+        // The task is still under way when the answer comes.
+        if (name.includes("verify")) await until("too late look.naming/1");
+        await door.listen(name, alive);
+      },
+      result: async (name) =>
+        name === NAMING && seen.includes("ended look.naming/1")
+          ? { status: "ok", microDollars: 1 }
+          : door.result(name),
+      state: async (name) => (name === NAMING ? "ended" : door.state(name)),
+    }),
+    onWrite: (journal) => {
+      for (const entry of journal)
+        if ("run" in entry) seen.push(`${entry.kind} ${nameOf(entry.run)}`);
+    },
+  });
+  const journal = await task.led.ended;
+  const run = { step: "look", item: "naming", number: 1 };
+  expect(journal).toContainEqual({ kind: "too late", run });
+  expect(contentsOf(journal).shown).toEqual(["f1"]);
+  expect(drawGraph(journal)).toContain("its result came too late");
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
+});
+
 const ALWAYS = Number.POSITIVE_INFINITY;
 
 test.each<[string, Parameters<typeof breaking>[0]]>([
@@ -577,5 +870,43 @@ test("ARCH-CORE-JOURNAL: what cannot be written down is not started, and the res
   });
   await expect(task.led.ended).rejects.toThrow("the disk is full");
   expect(task.calls.filter((call) => call.includes("sort"))).toEqual([]);
-  expect(task.calls).toContain("stop played/look.naming/1");
+  expect(task.calls).toContain("stop played/look.naming/1/tag");
 });
+
+/** Another core took over while one reviewer works and the other one does not even listen. */
+test.each<[string, "a write is refused" | "it only hears it"]>([
+  ["when its write is refused", "a write is refused"],
+  ["while it has nothing to write", "it only hears it"],
+])(
+  "ARCH-CORE-DATABASE: a core that was replaced stops leading %s, and stops no run",
+  async (_, how) => {
+    const replaced = new Error("another core has led since");
+    const leads = new AbortController();
+    const task = reviewOf(CASES["all-well"], {
+      leads: leads.signal,
+      begun: begunBy(CASES["all-well"], withNamingIn(150)),
+      unlike: ({ run }) => {
+        if (run.step !== "look") return undefined;
+        return run.item === "bugs" && how === "a write is refused"
+          ? undefined
+          : "works on";
+      },
+      onWrite: (journal) => {
+        if (!journal.some((one) => one.kind === "ended" && one.run.item))
+          return;
+        leads.abort(replaced);
+        throw replaced;
+      },
+    });
+    const ended = task.led.ended.catch((error: unknown) => error);
+    await expect.poll(() => task.log).toContain("start look.naming/1");
+    if (how === "it only hears it") leads.abort(replaced);
+    expect(await ended).toBe(replaced);
+    // Longer than the limit of a run and every wait for an answer.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(task.log.filter((line) => line.startsWith("stop "))).toEqual([]);
+    expect(task.log.filter((line) => line.startsWith("start "))).toHaveLength(
+      3,
+    );
+  },
+);

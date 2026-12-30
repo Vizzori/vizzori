@@ -4,6 +4,8 @@ import type { Level, Outcome } from "./journal.ts";
 /** What follows when neither the flow nor a person says anything else. */
 const BY_ITSELF: Readonly<Record<When, Rule>> = {
   broke: { when: "broke", do: ["repeat", "fail"] },
+  // At once it would only hear the same. The next try of the task comes after a wait.
+  pause: { when: "pause", do: ["fail"] },
   refused: { when: "refused", do: ["fail"] },
   limit: { when: "limit", do: ["go-on"] },
   unreadable: { when: "unreadable", do: ["fail"] },

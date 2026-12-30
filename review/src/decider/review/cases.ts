@@ -11,6 +11,7 @@ import { play, type Played } from "../../flow/play.ts";
 import { contentsOf, type Contents } from "./contents.ts";
 import { REVIEW, REVIEWERS } from "./flow.ts";
 import { selectIn, sortIn } from "./programs.ts";
+import { PAUSES_MS } from "./terms.ts";
 
 /** How agents answer in a story that is told before it happens. */
 export interface Case {
@@ -30,16 +31,25 @@ export interface Case {
 const LOOKED = { status: "ok", microDollars: 400_000 } as const;
 const JUDGED = { status: "ok", microDollars: 100_000 } as const;
 
-const found = (by: string, item: string, about = "correctness") => ({
+const found = (
+  by: string,
+  item: string,
+  about = "correctness",
+  number = 1,
+) => ({
   ...LOOKED,
-  handed: [{ item, about, from: [`look.${by}/1`] }],
+  handed: [{ item, about, from: [`look.${by}/${number}`] }],
 });
 
 const NOTHING: Outcome = LOOKED;
+/**
+ * The model did not answer, and whoever asked it knows that nothing was spent. Without that the whole
+ * limit would count, and there would be no money left for another try.
+ */
 const SILENT: Outcome = {
   status: "failed",
   cause: "broke",
-  microDollars: undefined,
+  microDollars: 0,
 };
 const BUG = { "look.bugs": [found("bugs", "f1")] };
 const UNSURE = { ...JUDGED, verdict: "unsure" } as const;
@@ -99,6 +109,22 @@ export const CASES = {
   },
   "reviewer-silent": { ends: { ...BUG, "look.naming": [SILENT] } },
   "no-reviewer-answers": { ends: { look: [SILENT] } },
+  "nobody-answers-for-a-while": {
+    ends: {
+      "look.bugs": [SILENT, SILENT, found("bugs", "f1", "correctness", 3)],
+      "look.naming": [SILENT, SILENT, NOTHING],
+    },
+  },
+  "price-not-known": {
+    ends: {
+      ...BUG,
+      "look.naming": [
+        { ...SILENT, microDollars: undefined },
+        { ...SILENT, microDollars: undefined },
+        NOTHING,
+      ],
+    },
+  },
   "session-too-long": {
     ends: {
       "look.bugs": [
@@ -141,6 +167,10 @@ export const PLAYED_TERMS: Terms = {
   task: "played",
   flow: { name: REVIEW.name, version: REVIEW.version },
   microDollars: 4_000_000,
+  microDollarsADay: 12_000_000,
+  timeMs: 3_600_000,
+  pausesMs: PAUSES_MS,
+  askCostMs: 86_400_000,
   atOnce: 4,
   lists: { [REVIEWERS]: [{ item: "bugs" }, { item: "naming" }] },
   limits: {
@@ -155,6 +185,9 @@ export const PLAYED_TERMS: Terms = {
 
 const FINDINGS_SHOWN = 5;
 
+/** Nobody has this id. */
+export const PLAYED_PERSON = `p-${"0".repeat(32)}`;
+
 /** What stands in for agents and programs. The two that only count do here what they always do. */
 export function standInFor(told: Case): Played {
   const { newerCommitAt, stoppedAt } = told;
@@ -167,7 +200,7 @@ export function standInFor(told: Case): Played {
       if (newerCommitAt !== undefined && planned.includes(newerCommitAt))
         return { by: "a newer task" };
       if (stoppedAt !== undefined && planned.includes(stoppedAt))
-        return { by: "a person", name: "Ann" };
+        return { by: "a person", person: PLAYED_PERSON };
       return undefined;
     },
   };

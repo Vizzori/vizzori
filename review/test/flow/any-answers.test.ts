@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
-import { next, underWay } from "../../src/flow/engine/engine.ts";
+import { next } from "../../src/flow/engine/engine.ts";
+import { heldIn, underWay } from "../../src/flow/engine/reading.ts";
 import {
   CAUSES,
   MISSING,
@@ -77,6 +78,10 @@ const anyTerms = (dice: Dice, { steps }: Flow): Terms => ({
   task: "T1",
   flow: { name: "any", version: 1 },
   microDollars: dice(2_000),
+  timeMs: 1_000,
+  microDollarsADay: 1_000_000,
+  askCostMs: 1_000,
+  pausesMs: [1_000, 2_000].slice(dice(3)),
   atOnce: 1 + dice(4),
   lists: {
     parts: ["a", "b", "c"].slice(dice(4)).map((item) => ({ item })),
@@ -92,7 +97,10 @@ function anyEnd(dice: Dice, run: Run, { limits }: Terms): Outcome {
   const microDollars = dice(4) === 0 ? undefined : dice(most + 1);
   const cause = oneOf(dice, CAUSES);
   const status = dice(8);
-  if (status === 0) return { status: "lost", microDollars };
+  if (status === 0)
+    return dice(2) === 0
+      ? { status: "lost", microDollars }
+      : { status: "lost", by: "a restart", microDollars };
   if (status === 1) return { status: "cancelled", microDollars };
   if (status < 4) return { status: "failed", cause, microDollars };
   const came = {
@@ -114,12 +122,18 @@ function anyEnd(dice: Dice, run: Run, { limits }: Terms): Outcome {
 function counted(journal: readonly Entry[]): number {
   let sum = 0;
   const ends = new Map<string, Outcome>();
+  const prices = new Map<string, number | undefined>();
+  for (const entry of journal)
+    if (entry.kind === "priced")
+      prices.set(nameOf(entry.run), entry.microDollars);
   for (const entry of journal)
     if (entry.kind === "ended") ends.set(nameOf(entry.run), entry.outcome);
   for (const entry of journal)
     if (entry.kind === "planned")
       sum +=
-        ends.get(nameOf(entry.run))?.microDollars ?? entry.limit.microDollars;
+        ends.get(nameOf(entry.run))?.microDollars ??
+        prices.get(nameOf(entry.run)) ??
+        entry.limit.microDollars;
   return sum;
 }
 
@@ -135,7 +149,21 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
   const problems = new Set<string>();
   const journal: Entry[] = [{ kind: "begun", terms }];
   journal.push(...next(flow, journal));
-  while (underWay(journal).length > 0) {
+  while (journal.at(-1)?.kind !== "closed") {
+    const [held] = heldIn(journal);
+    if (held && (dice(4) === 0 || underWay(journal).length === 0)) {
+      const most = terms.limits[held.step]?.microDollars ?? 0;
+      const microDollars = dice(3) === 0 ? undefined : dice(most + 1);
+      const priced = { kind: "priced", run: held, microDollars } as const;
+      journal.push(...next(flow, journal, priced));
+      continue;
+    }
+    if (underWay(journal).length === 0) {
+      const due = next(flow, journal, { kind: "due" });
+      if (due.length === 0) break;
+      journal.push(...due);
+      continue;
+    }
     if (counted(journal) > terms.microDollars) problems.add("too much money");
     if (underWay(journal).length > terms.atOnce) problems.add("too many runs");
     if (journal.length > 2_000) {
@@ -146,6 +174,8 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
       const stopped = { by: "a newer task" } as const;
       journal.push(...next(flow, journal, { kind: "stop", stopped }));
     }
+    if (dice(30) === 0)
+      journal.push(...next(flow, journal, { kind: "out of time" }));
     const run = oneOf(dice, underWay(journal));
     const outcome = anyEnd(dice, run, terms);
     const ended = { kind: "ended", run, outcome } as const;
@@ -164,6 +194,7 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
   const before = new Set<string>();
   const places = new Map<string, number>();
   const stepOf = (id: string) => flow.steps.findIndex((one) => one.id === id);
+  const losses = new Map<string, number>();
   let latest = -1;
   let stopped = false;
   for (const entry of journal) {
@@ -174,12 +205,19 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
       if (place < (places.get(list) ?? 0)) problems.push(`${list} went back`);
       places.set(list, place);
     }
+    if (entry.kind === "ended") {
+      const branch = branchOf(entry.run);
+      const lost = entry.outcome.status === "lost";
+      losses.set(branch, lost ? (losses.get(branch) ?? 0) + 1 : 0);
+    }
     if (entry.kind !== "planned") continue;
     const { run, from, because } = entry;
     const name = nameOf(run);
     const wrong = (what: string) => problems.push(`${name} ${what}`);
     if (stopped) wrong("starts after the stop");
     if (before.has(name)) wrong("starts twice");
+    if (because === "another try") losses.set(branchOf(run), 0);
+    if ((losses.get(branchOf(run)) ?? 0) > 2) wrong("was lost three times");
     if (!from.every((one) => before.has(one))) wrong("grew out of nothing");
     if (run.number > 1) {
       const last = nameOf({ ...run, number: run.number - 1 });

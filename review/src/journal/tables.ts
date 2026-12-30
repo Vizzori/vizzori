@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { objectOf, TEXT, type Check } from "../shape/shape.ts";
-import type { Database } from "./database.ts";
+import type { Database } from "./postgres/database.ts";
 
 /** One change of the tables. Once it was applied anywhere, it stays as it is. */
 export interface TableFile {
@@ -69,6 +69,35 @@ export function applyTables(
     }
     return { ok: true, names: missing.map(({ name }) => name) };
   });
+}
+
+/** The release needs tables that nobody has made yet. Whoever runs the service has to do it. */
+export class OldTables extends Error {}
+
+/**
+ * For the core, before it leads: otherwise the first write would fail, with words that say nothing
+ * about the reason. Later files do no harm here, so an older release can be put back.
+ */
+export async function mustBeNewEnough(database: Database): Promise<void> {
+  const files = await readTableFiles();
+  // The first tables did not let the core look.
+  const mayLook = await database.ask(
+    `select nspname from pg_namespace
+     where nspname = 'vizzori' and has_schema_privilege(oid, 'usage')`,
+  );
+  const done =
+    mayLook.length === 0
+      ? []
+      : await database.ask(
+          "select name, sha256 from vizzori.table_files order by name",
+        );
+  const problem = problemWith(done.slice(0, files.length), files);
+  if (problem !== undefined) throw new OldTables(problem);
+  const last = files.at(-1);
+  if (last && done.length < files.length)
+    throw new OldTables(
+      `the tables are older than this release, which needs ${last.name}: apply the table files first`,
+    );
 }
 
 function problemWith(

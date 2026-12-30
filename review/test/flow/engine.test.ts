@@ -1,13 +1,17 @@
 import { expect, test } from "vitest";
-import { next, underWay } from "../../src/flow/engine/engine.ts";
+import { next, type Happened } from "../../src/flow/engine/engine.ts";
+import { countedIn } from "../../src/flow/engine/money.ts";
+import { handedBy, underWay } from "../../src/flow/engine/reading.ts";
+import { drawGraph } from "../../src/flow/show/graph.ts";
 import type { Flow, Rule } from "../../src/flow/flow.ts";
 import {
+  branchOf,
   nameOf,
   type Entry,
   type Outcome,
   type Terms,
 } from "../../src/flow/journal.ts";
-import { play } from "../../src/flow/play.ts";
+import { play, type Played } from "../../src/flow/play.ts";
 
 const LIMIT = { microDollars: 100, timeMs: 1_000 };
 
@@ -27,6 +31,10 @@ const terms = (parts: readonly string[], microDollars = 1_000): Terms => ({
   task: "T1",
   flow: { name: "small", version: 1 },
   microDollars,
+  timeMs: 60_000,
+  microDollarsADay: 1_000_000,
+  pausesMs: [],
+  askCostMs: 1_000,
   atOnce: 4,
   lists: { parts: parts.map((item) => ({ item, about: `kind of ${item}` })) },
   limits: { look: LIMIT, tell: { microDollars: 0, timeMs: 1_000 } },
@@ -299,24 +307,29 @@ test("ARCH-CORE-JOURNAL: a late answer is refused, and the journal says so", () 
     because: "restart",
   });
 
-  const late = { kind: "ended", run, outcome: ok() } as const;
+  const late = { kind: "late", run } as const;
   expect(next(flow, journal, late)).toEqual([{ kind: "too late", run }]);
   journal.push({ kind: "too late", run });
   expect(next(flow, journal, late)).toEqual([]);
 });
 
-test("ARCH-CORE-RESTART: a run that is lost with every restart is not begun for ever", () => {
-  const lost = { status: "lost", microDollars: 0 } as const;
-  const journal = played(looking(), terms(["a"]), { a: [lost] });
-  expect(runsIn(journal)).toEqual([
-    "look.a/1",
-    "look.a/2",
-    "look.a/3",
-    "look.a/4",
-    "tell/1",
-  ]);
-  expect(endIn(journal)).toBe("failed");
-});
+test.each<[string, readonly Rule[]]>([
+  ["nobody wrote a rule", []],
+  ["a rule repeats", [{ when: "broke", do: ["repeat", "repeat", "fail"] }]],
+])(
+  "ARCH-CORE-RESTART: a run that was lost three times in a row has failed, also when %s",
+  (_, rules) => {
+    const lost = { status: "lost", microDollars: 0 } as const;
+    const journal = played(looking(rules), terms(["a"]), { a: [lost] });
+    expect(runsIn(journal)).toEqual([
+      "look.a/1",
+      "look.a/2",
+      "look.a/3",
+      "tell/1",
+    ]);
+    expect(endIn(journal)).toBe("failed");
+  },
+);
 
 test("ARCH-CORE-JOURNAL: the same end, said twice, is heard once", () => {
   const flow = looking();
@@ -346,11 +359,378 @@ test("CORE-TASK: what an earlier run brought stays when the next one is cancelle
   expect(endIn(journal)).toBe("partial");
 });
 
+const NO_ANSWER = {
+  status: "failed",
+  cause: "broke",
+  microDollars: 0,
+} as const;
+
+/** Looks, then counts, then checks what was found, and tells about it. */
+const COUNTING: Flow = {
+  name: "counting",
+  version: 1,
+  steps: [
+    { id: "look", by: "agent", each: { list: "parts" } },
+    { id: "count", by: "tool" },
+    { id: "check", by: "agent", each: { step: "count" } },
+    { id: "tell", by: "publish", always: true },
+  ],
+};
+
+/** Each branch answers from its own list; by itself each part finds one thing. */
+function counting(
+  ends: Readonly<Record<string, readonly Outcome[]>>,
+  more: Partial<Terms> = {},
+  cost?: Played["cost"],
+): readonly Entry[] {
+  const given: Terms = {
+    ...terms(["a", "b"], 2_000),
+    pausesMs: [600_000, 3_600_000],
+    limits: { look: LIMIT, count: FREE, check: LIMIT, tell: FREE },
+    ...more,
+  };
+  return play(COUNTING, begun(given), {
+    ...(cost ? { cost } : {}),
+    answer: (run, journal) => {
+      const name = branchOf(run);
+      const own = ends[name]?.[run.number - 1] ?? ends[name]?.at(-1);
+      if (own) return own;
+      if (run.step === "look")
+        return ok({
+          handed: [{ item: `of-${run.item}`, from: [nameOf(run)] }],
+        });
+      return run.step === "count"
+        ? ok({ microDollars: 0, handed: handedBy("look", journal) })
+        : ok({ microDollars: 0 });
+    },
+  });
+}
+
+const FREE = { microDollars: 0, timeMs: 1_000 };
+
+const kindsIn = (journal: readonly Entry[]): readonly string[] =>
+  journal.flatMap((entry) => {
+    if (entry.kind === "planned") return [nameOf(entry.run)];
+    if (entry.kind === "waits") return [`waits ${entry.pauseMs}`];
+    return entry.kind === "closed" ? [entry.end] : [];
+  });
+
+test("CORE-TASK: when nobody answered, all of it is tried again after ten minutes and after an hour, and then it has failed", () => {
+  const journal = counting({ "look.a": [NO_ANSWER], "look.b": [NO_ANSWER] });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "look.a/2",
+    "look.b/2",
+    "waits 600000",
+    "tell/1",
+    "look.a/3",
+    "look.b/3",
+    "waits 3600000",
+    "tell/2",
+    "look.a/4",
+    "look.b/4",
+    "tell/3",
+    "failed",
+  ]);
+});
+
+test("ARCH-CORE-RESTART: a run that was lost three times in a row may start again in the next try, and is counted anew", () => {
+  const lost = { status: "lost", microDollars: 0 } as const;
+  const journal = counting({ "look.b": [lost, lost, lost, lost, ok()] });
+  expect(
+    kindsIn(journal).filter((one) => !/look\.a|count|check/.test(one)),
+  ).toEqual([
+    "look.b/1",
+    "look.b/2",
+    "look.b/3",
+    "waits 600000",
+    "tell/1",
+    "look.b/4",
+    "look.b/5",
+    "tell/2",
+    "ok",
+  ]);
+});
+
+test("ARCH-CORE-RESTART: losses of earlier tries do not keep a run from the last one", () => {
+  const lost = { status: "lost", microDollars: 0 } as const;
+  const silent = NO_ANSWER;
+  const journal = counting({
+    "look.b": [
+      ...[lost, lost, silent, silent],
+      ...[lost, silent],
+      ...[lost, lost, ok()],
+    ],
+  });
+  expect(kindsIn(journal).filter((one) => /look\.b|waits/.test(one))).toEqual([
+    ...["look.b/1", "look.b/2", "look.b/3", "look.b/4", "waits 600000"],
+    ...["look.b/5", "look.b/6", "waits 3600000"],
+    ...["look.b/7", "look.b/8", "look.b/9"],
+  ]);
+  expect(endIn(journal)).toBe("ok");
+});
+
+test("CORE-TASK: a pause that somebody asked for is not answered with a repeat at once, but with another try", () => {
+  const paused = { status: "failed", cause: "pause", microDollars: 0 } as const;
+  const journal = counting({ "look.b": [paused, ok()] });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "count/1",
+    "check.of-a/1",
+    "waits 600000",
+    "tell/1",
+    "look.b/2",
+    // What came of it is new for the program behind it.
+    "count/2",
+    "tell/2",
+    "ok",
+  ]);
+});
+
+/** Nobody can say yet what it cost. */
+const UNANSWERED = {
+  status: "failed",
+  cause: "broke",
+  microDollars: undefined,
+} as const;
+const BOTH_AWAY = {
+  "look.a": [UNANSWERED, ok({ microDollars: 90 })],
+  "look.b": [UNANSWERED, ok({ microDollars: 90 })],
+};
+
+test("ARCH-CORE-MONEY: the money of runs whose cost is not known is held, and pays for the next try when it comes back", () => {
+  const journal = counting(BOTH_AWAY, { microDollars: 280 }, () => 40);
+  expect(kindsIn(journal).filter((one) => !/count|check/.test(one))).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "waits 600000",
+    "tell/1",
+    "look.a/2",
+    "look.b/2",
+    "tell/2",
+    "ok",
+  ]);
+  expect(journal).toContainEqual({
+    kind: "not started",
+    step: "look",
+    item: "a",
+    from: ["look.a/1"],
+    why: "failed runs hold its money",
+  });
+  expect(countedIn(journal, "look")).toBe(40 + 40 + 90 + 90);
+});
+
+test("ARCH-CORE-MONEY: the next try waits for what the failed runs cost, also when its pause is over", () => {
+  const whole = counting(BOTH_AWAY, { microDollars: 280 }, () => 40);
+  const journal = whole.slice(
+    0,
+    whole.findIndex(({ kind }) => kind === "priced"),
+  );
+  const hear = (happened: Happened): readonly string[] => {
+    const more = next(COUNTING, journal, happened);
+    journal.push(...more);
+    return more.map(({ kind }) => kind);
+  };
+  const priced = (item: string): Happened => ({
+    kind: "priced",
+    run: { step: "look", item, number: 1 },
+    microDollars: 0,
+  });
+  expect(drawGraph(journal)).toContain("of it held");
+  expect(hear({ kind: "due" })).toEqual([]);
+  expect(hear(priced("a"))).toEqual(["priced"]);
+  expect(hear(priced("a"))).toEqual([]);
+  expect(hear({ kind: "due" })).toEqual([]);
+  expect(hear(priced("b"))).toEqual(["priced"]);
+  expect(hear({ kind: "due" })).toEqual(["another try", "planned", "planned"]);
+  expect(drawGraph(journal)).not.toContain("held");
+});
+
+test("ARCH-CORE-MONEY: when nobody can ever say what the failed runs cost, the task fails for a reason that can pass", () => {
+  const journal = counting(BOTH_AWAY, { microDollars: 280 });
+  expect(runsIn(journal).filter((run) => run.startsWith("look"))).toEqual([
+    "look.a/1",
+    "look.b/1",
+  ]);
+  expect(journal.filter(({ kind }) => kind === "waits")).toHaveLength(2);
+  expect(journal.at(-1)).toEqual({
+    kind: "closed",
+    end: "failed",
+    cause: "can pass",
+  });
+});
+
+test("CORE-TASK: money that was really spent does not come back, so the task fails at once and for good", () => {
+  const journal = counting(
+    { "look.a": [ok({ microDollars: 100 })] },
+    {
+      microDollars: 199,
+    },
+  );
+  expect(journal.at(-1)).toEqual({ kind: "closed", end: "partial" });
+});
+
+test("CORE-TASK: what finished in an earlier try is not done again, and programs count what is new", () => {
+  const journal = counting({
+    "look.b": [
+      NO_ANSWER,
+      NO_ANSWER,
+      ok({ handed: [{ item: "of-b", from: ["look.b/3"] }] }),
+    ],
+  });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "look.b/2",
+    "count/1",
+    "check.of-a/1",
+    "waits 600000",
+    "tell/1",
+    "look.b/3",
+    "count/2",
+    "check.of-b/1",
+    "tell/2",
+    "ok",
+  ]);
+  // Counted once more, and not twice.
+  expect(handedBy("count", journal).map(({ item }) => item)).toEqual([
+    "of-a",
+    "of-b",
+  ]);
+});
+
+test("CORE-TASK: a program that has nothing new does not run again", () => {
+  const journal = counting({ "check.of-a": [NO_ANSWER, NO_ANSWER, ok()] });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "count/1",
+    "check.of-a/1",
+    "check.of-b/1",
+    "check.of-a/2",
+    "waits 600000",
+    "tell/1",
+    "check.of-a/3",
+    "tell/2",
+    "ok",
+  ]);
+});
+
+test("CORE-TASK: a program that fails in a later try does not take away what it said before", () => {
+  const { microDollars } = NO_ANSWER;
+  const one = ok({ microDollars, handed: [{ item: "of-a", from: [] }] });
+  const journal = counting({
+    "look.b": [NO_ANSWER, NO_ANSWER, ok()],
+    count: [one, NO_ANSWER],
+  });
+  expect(handedBy("count", journal).map(({ item }) => item)).toEqual(["of-a"]);
+  expect(endIn(journal)).toBe("partial");
+});
+
+test("CORE-TASK: what tells about it is tried again as well, when only that failed", () => {
+  const journal = counting({ tell: [NO_ANSWER, NO_ANSWER, ok()] });
+  expect(kindsIn(journal).slice(-5)).toEqual([
+    "tell/1",
+    "tell/2",
+    "waits 600000",
+    "tell/3",
+    "ok",
+  ]);
+});
+
+test.each<
+  [string, Readonly<Record<string, readonly Outcome[]>>, Partial<Terms>]
+>([
+  ["it was refused", { "look.a": [failed("refused")] }, {}],
+  ["it reached its limit", { "look.a": [failed("limit")] }, {}],
+  [
+    "restarts interrupted it three times in a row",
+    { "look.a": [{ status: "lost", by: "a restart", microDollars: 0 }] },
+    {},
+  ],
+  [
+    "nobody knows whether it still works",
+    {
+      "look.a": [
+        { status: "cancelled", stop: "not confirmed", microDollars: 0 },
+      ],
+    },
+    {},
+  ],
+  ["there is no money for it", {}, { microDollars: 99 }],
+  ["the settings name nobody", {}, { lists: { parts: [] } }],
+])("CORE-TASK: there is one try when %s", (_, ends, more) => {
+  const journal = counting(ends, more);
+  expect(journal.filter(({ kind }) => kind === "waits")).toEqual([]);
+  expect(endIn(journal)).toMatch(/partial|failed/);
+});
+
+test("ARCH-CORE-MONEY: when the time of a task is used up no agent starts, and the programs tell what there is", () => {
+  const given = {
+    ...terms(["a", "b"], 2_000),
+    atOnce: 1,
+    pausesMs: [1],
+    limits: { look: LIMIT, count: FREE, check: LIMIT, tell: FREE },
+  };
+  const journal = [...begun(given)];
+  const hear = (happened?: Happened): void => {
+    journal.push(...next(COUNTING, journal, happened));
+  };
+  const ends = (step: string, item: string | undefined, outcome: Outcome) =>
+    hear({ kind: "ended", run: { step, item, number: 1 }, outcome });
+  hear();
+  ends("look", "a", ok({ handed: [{ item: "one", from: [] }] }));
+  hear({ kind: "out of time" });
+  hear({ kind: "out of time" });
+  ends("look", "b", {
+    status: "failed",
+    cause: "limit",
+    about: "task-time",
+    microDollars: 0,
+  });
+  ends("count", undefined, ok({ handed: [{ item: "one", from: [] }] }));
+  ends("tell", undefined, NO_ANSWER);
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "count/1",
+    "tell/1",
+    "tell/2",
+  ]);
+  expect(journal).toContainEqual({
+    kind: "not started",
+    step: "check",
+    item: undefined,
+    from: ["count/1"],
+    why: "no time",
+  });
+});
+
+test("CORE-STOP: a person who stops a task before its next try hears about it, and nothing else starts", () => {
+  const waiting = counting({ "look.a": [NO_ANSWER] });
+  const at = waiting.findIndex(({ kind }) => kind === "another try");
+  const journal = [...waiting.slice(0, at)];
+  const stopped = { by: "a person", person: "p-1" } as const;
+  journal.push(...next(COUNTING, journal, { kind: "stop", stopped }));
+  expect(journal.at(-1)).toMatchObject({
+    run: { step: "tell", number: 2 },
+    because: "stopped",
+  });
+  expect(next(COUNTING, journal, { kind: "due" })).toEqual([]);
+  const run = { step: "tell", item: undefined, number: 2 };
+  journal.push(
+    ...next(COUNTING, journal, { kind: "ended", run, outcome: ok() }),
+  );
+  expect(endIn(journal)).toBe("stopped");
+});
+
 test("CORE-STOP: after a stop nothing starts but what is always done", () => {
   const flow = looking();
   const given = begun({ ...terms(["a", "b"]), atOnce: 1 });
   const journal = [...given, ...next(flow, given)];
-  const stopped = { by: "a person", name: "Ann" } as const;
+  const stopped = { by: "a person", person: "p-1" } as const;
   journal.push(...next(flow, journal, { kind: "stop", stopped }));
   journal.push(
     ...next(flow, journal, {

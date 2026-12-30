@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import type { Key } from "../../src/access/access.ts";
+import { beginShift } from "../../src/journal/postgres/shift.ts";
 import { applyTables, readTableFiles } from "../../src/journal/tables.ts";
 import { NO_POSTGRES, makeDatabase, using } from "./test-database.ts";
 
@@ -98,14 +100,45 @@ describe.skipIf(NO_POSTGRES)("the tables", () => {
   });
 });
 
+describe.skipIf(NO_POSTGRES)("a core and its tables", () => {
+  const lead = async (address: Key): Promise<void> => {
+    const shift = await beginShift({
+      address,
+      pauseMs: 20,
+      signal: AbortSignal.timeout(10_000),
+      hear: () => {},
+    });
+    await shift.end();
+  };
+
+  test.each(FILES.map((_, count) => count))(
+    "ARCH-CORE-DATABASE: after only %i of the files it does not begin, and says what is missing",
+    async (count) => {
+      const { core } = await makeDatabase(FILES.slice(0, count));
+      await expect(lead(core)).rejects.toThrow(
+        `the tables are older than this release, which needs ${FILES.at(-1)?.name}`,
+      );
+    },
+  );
+
+  test("ARCH-CORE-DATABASE: an older release can be put back before newer tables", async () => {
+    const newer = { name: "9999-newer.sql", sql: "create table newer ()" };
+    const { core } = await makeDatabase([...FILES, newer]);
+    await expect(lead(core)).resolves.toBeUndefined();
+  });
+});
+
 const WRITES_ELSEWHERE = [
   "update core.entries set number = number + 1",
   "delete from core.entries",
   "truncate core.entries",
-  "update core.tasks set work = 'other'",
+  "update core.tasks set subject = 'other'",
   "delete from core.shifts",
+  "delete from core.people",
+  "update core.people set id = 'p-1'",
   "alter table core.entries disable trigger all",
   "drop table core.entries",
+  "delete from vizzori.table_files",
   "create table core.mine ()",
   "insert into settings.levels values (1)",
   "select * from settings.levels",

@@ -1,0 +1,175 @@
+import { countedIn } from "../flow/engine/money.ts";
+import { termsOf } from "../flow/engine/reading.ts";
+import type { Entry, Origin } from "../flow/journal.ts";
+import type { Written } from "../flow/written.ts";
+import { objectOf, TEXT, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
+import { ENTRY, FORM, problemOf, READABLE } from "./entries.ts";
+import type { Database } from "./postgres/database.ts";
+import type { Row } from "./postgres/shift.ts";
+
+/** The entries of one task, or what this release cannot read in them. */
+export type Kept =
+  | { readonly ok: true; readonly entries: readonly Written[] }
+  | { readonly ok: false; readonly problem: string };
+
+const TIME: Check<number> = {
+  called: "a time",
+  holds: (value): value is number =>
+    typeof value === "number" && Number.isFinite(value),
+};
+const ANYTHING: Check<unknown> = {
+  called: "anything",
+  holds: (value): value is unknown => value !== undefined,
+};
+const NOW = objectOf({ at: TIME });
+const ROW = objectOf({
+  number: WHOLE_NUMBER,
+  form: WHOLE_NUMBER,
+  entry: ANYTHING,
+  at: TIME,
+  core: TEXT,
+  tag: TEXT,
+});
+const TAG = objectOf({ tag: TEXT });
+/** In milliseconds since 1970. */
+const millisecondsOf = (time: string): string =>
+  `extract(epoch from ${time})::double precision * 1000`;
+
+/** By the clock that the times of entries come from. */
+export const clockOf = (database: Database): Promise<number> =>
+  timeOf(database, "clock_timestamp()");
+
+async function timeOf(database: Database, time: string): Promise<number> {
+  const [row] = await database.ask(`select ${millisecondsOf(time)} as at`);
+  return checked(row, NOW).at;
+}
+
+/** One task that cannot be read is no reason to stop the others, so it is an answer and no error. */
+export async function readEntries(
+  database: Database,
+  task: number,
+): Promise<Kept> {
+  const rows = await database.ask(
+    `select entries.number, form, entry, ${millisecondsOf("entries.at")} as at, core, tag
+     from core.entries join core.shifts on shifts.number = shift
+     where task = $1 order by entries.number`,
+    [task],
+  );
+  const entries: Written[] = [];
+  for (const [at, row] of rows.entries()) {
+    const { number, form, entry, ...stamp } = checked(row, ROW);
+    const problem =
+      number === at + 1
+        ? whyUnreadable(form, entry)
+        : `entry ${at + 1} is not there`;
+    if (problem !== undefined || !READABLE.holds(entry))
+      return { ok: false, problem: `entry ${number}: ${problem}` };
+    entries.push({ entry, ...stamp });
+  }
+  return entries[0]?.entry.kind === "begun"
+    ? { ok: true, entries }
+    : { ok: false, problem: "it does not say how it began" };
+}
+
+function whyUnreadable(form: number, entry: unknown): string | undefined {
+  if (form > FORM)
+    return `it has form ${form}, and this release reads up to ${FORM}`;
+  return READABLE.holds(entry) ? undefined : problemOf(entry, READABLE);
+}
+
+/** Until the settings name a time zone. */
+const MIDNIGHT = "date_trunc('day', clock_timestamp(), 'UTC')";
+const TASK = objectOf({ number: WHOLE_NUMBER });
+
+/**
+ * What all tasks about this subject cost since midnight, whatever the state they were about. One that
+ * goes on may still cost all of its money, and so may one that cannot be read: `unknown` counts for it.
+ */
+export async function spentToday(
+  database: Database,
+  { host, repository, subject }: Origin,
+  unknown: number,
+): Promise<number> {
+  const rows = await database.ask(
+    `select number from core.tasks
+     where host = $1 and repository = $2 and subject = $3 and exists (
+       select from core.entries
+       where task = tasks.number and at >= ${MIDNIGHT}
+     )`,
+    [host, repository, subject],
+  );
+  const since = await timeOf(database, MIDNIGHT);
+  let spent = 0;
+  for (const row of rows) {
+    const kept = await readEntries(database, checked(row, TASK).number);
+    if (!kept.ok) {
+      spent += unknown;
+      continue;
+    }
+    const all = kept.entries.map(({ entry }) => entry);
+    const inTheDay = kept.entries
+      .filter(({ entry, at }) => entry.kind !== "planned" || at >= since)
+      .map(({ entry }) => entry);
+    spent += countedIn(inTheDay);
+    const goesOn = !all.some(
+      ({ kind }) => kind === "closed" || kind === "stopped",
+    );
+    if (goesOn)
+      spent += Math.max(0, termsOf(all).microDollars - countedIn(all));
+  }
+  return spent;
+}
+
+const NEW = `jsonb_array_elements($3::jsonb) with ordinality as new (entry, place)`;
+
+export interface Place {
+  readonly task: number;
+  /** So many entries are there already. */
+  readonly after: number;
+  readonly shift: Row;
+}
+
+/**
+ * Entries that are there already, because the answer was lost the first time, are left as they are.
+ * So the tag is the one they are kept with, and may be of an earlier connection.
+ */
+export async function addEntries(
+  database: Database,
+  { task, after, shift }: Place,
+  entries: readonly Entry[],
+): Promise<string> {
+  for (const entry of entries)
+    if (!ENTRY.holds(entry))
+      throw new Error(`not for the journal: ${problemOf(entry)}`);
+  if (entries.length === 0) return shift.tag;
+  const there = await database.ask(
+    `select number from core.entries where task = $1 and number <= $2`,
+    [task, after],
+  );
+  // A backup was put back, and it is older than what this core remembers.
+  if (there.length !== after)
+    throw new Error(`the journal of T${task} has lost entries`);
+  const values = [task, after, JSON.stringify(entries)];
+  await database.ask(
+    `insert into core.entries (task, number, entry, form, shift)
+     select $1, $2::integer + place, entry, $4, $5 from ${NEW}
+     on conflict (task, number) do nothing`,
+    [...values, FORM, shift.number],
+  );
+  const same = await database.ask(
+    `select tag from core.entries as old
+     join core.shifts on shifts.number = old.shift
+     join ${NEW} on old.number = $2::integer + place and old.entry = new.entry
+     where old.task = $1`,
+    values,
+  );
+  if (same.length !== entries.length)
+    throw new Error(`the journal of T${task} goes on in another way`);
+  return checked(same[0], TAG).tag;
+}
+
+export function checked<T>(row: unknown, check: Check<T>): T {
+  if (!check.holds(row))
+    throw new Error(`the journal holds something that is not ${check.called}`);
+  return row;
+}

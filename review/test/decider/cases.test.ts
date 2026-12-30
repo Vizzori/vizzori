@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   CASES,
+  PLAYED_PERSON,
   PLAYED_TERMS,
   playCase,
   standInFor,
@@ -61,7 +62,7 @@ const EXPECTED: Readonly<Record<CaseName, readonly [string, object]>> = {
     },
   ],
   "sort-breaks-after-security": [
-    `${LOOKED} sort/1 sort/2 message/1`,
+    `${LOOKED} sort/1 sort/2 message/1 sort/3 message/2 sort/4 message/3`,
     {
       end: "failed",
       shown: [],
@@ -98,16 +99,17 @@ const EXPECTED: Readonly<Record<CaseName, readonly [string, object]>> = {
     },
   ],
   "reviewer-silent": [
-    `${LOOKED} look.naming/2 sort/1 verify.f1/1 select/1 message/1`,
+    `${LOOKED} look.naming/2 sort/1 verify.f1/1 select/1 message/1 look.naming/3 message/2 look.naming/4 message/3`,
     {
       end: "partial",
       shown: ["f1"],
       gaps: [{ branch: "look.naming", why: "broke" }],
-      runs: { bugs: 1, naming: 2 },
+      runs: { bugs: 1, naming: 4 },
+      tries: { number: 3, of: 3, nextInMs: undefined },
     },
   ],
   "no-reviewer-answers": [
-    `${LOOKED} look.bugs/2 look.naming/2 message/1`,
+    `${LOOKED} look.bugs/2 look.naming/2 message/1 look.bugs/3 look.naming/3 message/2 look.bugs/4 look.naming/4 message/3`,
     {
       end: "failed",
       shown: [],
@@ -118,6 +120,14 @@ const EXPECTED: Readonly<Record<CaseName, readonly [string, object]>> = {
         { branch: "select", why: "a step before it failed" },
       ],
     },
+  ],
+  "nobody-answers-for-a-while": [
+    `${LOOKED} look.bugs/2 look.naming/2 message/1 look.bugs/3 look.naming/3 sort/1 verify.f1/1 select/1 message/2`,
+    { end: "ok", shown: ["f1"], gaps: [], tries: { number: 2, of: 3 } },
+  ],
+  "price-not-known": [
+    `${LOOKED} look.naming/2 sort/1 verify.f1/1 select/1 message/1 look.naming/3 sort/2 select/2 message/2`,
+    { end: "ok", shown: ["f1"], gaps: [], tries: { number: 2, of: 3 } },
   ],
   "session-too-long": [
     VERIFIED,
@@ -335,7 +345,8 @@ test("CORE-GRAPH: a finding over the limit of the message says so", () => {
 
 test("CORE-GRAPH: the graph shows every run, why it is there, and what did not start", () => {
   const silent = playCase(CASES["reviewer-silent"]).journal;
-  expect(drawGraph(silent)).toBe(`played, review 1: partial, $1.50 of $4.00
+  expect(drawGraph(silent))
+    .toBe(`played, review 1: partial, try 3 of 3, $0.50 of $4.00
 collect/1: ok
 +- look.bugs/1: ok, $0.40 of $0.50
 |  |  hands on f1
@@ -347,13 +358,45 @@ collect/1: ok
 |           |  shown 1, left out 0
 |           |  hands on f1, from verify.f1/1
 |           +- message/1: ok
-+- look.naming/1: failed, broke, price unknown, $0.50 counted
+|              +- message/2 because of another try: ok
+|                 +- message/3 because of another try: ok
++- look.naming/1: failed, broke, $0.00 of $0.50
    |  broke -> repeat, place 1, by default
-   +- look.naming/2 because of broke: failed, broke, price unknown, $0.50 counted
-         broke -> fail, place 2, by default
+   +- look.naming/2 because of broke: failed, broke, $0.00 of $0.50
+      |  broke -> fail, place 2, by default
+      +- look.naming/3 because of another try: failed, broke, $0.00 of $0.50
+         |  broke -> fail, place 2, by default
+         +- look.naming/4 because of another try: failed, broke, $0.00 of $0.50
+               broke -> fail, place 2, by default
 `);
   const poor = playCase(CASES["money-ends"]).journal;
   expect(drawGraph(poor)).toContain("verify.f3: not started, no money");
+});
+
+test("CORE-GRAPH: who stopped it is an id in the journal, and has a name where somebody knows it", () => {
+  const { journal, message } = playCase(CASES["person-stops-after-security"]);
+  expect(message.stopped).toEqual({ by: "a person", person: PLAYED_PERSON });
+  expect(drawGraph(journal)).toContain("stopped by a person,");
+  const names = new Map([[PLAYED_PERSON, "Ann"]]);
+  expect(drawGraph(journal, names)).toContain("stopped by Ann,");
+});
+
+test("CORE-TASK: between two tries the message says which try it was and when the next one comes", () => {
+  const { journal } = playCase(CASES["nobody-answers-for-a-while"]);
+  const written = journal.findIndex(
+    (entry) => entry.kind === "planned" && entry.run.step === "message",
+  );
+  const then = journal.slice(0, written);
+  expect(contentsOf(then)).toMatchObject({
+    tries: { number: 1, of: 3, nextInMs: 600_000 },
+    gaps: [
+      { branch: "look.bugs", why: "broke" },
+      { branch: "look.naming", why: "broke" },
+      { branch: "sort", why: "a step before it failed" },
+      { branch: "select", why: "a step before it failed" },
+    ],
+  });
+  expect(drawGraph(then)).toContain("waits for try 2 of 3");
 });
 
 test("CORE-GRAPH: the graph is there while the task is under way", () => {

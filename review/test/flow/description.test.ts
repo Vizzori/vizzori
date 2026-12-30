@@ -31,6 +31,7 @@ test("CORE-TRY: every answer of a step is there, those nobody wrote a rule for a
       goes: [{ do: "repeat" }, { end: "fail" }],
       from: "default",
     },
+    { when: "pause", goes: [{ end: "fail" }], from: "default" },
     { when: "refused", goes: [{ end: "fail" }], from: "default" },
     { when: "limit", goes: [{ end: "go-on" }], from: "default" },
     { when: "unreadable", goes: [{ end: "fail" }], from: "default" },

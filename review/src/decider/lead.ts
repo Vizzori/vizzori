@@ -1,12 +1,13 @@
-import { setTimeout as wait } from "node:timers/promises";
+import { next, type Happened } from "../flow/engine/engine.ts";
 import {
-  haltedBy,
-  next,
+  heldIn,
+  isLate,
   stopIn,
   termsOf,
+  tryIn,
   underWay,
-  type Happened,
-} from "../flow/engine/engine.ts";
+} from "../flow/engine/reading.ts";
+import { haltedBy, lateIn } from "../flow/engine/why-not.ts";
 import type { Flow } from "../flow/flow.ts";
 import {
   nameOf,
@@ -16,15 +17,28 @@ import {
   type Run,
   type Stopped,
 } from "../flow/journal.ts";
+import { alarm, clockFrom, type Begun } from "./clock.ts";
 import type { Door, Order } from "./door.ts";
+import {
+  answersLate,
+  before,
+  costLater,
+  endOfRun,
+  LATE_TASK,
+  STOPPED,
+  type Halted,
+} from "./run.ts";
 
 export interface Work {
-  readonly flow: Flow;
+  /** All that this release can lead: more than one version of a flow while tasks of an older one go on. */
+  readonly flows: readonly Flow[];
   readonly door: Door;
-  /** Keeps what was decided. Nothing is started before this is done. */
-  readonly write: (entries: readonly Entry[]) => Promise<void>;
+  /** Keeps what was decided, and gives the tag it is kept with. Nothing is started before this is done. */
+  readonly write: (entries: readonly Entry[]) => Promise<string>;
   /** Whether the journal takes this end of a run. */
   readonly fits: (value: unknown) => value is Outcome;
+  /** Is aborted, with the reason, once another core leads. Then every run belongs to that one. */
+  readonly leads: AbortSignal;
   /** Hears the name of a run at each sign of life from it. */
   readonly alive: (name: string) => void;
   /** So long a run has to put away what it has, once it is told to stop. */
@@ -43,54 +57,133 @@ export interface Led {
  * Leads one task to its end, from its first entry or from wherever its journal broke off. The engine
  * decides; here it is written down, and only then done.
  */
-export function lead(work: Work, begun: readonly Entry[]): Led {
-  const { flow, write } = work;
-  const { task } = termsOf(begun);
-  const journal = [...begun];
-  const halts = new Map<string, AbortController>();
+export function lead(all: Work, begun: Begun): Led {
+  const { write, leads } = all;
+  const work = { ...all, door: whileLeading(all) };
+  const journal = begun.entries.map(({ entry }) => entry);
+  const { task, flow: began, timeMs, askCostMs } = termsOf(journal);
+  const carried = all.flows.find(
+    ({ name, version }) => name === began.name && version === began.version,
+  );
+  // By the steps of another version it would do what nobody laid down for it. So it only ends.
+  const flow = carried ?? { ...began, steps: [] };
+  const clock = clockFrom(begun);
+  /** By the name of a run in the task: its name outside. */
+  const names = new Map<string, string>();
+  const nameAll = (entries: readonly Entry[], tag: string): void => {
+    for (const entry of entries)
+      if (entry.kind === "planned")
+        names.set(nameOf(entry.run), `${task}/${nameOf(entry.run)}/${tag}`);
+  };
+  for (const { entry, tag } of begun.entries) nameAll([entry], tag);
+  const nameOutside = (run: Run): string => {
+    const name = names.get(nameOf(run));
+    if (name === undefined) throw new Error(`${nameOf(run)} was never planned`);
+    return name;
+  };
+  const halts = new Map<string, (as: Halted) => void>();
   const happened = queue<Happened>();
+  const over = new AbortController();
+  const nextTry = alarm(() => happened.add({ kind: "due" }));
+  const timeEnds = alarm(() => happened.add({ kind: "out of time" }));
+  const setAlarms = (): void => {
+    const { waits } = tryIn(journal);
+    const works = underWay(journal).length > 0 && !isLate(journal);
+    timeEnds.set(works ? timeMs - clock.workedMs() : undefined);
+    nextTry.set(
+      waits && waits.pauseMs - clock.since(({ kind }) => kind === "waits"),
+    );
+    askCosts();
+  };
+
+  const asked = new Set<string>();
+  /** Beside all else: a repeat that still fits does not wait for it. */
+  const askCosts = (): void => {
+    for (const run of heldIn(journal)) {
+      const name = nameOutside(run);
+      if (asked.has(name)) continue;
+      asked.add(name);
+      const ended = clock.since(
+        (entry) => entry.kind === "ended" && nameOf(entry.run) === nameOf(run),
+      );
+      const wait = { forMs: askCostMs - ended, over: over.signal };
+      void costLater(work, name, wait).then((cost) => {
+        if (cost) happened.add({ kind: "priced", run, ...cost });
+      });
+    }
+  };
 
   const follow = (run: Run, limit: Limit, order?: Order): void => {
-    const name = `${task}/${nameOf(run)}`;
+    const name = nameOutside(run);
     const halt = new AbortController();
-    halts.set(name, halt);
-    const told = { name, order, limit, halt: halt.signal };
-    void endOfRun(work, told).then((outcome) => {
+    let as: Halted = STOPPED;
+    halts.set(name, (why) => {
+      if (!halt.signal.aborted) as = why;
+      halt.abort();
+    });
+    const told = {
+      name,
+      order,
+      // The time it had with the core before this one is gone.
+      timeMs: order ? limit.timeMs : limit.timeMs - clock.workedMs(run),
+      halt: halt.signal,
+      haltedAs: () => as,
+    };
+    void endOfRun(work, told).then(async ({ outcome, answered }) => {
       halts.delete(name);
       happened.add({ kind: "ended", run, outcome });
+      if (!answered && (await answersLate(work, name, over.signal)))
+        happened.add({ kind: "late", run });
     });
   };
 
   const writeDown = async (entries: readonly Entry[]): Promise<void> => {
     if (entries.length === 0) return;
-    await write(entries);
+    nameAll(entries, await write(entries));
     journal.push(...entries);
+    clock.note(entries);
+    setAlarms();
     for (const entry of entries) {
-      if (entry.kind === "stopped") haltAll(entry.stopped);
+      if (entry.kind === "stopped" || entry.kind === "out of time") haltThose();
       if (entry.kind !== "planned") continue;
       const { run, from, limit } = entry;
-      follow(run, limit, { name: `${task}/${nameOf(run)}`, run, from, limit });
+      follow(run, limit, { name: nameOutside(run), run, from, limit });
     }
   };
 
-  const haltAll = (stopped: Stopped): void => {
-    for (const run of haltedBy(stopped, flow, journal))
-      halts.get(`${task}/${nameOf(run)}`)?.abort();
+  /** By what the journal says. */
+  const haltThose = (): void => {
+    const stopped = stopIn(journal);
+    const halt = (runs: readonly Run[], as: Halted): void => {
+      for (const run of runs) halts.get(nameOutside(run))?.(as);
+    };
+    if (stopped) halt(haltedBy(stopped, flow, journal), STOPPED);
+    if (isLate(journal)) halt(lateIn(flow, journal), LATE_TASK);
   };
 
   const toTheEnd = async (): Promise<readonly Entry[]> => {
     try {
       for (const run of underWay(journal)) follow(run, limitIn(journal, run));
       // The core before this one may have been killed between writing it down and doing it.
-      const stopped = stopIn(journal);
-      if (stopped) haltAll(stopped);
-      await writeDown(next(flow, journal));
-      while (!journal.some(({ kind }) => kind === "closed"))
-        await writeDown(next(flow, journal, await happened.take()));
+      haltThose();
+      setAlarms();
+      const first: Happened | undefined = carried
+        ? undefined
+        : { kind: "stop", stopped: { by: "an update" } };
+      await writeDown(next(flow, journal, first));
+      while (!journal.some(({ kind }) => kind === "closed")) {
+        const heard = await before(leads, happened.take());
+        leads.throwIfAborted();
+        if (heard.came) await writeDown(next(flow, journal, heard.value));
+      }
       return journal;
     } finally {
-      // Only when something broke here is anything left. Nobody would hear its end.
-      for (const halt of halts.values()) halt.abort();
+      over.abort();
+      nextTry.set(undefined);
+      timeEnds.set(undefined);
+      // Only when something broke here is anything left. Nobody would hear its end. But what another
+      // core leads now is heard by that one.
+      if (!leads.aborted) for (const halt of halts.values()) halt(STOPPED);
     }
   };
 
@@ -100,166 +193,33 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
   };
 }
 
+/**
+ * The door as long as this core leads. After that nothing is started, stopped or handed on any more:
+ * the names of the runs are the same for the core that took over, and it listens to them.
+ */
+function whileLeading({ door, leads }: Work): Door {
+  return {
+    ...door,
+    start: async (order) => {
+      leads.throwIfAborted();
+      await door.start(order);
+    },
+    send: async (name, from) => {
+      leads.throwIfAborted();
+      await door.send(name, from);
+    },
+    stop: async (name) => {
+      leads.throwIfAborted();
+      await door.stop(name);
+    },
+  };
+}
+
 function limitIn(journal: readonly Entry[], run: Run): Limit {
   for (const entry of journal)
     if (entry.kind === "planned" && nameOf(entry.run) === nameOf(run))
       return entry.limit;
   throw new Error(`${nameOf(run)} was never planned`);
-}
-
-interface Followed {
-  readonly name: string;
-  /** Without it the run was started before, by a core that is gone. */
-  readonly order: Order | undefined;
-  readonly limit: Limit;
-  readonly halt: AbortSignal;
-}
-
-const BROKE = { status: "failed", cause: "broke" } as const;
-const LOST = { status: "lost" } as const;
-const LATE = { status: "failed", cause: "limit", about: "time" } as const;
-
-/**
- * Nobody confirmed that it was stopped, so it may still work and spend. This is the only end that no
- * rule can follow with a repeat: two must not do the same work.
- */
-const OUT_OF_REACH: Outcome = {
-  status: "cancelled",
-  stop: "not confirmed",
-  microDollars: undefined,
-};
-
-/**
- * Whatever happens, a run has an end. The clock is ours: one that hangs cannot be asked, and neither
- * can the way to it.
- */
-async function endOfRun(
-  { door, fits, alive, graceMs, answerMs }: Work,
-  { name, order, limit, halt }: Followed,
-): Promise<Outcome> {
-  const microDollars = undefined;
-  const isStopped = async (): Promise<boolean> =>
-    (await answerTo(() => door.stop(name), answerMs)).came;
-  if (!order) {
-    const state = await answerTo(() => door.state(name), answerMs, halt);
-    // Once it is to be stopped, it does not matter any more whether it works.
-    if (state.came ? state.value === "unknown" : !halt.aborted)
-      // Told all the same: it may be there after all.
-      return (await isStopped())
-        ? { status: "lost", microDollars }
-        : OUT_OF_REACH;
-  }
-  const ends = AbortSignal.any([halt, AbortSignal.timeout(limit.timeMs)]);
-  /** One broken connection says nothing about the work, so whoever does it is asked. */
-  const toItsEnd = async (): Promise<"over" | "broke"> => {
-    let begins = order;
-    // Since the last sign of life. One that gives them goes on until its time is up.
-    for (let broken = 0; ;) {
-      try {
-        const begun = begins;
-        begins = undefined;
-        if (begun) await door.start(begun);
-        await door.listen(name, () => {
-          broken = 0;
-          alive(name);
-        });
-        return "over";
-      } catch {
-        // Whoever does the work broke, or only our way to it did.
-        broken += 1;
-      }
-      if (broken === TRIES) return "broke";
-      const state = await answerTo(() => door.state(name), answerMs, ends);
-      if (!state.came || state.value === "unknown") return "broke";
-      if (state.value === "ended") return "over";
-      await pause(answerMs, ends);
-    }
-  };
-  const over = toItsEnd();
-  const first = await before(ends, over);
-  const byItself = first.came && first.value === "over";
-  const why = halt.aborted
-    ? ({ status: "cancelled" } as const)
-    : first.came
-      ? BROKE
-      : LATE;
-  if (!byItself) {
-    if (!(await isStopped())) return OUT_OF_REACH;
-    if (!(await before(AbortSignal.timeout(graceMs), over)).came)
-      return { ...why, microDollars };
-  }
-  const result = await answerTo(() => door.result(name), answerMs);
-  if (!result.came)
-    return byItself && !(await isStopped())
-      ? OUT_OF_REACH
-      : { ...why, microDollars };
-  const outcome = readable(result.value, fits);
-  if (outcome.status !== "cancelled") return outcome;
-  // Whoever does the work knows that it was stopped, and we know why. When it was not us, it was
-  // interrupted, for example because its machine was shut down.
-  const ended = byItself && why === BROKE ? LOST : why;
-  return { ...ended, microDollars: outcome.microDollars };
-}
-
-/**
- * One result that the journal does not take is the failure of one run, and not the end of the task.
- * Its price counts when that alone is good.
- */
-function readable(value: unknown, fits: Work["fits"]): Outcome {
-  if (fits(value)) return value;
-  const fields = new Map<string, unknown>(
-    typeof value === "object" && value !== null ? Object.entries(value) : [],
-  );
-  const price = { status: "lost", microDollars: fields.get("microDollars") };
-  return {
-    status: "failed",
-    cause: "unreadable",
-    microDollars: fits(price) ? price.microDollars : undefined,
-  };
-}
-
-/** How often one question goes through the door before it counts as not answered. */
-const TRIES = 3;
-
-/**
- * Every call may come again and then changes nothing, so one that failed is made again. Nobody waits
- * for the answer any more once `halt` says so.
- */
-async function answerTo<T>(
-  question: () => Promise<T>,
-  answerMs: number,
-  halt: AbortSignal = new AbortController().signal,
-): Promise<Came<T>> {
-  const soon = () => AbortSignal.any([halt, AbortSignal.timeout(answerMs)]);
-  for (let tried = 1; ; tried++) {
-    try {
-      const answer = await before(soon(), question());
-      if (answer.came) return answer;
-    } catch {
-      // The way there broke, and that may pass. After the last try it counts as no answer.
-    }
-    if (tried === TRIES || halt.aborted) return { came: false };
-    await pause(answerMs, halt);
-  }
-}
-
-/** Not a reason to keep the process alive. Every other wait here is none either. */
-const pause = (ms: number, halt: AbortSignal): Promise<Came<void>> =>
-  before(halt, wait(ms, undefined, { ref: false }));
-
-type Came<T> =
-  { readonly came: true; readonly value: T } | { readonly came: false };
-
-/** What came of the work, when it was over before the signal. */
-function before<T>(signal: AbortSignal, work: Promise<T>): Promise<Came<T>> {
-  return new Promise((resolve, reject) => {
-    const late = (): void => resolve({ came: false });
-    if (signal.aborted) late();
-    signal.addEventListener("abort", late, { once: true });
-    work
-      .then((value) => resolve({ came: true, value }), reject)
-      .finally(() => signal.removeEventListener("abort", late));
-  });
 }
 
 /** What happened while the core was writing waits here, in its order. */
