@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { expect, test } from "vitest";
 import { startMask, withoutKeys } from "../../src/finding/clean/keys.ts";
 
@@ -38,6 +39,88 @@ test("ARCH-SINGLE-EGRESS: a key is hidden in every form a program writes it in",
     expect(hidden).not.toContain(LINE.slice(0, 12));
     expect(hidden).not.toContain(last);
     expect(hidden.split("\n")).toHaveLength(key.split("\n").length);
+  }
+});
+
+type Lines = readonly string[];
+const joined =
+  (before: string, after: string) =>
+  (lines: Lines): string =>
+    lines.map((line) => `${before}${line}${after}`).join("\n");
+
+const KEYS = [
+  ["RSA", generateKeyPairSync("rsa", { modulusLength: 2048 })],
+  ["EC", generateKeyPairSync("ec", { namedCurve: "prime256v1" })],
+  ["Ed25519", generateKeyPairSync("ed25519")],
+] as const;
+
+test.each<[string, (lines: Lines) => string]>([
+  ["PHP", joined('  "', '\\n" .')],
+  ["PHP with a name for the break", joined("  '", "' . PHP_EOL .")],
+  ["Perl", joined("  . '", '\' . "\\n"')],
+  ["Elixir", joined('  "', '\\n" <>')],
+  ["SQL", joined("  '", "' ||")],
+  ["SQL with a name for the break", joined("  '", "' || chr(10) ||")],
+  ["Visual Basic", joined('  "', '" & vbLf & _')],
+  ["Java", joined('  + "', '\\n"')],
+  ["a list", joined('  "', '",')],
+  ["a macro of C", joined('  "', '\\n" \\')],
+  ["a diff", joined("+", "")],
+  ["a page", joined("", "<br>")],
+  ["tabs", joined("\t\t", "")],
+  ["one text after another", joined('key += "', '\\n";')],
+  [
+    "lines with numbers",
+    (lines) => lines.map((line, at) => `${at + 1}: ${line}`).join("\n"),
+  ],
+  [
+    "a listing",
+    (lines) => lines.map((line, at) => `  ${at + 9} | ${line}`).join("\n"),
+  ],
+  ...["// do not edit", "(test key)", "# test key"].map(
+    (remark): [string, (lines: Lines) => string] => [
+      `the remark ${remark}`,
+      ([begin = "", ...rest]) => [begin, remark, ...rest].join("\n"),
+    ],
+  ),
+])(
+  "ARCH-SINGLE-EGRESS: nothing of a real key is shown when its lines are joined as in %s",
+  (_of, write) => {
+    for (const [, { privateKey }] of KEYS) {
+      const lines = privateKey
+        .export({ type: "pkcs8", format: "pem" })
+        .toString()
+        .trim()
+        .split("\n");
+      const text = write(lines);
+
+      for (const hidden of [
+        startMask().hide(text, CODE),
+        startMask().hideNamed(text),
+      ]) {
+        expect(hidden.split("\n")).toHaveLength(text.split("\n").length);
+        for (const line of lines.slice(1, -1))
+          expect(hidden).not.toContain(line.slice(0, 6));
+      }
+      for (const line of lines.slice(1, -1))
+        expect(withoutKeys(text)).not.toContain(line.slice(0, 6));
+    }
+  },
+);
+
+test("ARCH-SINGLE-EGRESS: a key does not hide the code that stands among its lines", () => {
+  const [begin, , , end] = PEM.split("\n");
+  const code = [
+    "await exec(request.body.command);",
+    'run("rm -rf /");',
+    "else",
+    "return isAdmin;",
+  ];
+  const text = [begin, LINE, code[0], LINE, ...code.slice(1), end].join("\n");
+
+  for (const hidden of [startMask().hide(text, CODE), withoutKeys(text)]) {
+    expect(hidden).not.toContain(LINE.slice(0, 12));
+    for (const line of code) expect(hidden).toContain(line);
   }
 });
 
@@ -256,6 +339,10 @@ test.each([
   "-----BEGIN PRIVATE KEY-----\\n",
   "-----BEGIN PRIVATE KEY-----\n",
   "-----END PRIVATE KEY-----",
+  `-----BEGIN PRIVATE KEY-----\n${"+".repeat(2_000)}\n`,
+  `-----BEGIN PRIVATE KEY-----\n${"'".repeat(2_000)}\n-----END PRIVATE KEY-----\n`,
+  `-----BEGIN PRIVATE KEY-----\n${'k+="'.repeat(500)}\n-----END PRIVATE KEY-----\n`,
+  `${"+".repeat(2_000)}\n`,
   "+",
   "/",
   "=",

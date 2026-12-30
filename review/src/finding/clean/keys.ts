@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Place } from "../finding.ts";
 import { hideKnown } from "./secret/known.ts";
+import { isMixed, replaced, wordIn } from "./secret/line-of-key.ts";
 import { hideNamedValues } from "./secret/named.ts";
 import {
   cutPrivateKeys,
@@ -24,9 +25,8 @@ const DIGEST_OR_WORD =
 const HEX_OF_A_COMMIT =
   /^(?:[\da-f]{40}|[\da-f]{64}|[\da-f]{96}|[\da-f]{128})$/i;
 
-/** A line from the middle of a key, of which nobody sees the beginning. */
-const LINE_OF_KEY =
-  /(?<=^[\s"'`+]{0,40})[A-Za-z0-9/][A-Za-z0-9+/]{59,}={0,2}(?=[\s"'`+,;\\n]{0,8}$)/gm;
+/** A line from the middle of a key, of which nobody sees the beginning, is seldom shorter. */
+const LINE_OF_KEY = 60;
 
 /**
  * Cuts out what looks like a key, for a message. It is a net and no proof: a password of plain words, with no name
@@ -145,11 +145,16 @@ const named = (text: string, cut: Cut, inSettings = false): string =>
 /** What only looks like chance. */
 const words = (text: string, cut: Cut): string =>
   text
-    .replace(LINE_OF_KEY, (line) =>
-      /[A-Z]/.test(line) && /[a-z]/.test(line) && /\d/.test(line)
-        ? cut(line)
-        : line,
-    )
+    .split("\n")
+    .map((line) => {
+      const found = line.length < LINE_OF_KEY ? undefined : wordIn(line);
+      return found !== undefined &&
+        found.word.length >= LINE_OF_KEY &&
+        isMixed(found.word)
+        ? replaced(line, found, cut)
+        : line;
+    })
+    .join("\n")
     .replace(DIGEST_OR_WORD, (word) =>
       looksRandom(word) && !HEX_OF_A_COMMIT.test(word) && /^[^-:=]*$/.test(word)
         ? cut(word)
