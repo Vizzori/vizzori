@@ -297,9 +297,16 @@ test("CORE-TASK: the pause before another try goes on after a restart, and does 
   // Ten minutes were planned, and the service was away for most of them.
   const ago = (ms: number) => (entry: Entry) =>
     entry.kind === "waits" ? ms : 700_000;
-  const late = reviewOf(told, { begun, at: ago(599_900) });
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  expect(late.log).toEqual([]);
+  // Measured from before it is led, so a computer that is busy only makes it longer.
+  const began = performance.now();
+  let goesOn: number | undefined;
+  const late = reviewOf(told, {
+    begun,
+    at: ago(599_900),
+    onWrite: () => (goesOn ??= performance.now()),
+  });
+  await late.led.ended;
+  expect((goesOn ?? 0) - began).toBeGreaterThanOrEqual(99);
   expect(contentsOf(await late.led.ended)).toMatchObject({
     end: "ok",
     shown: ["f1"],
