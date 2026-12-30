@@ -16,7 +16,14 @@ import {
   type Messages,
   type Rights,
 } from "./code-host.ts";
-import { ask, askForId, lastEvent, WITH_ID, type Api } from "./request.ts";
+import {
+  ask,
+  askForId,
+  deleteAt,
+  lastEvent,
+  WITH_ID,
+  type Api,
+} from "./request.ts";
 
 const PULL_REQUEST = atLeast({
   state: TEXT,
@@ -184,5 +191,6 @@ function messagesOf(
       const path = `${issues}/comments/${id}`;
       return askForId(api, { method: "PATCH", path, body }, signal);
     },
+    remove: (id, signal) => deleteAt(api, `${issues}/comments/${id}`, signal),
   };
 }

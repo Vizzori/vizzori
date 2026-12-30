@@ -14,7 +14,14 @@ import {
   type FindPullRequest,
   type Messages,
 } from "./code-host.ts";
-import { ask, askForId, lastEvent, WITH_ID, type Api } from "./request.ts";
+import {
+  ask,
+  askForId,
+  deleteAt,
+  lastEvent,
+  WITH_ID,
+  type Api,
+} from "./request.ts";
 
 const MERGE_REQUEST = atLeast({
   state: TEXT,
@@ -174,5 +181,6 @@ function messagesOf(
       const path = `${notes}/${id}`;
       return askForId(api, { method: "PUT", path, body }, signal);
     },
+    remove: (id, signal) => deleteAt(api, `${notes}/${id}`, signal),
   };
 }

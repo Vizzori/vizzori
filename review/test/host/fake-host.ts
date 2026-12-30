@@ -32,6 +32,8 @@ export interface Labelled {
 /** What the server knows about its one pull request. A test may change it. */
 export interface State {
   readonly comments: Comment[];
+  /** So many comments came through the interface. */
+  written: number;
   open: boolean;
   head: string;
   baseBranch: string;
@@ -102,6 +104,7 @@ export async function startHost(
   };
   const state: State = {
     comments: [],
+    written: 0,
     open: true,
     head: push(),
     baseBranch: "main",
@@ -221,16 +224,23 @@ function answerOf(dialect: Dialect, state: State, request: Request): Reply {
   if (route === `GET ${dialect.comments}`) return pageOf(dialect, state, url);
   if (!writes) return { status: 403, body: { message: "read only" } };
   if (route === `POST ${dialect.comments}`) {
-    const id = 1_000 + state.comments.length;
+    // Never one that was there before, also when that is gone.
+    const id = 1_000 + state.written++;
     const comment = { id, author: VIZZORI, body };
     state.comments.push(comment);
     return { status: 201, body: dialect.showComment(comment) };
   }
   const [, id] =
-    route.split(`${dialect.change.method} ${dialect.change.path}/`) ?? [];
+    route
+      .replace(/^DELETE /, `${dialect.change.method} `)
+      .split(`${dialect.change.method} ${dialect.change.path}/`) ?? [];
   const comment = state.comments.find((one) => String(one.id) === id);
   if (comment === undefined)
     return { status: 404, body: { message: "Not Found" } };
+  if (method === "DELETE") {
+    state.comments.splice(state.comments.indexOf(comment), 1);
+    return { status: 204, body: "" };
+  }
   comment.body = body;
   return { status: 200, body: dialect.showComment(comment) };
 }

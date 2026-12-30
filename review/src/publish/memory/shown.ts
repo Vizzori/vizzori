@@ -19,11 +19,17 @@ export interface Shown extends Identified {
 export interface Memory {
   /** When the review began whose result stands there, in milliseconds. */
   readonly beganAt: number;
+  /** Whether that review happened. If not, people still wait for one. */
+  readonly hasResult: boolean;
   /** In the order in which people saw them. */
   readonly shown: readonly Shown[];
 }
 
-export const NOTHING_SHOWN: Memory = { beganAt: 0, shown: [] };
+export const NOTHING_SHOWN: Memory = {
+  beganAt: 0,
+  hasResult: false,
+  shown: [],
+};
 
 export interface Earlier extends Shown {
   /** Whether the last review found it again. Nothing when there was none. */

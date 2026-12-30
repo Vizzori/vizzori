@@ -177,8 +177,9 @@ A finding is known again by its file, its kind and the text of its lines without
 in other words, and point at a few lines more or less: at least half of the lines have to be the same. When its
 lines are written anew, it is a new one. So it is when it is about more than 60 lines and points at other ones.
 
-A code host tells nobody when a message changes. So a new finding of high or medium severity gets a comment of
-one line that leads to the message. Nothing else does.
+A code host tells nobody when a message changes. So a new finding of high severity gets a comment of one line that
+leads to the message, and so does the first result after a message that had none. Nothing else does. When such a
+comment is written, the one before is deleted.
 
 When two reviews of one pull request run at the same time, the one that began later wins, whichever ends first.
 Should both write a first message, the second becomes one line that leads to the first.

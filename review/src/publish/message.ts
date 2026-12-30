@@ -44,7 +44,7 @@ async function lookFor(
   messages: Messages,
   signal: AbortSignal,
 ): Promise<HostAnswer<Found | undefined>> {
-  const all = await allOfOurs(messages, MARK, signal);
+  const all = await allOfOurs(messages, (line) => line === MARK, signal);
   if (!all.ok) return all;
   const [ours, ...others] = all.value;
   if (ours === undefined) return { ok: true, value: undefined };
@@ -60,10 +60,10 @@ async function lookFor(
   };
 }
 
-/** The comments of this account that have this line, the oldest first. */
+/** The comments of this account that have such a line, the oldest first. */
 export async function allOfOurs(
   messages: Messages,
-  mark: string,
+  isMark: (line: string) => boolean,
   signal: AbortSignal,
 ): Promise<HostAnswer<readonly Comment[]>> {
   const account = await messages.account(signal);
@@ -76,7 +76,7 @@ export async function allOfOurs(
     ours.push(
       ...comments.filter(
         ({ author, body }) =>
-          author === account.value && linesOf(body).includes(mark),
+          author === account.value && linesOf(body).some(isMark),
       ),
     );
     if (!more) return { ok: true, value: ours };

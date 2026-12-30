@@ -163,7 +163,10 @@ const ENGLISH = {
 
   /** A comment of its own: a host tells nobody when a message changes. */
   newAndSerious: (number: number, link: string): string =>
-    `**vizzori:** ${number === 1 ? "a new finding" : `${number} new findings`} of high or medium severity, [in the message](${link}).`,
+    `**vizzori:** ${number === 1 ? "a new finding" : `${number} new findings`} of high severity, [in the message](${link}).`,
+  /** People wait for it when the message said that there was no review. */
+  isDone: (link: string): string =>
+    `**vizzori:** the review is done, [see the message](${link}).`,
   /** In place of a second message, when two reviews wrote their first one at the same time. */
   pointTo: (link: string): string =>
     `**vizzori:** two reviews ran at the same time. The result is in [the other message](${link}).`,

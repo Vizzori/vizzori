@@ -53,7 +53,7 @@ export interface Api {
 }
 
 export interface Request {
-  readonly method: "GET" | "POST" | "PATCH" | "PUT";
+  readonly method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   readonly path: string;
   readonly body?: object;
 }
@@ -123,6 +123,24 @@ export async function ask<T>(
       cause instanceof Error ? cause.message : String(cause),
     );
   }
+}
+
+/** An answer to this has nothing in it. */
+const NOTHING: Check<unknown> = {
+  called: "nothing",
+  holds: (value): value is unknown => value !== null,
+};
+
+/** Afterwards it is not there. It may have been gone before: the last attempt had no answer. */
+export async function deleteAt(
+  api: Api,
+  path: string,
+  signal: AbortSignal,
+): Promise<HostAnswer<undefined>> {
+  const answer = await ask(api, { method: "DELETE", path }, NOTHING, signal);
+  return answer.ok || answer.reason === "not found"
+    ? { ok: true, value: undefined }
+    : answer;
 }
 
 const MOST_PAGES = 20;

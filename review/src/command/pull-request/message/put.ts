@@ -14,10 +14,11 @@ import {
 import {
   compareWithShown,
   NOTHING_SHOWN,
+  type Memory,
   type News,
   type Result,
 } from "../../../publish/memory/shown.ts";
-import { tellOf } from "../../../publish/news.ts";
+import { tellOf, type Notice } from "../../../publish/news.ts";
 import type { Answer } from "../../answer.ts";
 import { indent } from "../../finding-text.ts";
 import { whyNot } from "../why-not.ts";
@@ -66,7 +67,7 @@ export async function putMessage(
       return notWritten(
         "it already holds the result of a review that began later.",
       );
-    const { message, news, notices } = next;
+    const { message, notices } = next;
     const written = await writeMessage(
       messages,
       { seen, message, pointTo: words.pointTo },
@@ -81,16 +82,11 @@ export async function putMessage(
         code: 1,
         err: `Message: ${link}\nIt was written by another account than VIZZORI_HOST_ACCOUNT_ID names. Give the number of the right one, or every review writes a new message.\n`,
       };
-    const serious = next.remembers ? seriousIn(news) : [];
+    const notice = noticeOf(next, toSay, words, link);
     const told =
-      serious.length === 0
+      notice === undefined
         ? undefined
-        : await tellOf(
-            serious,
-            words.newAndSerious(serious.length, link),
-            messages,
-            patience,
-          );
+        : await tellOf(notice, messages, patience);
     return {
       // It passed the same check once before, so something is wrong with us.
       code: toSay.withheld === 0 && told?.ok !== false ? 0 : 1,
@@ -98,7 +94,9 @@ export async function putMessage(
       err: [
         ...notices,
         ...(told?.ok === false
-          ? [`The comment about a new finding was not written: ${whyNot(told)}`]
+          ? [
+              `The comment that leads to the message is not as it should be: ${whyNot(told)}`,
+            ]
           : []),
       ]
         .map((notice) => `${notice}\n`)
@@ -108,9 +106,36 @@ export async function putMessage(
   return notWritten("other reviews change it all the time.");
 }
 
-/** Only these are worth a mail to everybody. */
-const seriousIn = ({ fresh }: News): News["fresh"] =>
-  fresh.filter(({ finding }) => finding.severity !== "low");
+/** What is worth a mail to everybody. The first message is one by itself. */
+function noticeOf(
+  { news, seen }: Pick<Next, "news" | "seen">,
+  { result, beganAt }: Pick<ToSay, "result" | "beganAt">,
+  words: Words,
+  link: string,
+): Notice | undefined {
+  // Nobody knows what people have seen, so nobody can say what is new to them.
+  if (seen === undefined) return undefined;
+  const serious = news.fresh.filter(
+    ({ finding }) => finding.severity === "high",
+  );
+  const line =
+    serious.length > 0
+      ? words.newAndSerious(serious.length, link)
+      : result.happened && !seen.hasResult
+        ? words.isDone(link)
+        : undefined;
+  if (line === undefined) return undefined;
+  const which = serious.map(({ identity }) => identity);
+  return { line, about: [result.commit, beganAt, ...which].join(" ") };
+}
+
+interface Next {
+  readonly message: Parameters<typeof writeMessage>[1]["message"];
+  readonly news: News;
+  readonly notices: readonly string[];
+  /** What the message before said. Nothing when there was none, or when that is not known. */
+  readonly seen: Memory | undefined;
+}
 
 /** Nothing when the message must stay as it is. */
 function join(
@@ -126,15 +151,7 @@ function join(
     readonly signs: Sign;
     readonly words: Words;
   },
-):
-  | {
-      readonly message: Parameters<typeof writeMessage>[1]["message"];
-      readonly news: News;
-      readonly notices: readonly string[];
-      /** There was a message, and what it showed is known. So what is new is new to people, too. */
-      readonly remembers: boolean;
-    }
-  | undefined {
+): Next | undefined {
   const known =
     seen === undefined
       ? NOTHING_SHOWN
@@ -146,7 +163,11 @@ function join(
   if (beganAt !== undefined && beganAt < memory.beganAt) return undefined;
   const { news, shown } = compareWithShown(memory.shown, result);
   const { line: record, forgotten } = writeRecordLine(
-    { beganAt: beganAt ?? memory.beganAt, shown },
+    {
+      beganAt: beganAt ?? memory.beganAt,
+      hasResult: result.happened,
+      shown,
+    },
     signs,
   );
   const notices = [
@@ -163,7 +184,7 @@ function join(
     message: { parts, record },
     news,
     notices,
-    remembers: seen !== undefined && !isLost,
+    seen: seen === undefined || isLost ? undefined : known,
   };
 }
 

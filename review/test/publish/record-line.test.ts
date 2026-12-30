@@ -37,6 +37,7 @@ function memoryOf(findings: number, words: number): Memory {
   });
   return {
     beganAt: 1_766_000_000_000,
+    hasResult: true,
     shown: Array.from({ length: findings }, (_, at) => {
       const place = {
         path: `src/${at}.ts`,
@@ -100,6 +101,7 @@ test("ARCH-FINDING-IDENTITY: with more findings than there is room for, those no
   // Every second one is not found any more.
   const memory = {
     beganAt,
+    hasResult: true,
     shown: shown.map((one, at) => ({ ...one, missed: at % 2 === 1 })),
   };
 
@@ -118,7 +120,11 @@ test("ARCH-FINDING-IDENTITY: of a finding that is not found again only its place
   const { beganAt, shown } = memoryOf(1, 40);
 
   const { line } = writeRecordLine(
-    { beganAt, shown: shown.map((one) => ({ ...one, missed: true })) },
+    {
+      beganAt,
+      hasResult: true,
+      shown: shown.map((one) => ({ ...one, missed: true })),
+    },
     sign,
   );
 
@@ -137,7 +143,7 @@ test("REVIEW-INCREMENTAL: an update reads what the version before it wrote, and 
 
   expect(
     readRecordLine(written({ format: 3, beganAt, shown: before }), sign),
-  ).toEqual({ beganAt, shown });
+  ).toEqual({ beganAt, hasResult: true, shown });
   expect(readRecordLine(written({ format: 9, beganAt }), sign)).toBe(
     "of another version",
   );
@@ -168,7 +174,7 @@ test("REVIEW-UNTRUSTED: what is no plain address does not come back as a link", 
     "/logout",
   ]) {
     const { line } = writeRecordLine(
-      { beganAt: 1, shown: [{ ...one, links: [link] }] },
+      { beganAt: 1, hasResult: true, shown: [{ ...one, links: [link] }] },
       sign,
     );
     expect(readRecordLine(line, sign)).toBeUndefined();

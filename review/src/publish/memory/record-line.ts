@@ -12,7 +12,6 @@ import {
   TEXT,
   WHOLE_NUMBER,
   YES_OR_NO,
-  type Check,
   type Shape,
 } from "../../shape/shape.ts";
 import { LINK } from "../links.ts";
@@ -101,13 +100,15 @@ export function readRecordLine(
     inflateRawSync(Buffer.from(text, "base64")).toString("utf8"),
   );
   if (NOW.holds(written)) {
-    const { beganAt, shown } = written;
-    return { beganAt, shown };
+    const { beganAt, hasResult, shown } = written;
+    return { beganAt, hasResult, shown };
   }
   if (BEFORE.holds(written)) {
     const { beganAt, shown } = written;
     return {
       beganAt,
+      // It did not say so. Nobody shall hear of a review that was done long ago.
+      hasResult: true,
       shown: shown.map((one) => ({ ...one, missed: false })),
     };
   }
@@ -151,28 +152,30 @@ const SHOWN_BEFORE: Shape<ShownBefore> = {
   links: listOf(orNull(LINK)),
 };
 
-function memoryOf<const Format extends number, T>(
-  format: Format,
-  shown: Shape<T>,
-): Check<{
+interface Written<Format, T> {
   readonly format: Format;
   readonly beganAt: number;
   readonly shown: readonly T[];
-}> {
-  return objectOf({
+}
+
+function memoryOf<const Format extends number, T>(
+  format: Format,
+  shown: Shape<T>,
+): Shape<Written<Format, T>> {
+  return {
     format: {
       called: String(format),
       holds: (value): value is Format => value === format,
     },
     beganAt: COUNT,
     shown: listOf(objectOf(shown)),
-  });
+  };
 }
 
-const NOW = memoryOf<4, Shown>(4, {
-  ...SHOWN_BEFORE,
-  missed: YES_OR_NO,
+const NOW = objectOf<Memory & Written<4, Shown>>({
+  ...memoryOf<4, Shown>(4, { ...SHOWN_BEFORE, missed: YES_OR_NO }),
+  hasResult: YES_OR_NO,
 });
 
 /** It did not say which of them were missed. */
-const BEFORE = memoryOf<3, ShownBefore>(3, SHOWN_BEFORE);
+const BEFORE = objectOf(memoryOf<3, ShownBefore>(3, SHOWN_BEFORE));

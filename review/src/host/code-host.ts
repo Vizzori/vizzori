@@ -101,6 +101,8 @@ export interface Messages {
     text: SafeText,
     signal: AbortSignal,
   ): Promise<HostAnswer<number>>;
+  /** For a comment of ours that says nothing new any more. */
+  remove(id: number, signal: AbortSignal): Promise<HostAnswer<undefined>>;
   linkTo(id: number): string;
 }
 
