@@ -343,21 +343,21 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
   test("REVIEW-FAIL-LOUD: a review that did not happen says so in the message", async () => {
     const desk = await pullRequestDesk(name, [
       ...found,
-      { kind: "error", status: 402, message: "Account 4711 has no money." },
+      { kind: "error", status: 402, message: "Account no-4711 has no money." },
     ]);
     await desk.review();
 
     const { code, err } = await desk.review();
 
     expect(code).toBe(1);
-    expect(err).toContain("Account 4711 has no money.");
+    expect(err).toContain("Account no-4711 has no money.");
     const [message = "", ...others] = desk.messages();
     expect(others).toEqual([]);
     expect(message).toContain("**vizzori: the review did not happen.**");
     expect(message).toContain("the money for reviews is used up.");
     // What the other side said is for whoever pays for it.
-    // Not the number alone: the hash of the commit in the message can hold those four digits.
-    expect(message).not.toContain("Account 4711");
+    // The number has letters before it that no hash has: that of the commit is in the message.
+    expect(message).not.toMatch(/no-4711|account|has no money/i);
     expect(message).not.toMatch(/no findings/i);
   });
 });
