@@ -49,7 +49,7 @@ test("RULES-REGISTERED-ONLY: a branch is reviewed by the settings of its base", 
   });
 });
 
-test("REVIEW-LIMITS: a lower limit of the settings stops the run", async () => {
+test("REVIEW-LIMITS: a lower limit of the settings stops the run, before a request that could pass it", async () => {
   const desk = await deskWith(
     [findings(DIVISION)],
     divides(bugs("limits: { usdPerRun: 0.01 }")),
@@ -59,7 +59,7 @@ test("REVIEW-LIMITS: a lower limit of the settings stops the run", async () => {
 
   expect(code).toBe(1);
   expect(err).toContain("reached its limit of $0.01.");
-  expect(desk.run.requests()).toHaveLength(1);
+  expect(desk.run.requests()).toHaveLength(0);
 });
 
 test("REVIEW-LIMITS: a reviewer that reads on and on leaves enough to verify what it found", async () => {
@@ -85,6 +85,48 @@ test("REVIEW-LIMITS: a reviewer that reads on and on leaves enough to verify wha
     files: { stoppedEarly: true },
   });
   expect(desk.run.requests()).toHaveLength(4);
+});
+
+test("REVIEW-LIMITS: the second agent does not read away what the other findings need", async () => {
+  // $0.48 for each answer that reads.
+  const reads: StubStep = {
+    kind: "answer",
+    parts: [{ tool: "read_file", input: { path: "src/price.ts" } }],
+    tokens: { input: 120_000, output: 0 },
+  };
+  const other = { ...DIVISION, problem: "Another one." };
+  const desk = await deskWith(
+    [
+      findings(DIVISION, other),
+      reads,
+      reads,
+      reads,
+      reads,
+      verdict("confirmed"),
+      verdict("confirmed"),
+    ],
+    divides({}),
+  );
+
+  const ended = await desk.review();
+
+  // Of the $2.52 after its first answer the first one may use half. Then it hears that it has to end.
+  const bodies = desk.run.requests().map(({ body }) => JSON.stringify(body));
+  expect(bodies.map((body) => body.includes("Nothing more will be"))).toEqual([
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+  ]);
+  expect(recordNamedIn(ended).record).toMatchObject({
+    findings: [
+      { verification: { kind: "confirmed" } },
+      { verification: { kind: "confirmed" } },
+    ],
+  });
 });
 
 test("without settings the limit of the release counts for the command line", async () => {
@@ -155,6 +197,21 @@ test.each<readonly [string, Files | "link", RegExp]>([
     "far too much of them",
     { [SETTINGS]: `# ${"x".repeat(70_000)}\n` },
     /review\.yaml: .*too large/,
+  ],
+  [
+    "a slip in the name of the field",
+    { [SETTINGS]: "version: 1\ncloesdPaths: [src/**]\n" },
+    /closed cannot be read, in line 2 of the settings/,
+  ],
+  [
+    "a name written with a sign for a letter",
+    { [SETTINGS]: 'version: 2\n"closed\\u0050aths": [src/**]\n' },
+    /closed cannot be read, in line 2 of the settings/,
+  ],
+  [
+    "a pattern that would find nothing",
+    { [SETTINGS]: 'version: 1\nclosedPaths: ["src/{a,b}/**"]\n' },
+    /closed cannot be read, in line 2 of the settings/,
   ],
   [
     "closed paths that nobody can read",

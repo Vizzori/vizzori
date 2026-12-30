@@ -5,15 +5,20 @@ import {
   listFolder,
   type Snapshot,
 } from "../../git/snapshot.ts";
-import { absent, BAD_PATH, type Reach } from "./answers.ts";
+import type { KeyMask } from "../../finding/clean/keys.ts";
+import { closing } from "../../git/change/patterns.ts";
+import { absent, BAD_PATH, closed, type Reach } from "./answers.ts";
 import { defineTool, type Tool } from "./tool.ts";
 
 const MAX_ENTRIES = 500;
 
 export function listFilesTool(
   snapshot: Snapshot,
-  { closed }: Pick<Reach, "closed">,
+  reach: Pick<Reach, "closed" | "onClosed" | "mask">,
 ): Tool {
+  const matches = closing(reach.closed.patterns);
+  const isClosed = (path: string): boolean =>
+    reach.closed.files.has(path) || matches(path);
   return defineTool(
     {
       name: "list_files",
@@ -34,6 +39,7 @@ export function listFilesTool(
       const path = toRepoPath(input.path ?? ".");
       if (path === undefined) return BAD_PATH;
       if (path !== ROOT) {
+        if (isClosed(path)) return closed(path, reach);
         const entry = await findEntry(snapshot, path, signal);
         if (entry === undefined) return absent(path);
         if (entry.kind !== "folder") {
@@ -47,22 +53,24 @@ export function listFilesTool(
       const { entries, cut } = await listFolder(snapshot, folder, signal);
       if (entries.length === 0)
         return { ok: true, text: "The repository has no files." };
-      const lines = entries
+      // A name can tell as much as a file, such as the one of a customer.
+      const open = entries.filter((entry) => !isClosed(entry.path));
+      const lines = open
         .slice(0, MAX_ENTRIES)
-        .map((entry) =>
-          closed.files.has(entry.path)
-            ? `${shownPath(entry.path)} (closed, no tool opens it)`
-            : describe(entry),
-        );
-      if (cut || entries.length > MAX_ENTRIES)
+        .map((entry) => describe(entry, reach.mask));
+      if (cut || open.length > MAX_ENTRIES)
         lines.push("There are more. Give a deeper path.");
+      if (open.length < entries.length)
+        lines.push(
+          `Not named here, because no tool opens it: ${entries.length - open.length} closed.`,
+        );
       return { ok: true, text: lines.join("\n") };
     },
   );
 }
 
-function describe(entry: Entry): string {
-  const name = shownPath(entry.path);
+function describe(entry: Entry, mask: KeyMask): string {
+  const name = mask.keep(shownPath(entry.path));
   switch (entry.kind) {
     case "folder":
       return `${name}/`;

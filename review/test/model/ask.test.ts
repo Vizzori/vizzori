@@ -261,15 +261,36 @@ test("ARCH-RUN-LIMITS: an answer that broke off counts with the most it can cost
   };
   const { run, connection } = await fakeModel([half, half, say("done")]);
   // At most $0.024 for each of the two: 1,000 tokens in, and the 1,000 out it was allowed.
-  const meter = meterOf({ microDollars: 40_000 });
+  const meter = meterOf({ microDollars: 60_000 });
 
   expect(await ask(connection, meter)).toEqual({
     kind: "stopped",
     by: "money",
   });
+  // The third would have cost $0.02 and what it is told, and $0.012 are left.
   expect(run.requests()).toHaveLength(2);
   expect(meter.spent().microDollars).toBeLessThan(11_000);
   expect(meter.attempts()[0]?.atMostMicroDollars).toBe(24_000);
+});
+
+test("ARCH-RUN-LIMITS: nothing is asked that could cost more than is left, and an answer gets no more room than that", async () => {
+  const question = { ...QUESTION, maxTokens: 32_000 };
+  const { run, connection } = await fakeModel([
+    { ...say("half of"), stop: "max_tokens" },
+    say("done"),
+  ]);
+  const meter = meterOf({ microDollars: 200_000 });
+
+  const cut = await askModel(connection, question, meter);
+  const long = { ...question, system: "密".repeat(20_000) };
+  const none = await askModel(connection, long, meter);
+
+  const room = roomIn(run.requests()[0]?.body);
+  expect(room).toBeGreaterThan(9_000);
+  expect(room).toBeLessThan(10_000);
+  expect(cut).toEqual({ kind: "stopped", by: "money" });
+  expect(none).toEqual({ kind: "stopped", by: "money" });
+  expect(run.requests()).toHaveLength(1);
 });
 
 test("ARCH-RUN-LIMITS: one that broke off before it said anything counts, too", async () => {
@@ -523,4 +544,10 @@ function json(status: number, body: object): Step {
 
 function problem(status: number, error: object): Step {
   return json(status, { type: "error", error });
+}
+
+function roomIn(body: unknown): unknown {
+  return typeof body === "object" && body !== null && "max_tokens" in body
+    ? body.max_tokens
+    : undefined;
 }

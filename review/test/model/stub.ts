@@ -120,7 +120,8 @@ export async function startStub(
         return refuse(response, 401, "this is not the token of the test");
       const body = Buffer.concat(chunks).toString("utf8");
       const answered = aside(body);
-      if (answered !== undefined) return void play(answered, response);
+      const model = modelIn(body);
+      if (answered !== undefined) return void play(answered, model, response);
       const fitting = lanes.filter(({ when }) =>
         when.every((text) => body.includes(text)),
       );
@@ -134,7 +135,7 @@ export async function startStub(
       const step = fitting[0]?.left.shift();
       return step === undefined
         ? refuse(response, 400, "no step is left for this request")
-        : void play(step, response);
+        : void play(step, model, response);
     });
   });
   await new Promise<void>((resolve) => {
@@ -155,14 +156,33 @@ export async function startStub(
   };
 }
 
-async function play(step: StubStep, response: ServerResponse): Promise<void> {
+function modelIn(body: string): string {
+  const read: unknown = JSON.parse(body);
+  return typeof read === "object" &&
+    read !== null &&
+    "model" in read &&
+    typeof read.model === "string"
+    ? read.model
+    : MODEL;
+}
+
+/** The model that was asked answers, unless the step names another. */
+async function play(
+  step: StubStep,
+  asked: string,
+  response: ServerResponse,
+): Promise<void> {
   switch (step.kind) {
     case "answer":
       await wait(step.delayMs ?? 0);
-      return stream(response, step);
+      return stream(response, { model: asked, ...step });
     case "refusal": {
       const { category = null } = step;
-      return stream(response, { parts: [], stop: "refusal" }, { category });
+      return stream(
+        response,
+        { parts: [], stop: "refusal", model: asked },
+        { category },
+      );
     }
     case "error":
       if (step.retryAfterSeconds !== undefined)

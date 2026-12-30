@@ -48,7 +48,7 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
       if (reach.closed.files.has(path)) return closed(path, reach);
       const entry = await findEntry(snapshot, path, signal);
       if (entry === undefined) return absent(path);
-      const name = shownPath(path);
+      const name = reach.mask.keep(shownPath(path));
       switch (entry.kind) {
         case "folder":
           return no(
@@ -60,7 +60,7 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
           );
         case "link": {
           const content = await readObject(snapshot, entry, signal);
-          const target = reach.mask.hide(content.toString("utf8"));
+          const target = reach.mask.hide(content.toString("utf8"), { path });
           return yes(
             `${name} is a symbolic link. It is not followed. Its target:\n${shorten(target, MAX_LINE_LENGTH)}`,
           );
@@ -76,13 +76,15 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
             );
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
-          const text = reach.mask.hide(content.toString("utf8"));
+          const text = reach.mask.hide(content.toString("utf8"), { path });
           const known = isUtf8(content)
             ? name
             : `${name}, which is not UTF-8: where \uFFFD stands, a character cannot be read`;
           const shown = showLines(known, text, { from, to });
-          if (shown.lines !== undefined) reach.onRead({ path, ...shown.lines });
-          return shown.answer;
+          const { answer, lines } = shown;
+          return lines === undefined
+            ? answer
+            : { ...answer, onShown: () => reach.onRead({ path, ...lines }) };
         }
       }
     },

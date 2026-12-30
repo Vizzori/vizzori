@@ -89,12 +89,11 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
 
     const ended = await desk.review();
 
-    // It was told twice that nothing more comes, and then it could call no tool.
-    expect(whyNot(ended)).toMatch(/cannot be read\.\s+it calls tools and may/);
+    // It was told twice that nothing more comes, and nothing on the way to it forbids the next call.
+    expect(whyNot(ended)).toMatch(/cannot be read\.\s+it calls tools, and/);
     expect(desk.run.requests()).toHaveLength(27);
-    expect(desk.run.requests().at(-1)?.body).toMatchObject({
-      tool_choice: { type: "none" },
-    });
+    for (const { body } of desk.run.requests())
+      expect(body).not.toHaveProperty("tool_choice");
   });
 
   test("REVIEW-LIMITS: no answer comes before the last one it may give", async () => {

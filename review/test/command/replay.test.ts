@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { deskWith, findings } from "./command.ts";
+import { branchOf, deskWith, findings } from "./command.ts";
 import {
   about,
   oldPullRequest,
@@ -191,6 +191,61 @@ describe("what is paid for is not run again", () => {
       expect(desk.run.requests()).toHaveLength(1);
     },
   );
+});
+
+describe("ARCH-NO-EXECUTION: what a repository closes is closed to a replay, too", () => {
+  const SETTINGS = ".vizzori/review.yaml";
+  const HIDDEN = "s3cret-of-a-customer";
+  /** The pull request changes a file that is closed when `then` or `now` says so. */
+  const closedBy = (then: string, now?: string) => {
+    const repository = branchOf(
+      { [SETTINGS]: then },
+      { "customers/acme.ts": `${HIDDEN}();\n`, "src/a.ts": "open();\n" },
+    );
+    const entry = {
+      id: "old",
+      repository: repository.folder,
+      base: repository.git("rev-parse", "main"),
+      head: repository.git("rev-parse", "my-branch"),
+      bugs: [],
+    };
+    repository.git("switch", "--quiet", "main");
+    if (now !== undefined) {
+      repository.write({ [SETTINGS]: now });
+      repository.commit();
+    }
+    return entry;
+  };
+
+  test.each([
+    ["at the time of the pull request", 'closedPaths: ["customers"]\n', ""],
+    ["today", "version: 1\n", 'closedPaths: ["customers"]\n'],
+  ])("%s", async (_when, then, now) => {
+    const desk = await replayDesk([findings()], [closedBy(then, now)]);
+
+    const { code } = await desk.replay("--runs", "1").ended;
+
+    expect(code).toBe(0);
+    const [asked = ""] = bodies(desk.run.requests());
+    expect(asked).toContain("open();");
+    expect(asked).not.toContain(HIDDEN);
+    expect(asked).not.toContain("acme");
+  });
+
+  test("and when nobody can tell what is closed, it does not begin", async () => {
+    const desk = await replayDesk(
+      [],
+      [closedBy("version: 1\n", "closedPath: [customers]\n")],
+    );
+
+    const { code, err } = await desk.replay("--runs", "1").ended;
+
+    expect(code).toBe(1);
+    expect(err).toMatch(
+      /did not begin: old: at commit .*which files are closed cannot be read, in line 1/,
+    );
+    expect(desk.run.requests()).toEqual([]);
+  });
 });
 
 test("ARCH-SAME-REVIEW: a replay asks the model the same as a review of the same change", async () => {

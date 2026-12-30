@@ -1,98 +1,149 @@
 import {
+  isAlias,
   isMap,
   isNode,
   isScalar,
   isSeq,
   LineCounter,
   parseDocument,
-  visit,
-  type Pair,
-  type YAMLSeq,
+  type Document,
+  type Scalar,
 } from "yaml";
-import { CLOSED_PATHS } from "../../../reviewer/fields.ts";
+import { CLOSED_PATHS, type WrittenLimits } from "../../../reviewer/fields.ts";
+import type { Wanted, Written } from "../file.ts";
 
 export type ClosedPathsRead =
   | { readonly ok: true; readonly paths: readonly string[] }
   /** Nothing for the line when nobody could look into the file. */
   | { readonly ok: false; readonly line: number | undefined };
 
-/** However somebody spells it, and wherever it stands. */
-const MENTIONED = /clos\w{0,4}[\s_-]{0,3}path/gi;
+/** Every field there is, in each place that has some. */
+const TOP: Readonly<Record<keyof Written, true>> = {
+  version: true,
+  language: true,
+  skipLabel: true,
+  branches: true,
+  closedPaths: true,
+  reviewers: true,
+};
+const OF_AN_ENTRY: Readonly<Record<keyof Wanted, true>> = {
+  uses: true,
+  mode: true,
+  model: true,
+  paths: true,
+  maxFindings: true,
+  limits: true,
+  skills: true,
+  ladder: true,
+};
+const OF_LIMITS: Readonly<Record<keyof WrittenLimits, true>> = {
+  usdPerRun: true,
+  minutes: true,
+  turns: true,
+};
 
 /**
- * The closed paths in a settings file that is refused for whatever reason. A mistake in another line
- * must not open a file to a model, so this finds them, or says that it cannot be sure to have all of
- * them. A pattern with `!` would open something. Nobody may do that, so it closes nothing either.
+ * The closed paths in a settings file that is refused for the value of some field. `names` are the
+ * reviewers an entry can be about without saying which one it uses.
+ *
+ * Only a file in which every field is known says for sure which files it closes. A slip such as
+ * `closedPath`, or a line that is no YAML, may stand for more of them, and must not open one to a model.
+ * So this looks at what the program understood of the file, and never for words in its text.
  */
-export function closedPathsIn(text: string): ClosedPathsRead {
+export function closedPathsIn(
+  text: string,
+  names: readonly string[],
+): ClosedPathsRead {
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter });
   const lost = (at: number): ClosedPathsRead => ({
     ok: false,
     line: lineCounter.linePos(at).line,
   });
-  // A comment closes nothing. In its place come spaces, so that all else stays where it is.
-  const mentions = [
-    ...text
-      .replace(/^[ \t]*#.*$/gm, (line) => " ".repeat(line.length))
-      .matchAll(MENTIONED),
-  ].map(({ index }) => index);
-  const [first] = mentions;
-  if (first === undefined) return { ok: true, paths: [] };
+  const unsure = [
+    ...[...document.errors, ...document.warnings].map(({ pos: [at] }) => at),
+    ...unknownIn(text, document, names),
+  ];
+  if (unsure.length > 0) return lost(Math.min(...unsure));
 
-  const { contents, errors, warnings } = document;
-  const field = isMap(contents)
-    ? contents.items.find(
-        ({ key }) => isScalar(key) && key.value === "closedPaths",
-      )
-    : undefined;
-  const start = field === undefined ? undefined : startOf(field);
-  if (field === undefined || start === undefined) return lost(first);
-  const end = endOf(text, start);
-  // Such as the same field a second time, or one below a reviewer, where it means nothing.
-  const other = mentions.find((at) => at < start || at >= end);
-  if (other !== undefined) return lost(other);
-  const broken = [...errors, ...warnings].find(
-    ({ pos: [from, to] }) => to >= start && from <= end,
+  const { contents } = document;
+  // A file of comments only.
+  if (contents === null) return { ok: true, paths: [] };
+  if (!isMap(contents)) return lost(contents.range[0]);
+  const field = contents.items.find(
+    ({ key }) => isScalar(key) && key.value === "closedPaths",
   );
-  if (broken !== undefined) return lost(Math.max(broken.pos[0], start));
-
+  if (field === undefined) return { ok: true, paths: [] };
+  const start = startOf(field.key) ?? 0;
   const { value } = field;
   if (!isSeq(value)) return lost(start);
-  const alias = aliasIn(value);
-  if (alias !== undefined) return lost(alias);
-  // Without its end, what comes after it may belong to it.
-  if (value.flow === true && text[(value.range?.[1] ?? 0) - 1] !== "]")
-    return lost(start);
   const paths: string[] = [];
   for (const item of value.items) {
     const path = isScalar(item) ? item.value : undefined;
-    if (typeof path === "string" && path.startsWith("!")) continue;
     if (typeof path !== "string" || !CLOSED_PATHS.holds([path]))
-      return lost((isNode(item) ? item.range?.[0] : undefined) ?? start);
+      return lost(startOf(item) ?? start);
     paths.push(path);
   }
   return { ok: true, paths };
 }
 
-const startOf = ({ key }: Pair): number | undefined =>
-  isNode(key) ? key.range?.[0] : undefined;
+const startOf = (node: unknown): number | undefined =>
+  isNode(node) ? node.range?.[0] : undefined;
 
-/** Where the next field of the file begins, whatever a broken line made of the text before it. */
-function endOf(text: string, start: number): number {
-  const next = /\n(?=[^\s#\-\]},])/g;
-  next.lastIndex = start;
-  return next.exec(text)?.index ?? text.length;
+/** Where something stands of which nobody knows what it means. */
+function unknownIn(
+  text: string,
+  document: Document.Parsed,
+  names: readonly string[],
+): readonly number[] {
+  const places: number[] = [];
+  /** With `\\u0050` in place of a letter, a name does not read to a person as it does to a program. */
+  const hasSigns = ({ range }: Scalar): boolean =>
+    text.slice(range?.[0], range?.[1]).includes("\\");
+  const look = (
+    node: unknown,
+    /** What may stand here, and what in it. Nothing: no field at all. */
+    known: ((name: string) => Known | undefined) | undefined,
+  ): void => {
+    // In YAML an unquoted `**` is a reference to something else.
+    if (isAlias(node)) places.push(startOf(node) ?? 0);
+    if (isSeq(node)) for (const item of node.items) look(item, undefined);
+    if (!isMap(node)) return;
+    for (const { key, value } of node.items) {
+      const inside =
+        isScalar(key) && typeof key.value === "string" && !hasSigns(key)
+          ? known?.(key.value)
+          : undefined;
+      if (inside === undefined) places.push(startOf(key) ?? startOf(node) ?? 0);
+      else look(value, inside.fields);
+    }
+  };
+  const limits = (name: string) => (name in OF_LIMITS ? NO_FIELDS : undefined);
+  const entry = (name: string) =>
+    name === "limits"
+      ? { fields: limits }
+      : name in OF_AN_ENTRY
+        ? NO_FIELDS
+        : undefined;
+  const entriesOf = (reviewers: unknown) => (name: string) =>
+    names.includes(name) || saysWhatItUses(reviewers, name)
+      ? { fields: entry }
+      : undefined;
+  look(document.contents, (name) =>
+    name === "reviewers"
+      ? { fields: entriesOf(document.get(name)) }
+      : name in TOP
+        ? NO_FIELDS
+        : undefined,
+  );
+  return places;
 }
 
-/** In YAML an unquoted `**` is a reference to something else. */
-function aliasIn(list: YAMLSeq): number | undefined {
-  let at: number | undefined;
-  visit(list, {
-    Alias(_key, { range }) {
-      at = range?.[0] ?? 0;
-      return visit.BREAK;
-    },
-  });
-  return at;
+interface Known {
+  readonly fields: ((name: string) => Known | undefined) | undefined;
 }
+
+const NO_FIELDS: Known = { fields: undefined };
+
+const saysWhatItUses = (reviewers: unknown, name: string): boolean =>
+  isMap(reviewers) && reviewers.hasIn([name, "uses"]);

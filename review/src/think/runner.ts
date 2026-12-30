@@ -126,6 +126,7 @@ type Result = Pick<
   | "dropped"
   | "missing"
   | "maskedKeys"
+  | "masked"
 >;
 
 async function review(
@@ -146,6 +147,7 @@ async function review(
     ...result,
     files: { ...files, closedAsked: [...asked] },
     maskedKeys: mask.count(),
+    masked: mask.places(),
   };
 }
 

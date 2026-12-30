@@ -44,11 +44,30 @@ export interface RunMeter {
   /** Asked before every request. With an answer here, none is sent. */
   stop(): Stop | undefined;
   timeLeftMs(): number;
+  /** By the worst that may have been spent. */
+  microDollarsLeft(): number;
   /** Whether an agent may still go on, and leave this share of every limit to the one after it. */
   leaves(share: number): boolean;
+  readonly limits: RunLimits;
   record(attempt: Attempt): void;
   attempts(): readonly Attempt[];
   spent(): Spent;
+}
+
+/**
+ * The same meter for an agent that leaves a share of the money to the next one. When it has to end, it may
+ * use that, too: without its answer there is nothing for the next one to do.
+ */
+export function keeping(
+  meter: RunMeter,
+  share: number,
+  hasToEnd: () => boolean,
+): RunMeter {
+  const kept = meter.limits.microDollars * share;
+  return {
+    ...meter,
+    microDollarsLeft: () => meter.microDollarsLeft() - (hasToEnd() ? 0 : kept),
+  };
 }
 
 /** An agent that hears it may not go on has used one answer to ask, and needs one more to end. */
@@ -73,7 +92,9 @@ export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
       if (!(atMost < limits.microDollars)) return "money";
       return undefined;
     },
+    limits,
     timeLeftMs: () => deadline - performance.now(),
+    microDollarsLeft: () => limits.microDollars - atMost,
     leaves(share) {
       const own = 1 - share;
       return (

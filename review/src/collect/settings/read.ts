@@ -2,7 +2,7 @@ import { toRepoPath, ROOT } from "../../git/path.ts";
 import { listFolder, readObject, type Snapshot } from "../../git/snapshot.ts";
 import type { Release } from "../../reviewer/release.ts";
 import type { Reviewer } from "../../reviewer/reviewer.ts";
-import { readSettingsFile, SETTINGS_FILE } from "./file.ts";
+import { namesIn, readSettingsFile, SETTINGS_FILE } from "./file.ts";
 import { withEntries } from "./merge.ts";
 import {
   closedPathsIn,
@@ -61,7 +61,10 @@ export async function readSettings(
       return { ok: true, reviewers: release.reviewers, wishes: NO_WISHES };
     const closed =
       other.kind === "file" && other.bytes <= MAX_BYTES
-        ? closedPathsIn((await readObject(at, other, signal)).toString("utf8"))
+        ? closedPathsIn(
+            (await readObject(at, other, signal)).toString("utf8"),
+            namesIn(release),
+          )
         : NOBODY_KNOWS;
     return refused(other.path, "the file must be called review.yaml", closed);
   }
@@ -77,7 +80,7 @@ export async function readSettings(
     return refused(
       `${SETTINGS_FILE}, line ${read.line}`,
       read.problem,
-      closedPathsIn(text),
+      closedPathsIn(text, namesIn(release)),
     );
   const { reviewers: wanted, wishes, closedPaths } = read;
   const reviewers = withEntries(

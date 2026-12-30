@@ -431,6 +431,78 @@ describe("what the model gets", () => {
     expect(second).toContain("line30();");
   });
 
+  test("ARCH-SINGLE-EGRESS: a password is hidden in the change, on both sides, also when its name stands above what is shown", async () => {
+    const deploy = (password: string, extra: string): string =>
+      [
+        "password: |",
+        ...Array.from({ length: 8 }, (_, at) => `  part-${at}-of-it`),
+        `  ${extra}`,
+        "login:",
+        "  password:",
+        `    "${password}"`,
+        "",
+      ].join("\n");
+    const input = await reviewOf(
+      { "a.yaml": deploy("correct-horse", "old-end") },
+      { "a.yaml": deploy("battery-staple", "new-end") },
+    );
+
+    const { task } = await requestFor(input);
+
+    for (const text of ["part-7", "-end", "correct-horse", "battery-staple"])
+      expect(task).not.toContain(text);
+    expect(task).toContain("- 10 |   [looks like a key]\n");
+    expect(task).toContain('+ 13 |     "[looks like a key]"');
+    expect(input.mask.places()).toContainEqual({
+      path: "a.yaml",
+      side: "old",
+      line: 13,
+    });
+    expect(input.mask.places()).not.toContainEqual({
+      path: "a.yaml",
+      side: "new",
+      line: 2,
+    });
+  });
+
+  test("ARCH-SINGLE-EGRESS: a file whose name looks like a key keeps its name everywhere, and a finding in it is not lost", async () => {
+    const key = "ghp_a7Bq2Zx9a7Bq2Zx9a7Bq2Zx9";
+    const path = `tests/${key}.py`;
+    const input = await reviewOf(
+      { "a.ts": "1\n" },
+      { [path]: `run("ghp_${"Zx9a7Bq2".repeat(4)}");\n`, "a.ts": "2\n" },
+    );
+    const { run, connection } = await fakeModel([
+      {
+        kind: "answer",
+        parts: [
+          { tool: "list_files", input: { path: "tests" } },
+          { tool: "search", input: { pattern: "run(" } },
+          { tool: "read_file", input: { path } },
+          { tool: "read_diff", input: { path } },
+        ],
+      },
+      answer({ ...DIVISION, path, from_line: 1, to_line: 1 }),
+    ]);
+
+    const { end } = await proposeFindings(connection, input, meterOf());
+
+    const second = textIn(run.requests()[1]?.body);
+    for (const text of [
+      `## ${path} (added)\\n`,
+      `${path} (`,
+      `${path}:1: run(\\"[looks like a key]\\")`,
+      `${path}, lines 1-1 of 1`,
+      `## ${path} (added), part 1 of 1`,
+    ])
+      expect(second).toContain(text);
+    expect(second).not.toContain("ghp_Zx9");
+    if (end.kind !== "answered") throw new Error(end.kind);
+    const { kinds } = input.definition;
+    const { change } = input;
+    expect(checkProposals(end.value, { kinds, change }).kept).toHaveLength(1);
+  });
+
   test("REVIEW-UNTRUSTED: invisible characters reach the model as marks, in the diff and from a tool", async () => {
     const input = await reviewOf(
       {},
@@ -604,9 +676,62 @@ describe("REVIEW-LIMITS: the first agent leaves enough for the second one", () =
     });
     const { run, connection } = await fakeModel([dear, answer()]);
 
-    await proposeFindings(connection, await divides(), meterOf());
+    await proposeFindings(
+      connection,
+      await divides(),
+      meterOf({ microDollars: 1_000_000 }),
+    );
 
     expect(toldIn(run)).toEqual([false, true]);
+  });
+
+  test("money, with the change and what was read, before it is paid for", async () => {
+    // Six calls in one turn: $0.45 at most for all of them, and there is $0.46 for the first agent.
+    const long = `${"const a = b + c; ".repeat(3)}\n`.repeat(6_000);
+    const input = await reviewOf({}, { "long.ts": long });
+    const all: Step = {
+      kind: "answer",
+      parts: Array.from({ length: 6 }, (_, at) => ({
+        tool: "read_file",
+        input: { path: "long.ts", from_line: at * 1_000 + 1 },
+      })),
+    };
+    const { run, connection } = await fakeModel([all, answer()]);
+
+    const { stoppedEarly } = await proposeFindings(
+      connection,
+      input,
+      meterOf({ microDollars: 700_000 }),
+    );
+
+    expect(toldIn(run)).toEqual([false, true]);
+    expect(textIn(run.requests()[1]?.body).length).toBeLessThan(200_000);
+    expect(stoppedEarly).toBe(true);
+  });
+
+  test("one turn gets no more than one can read, and the rest does not count as read", async () => {
+    const files = Object.fromEntries(
+      ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"].map((path) => [
+        path,
+        `${"a".repeat(50)}\n`.repeat(950),
+      ]),
+    );
+    const input = await reviewOf({}, files);
+    const all: Step = {
+      kind: "answer",
+      parts: Object.keys(files).map((path) => ({
+        tool: "read_file",
+        input: { path },
+      })),
+    };
+    const { run, connection } = await fakeModel([all, answer()]);
+
+    await proposeFindings(connection, input, meterOf());
+
+    const second = textIn(run.requests()[1]?.body);
+    expect(second.match(/lines 1-950 of 950/g)).toHaveLength(3);
+    expect(second.match(/too much together with the other/g)).toHaveLength(2);
+    expect(toldIn(run)).toEqual([false, false]);
   });
 
   test("time", async () => {
@@ -639,7 +764,7 @@ describe("REVIEW-LIMITS: the first agent leaves enough for the second one", () =
     expect(end).toMatchObject({ read: [], stoppedEarly: true });
   });
 
-  test("a reviewer that goes on calling tools has to answer without them, and what it found is not lost", async () => {
+  test("a reviewer that goes on calling tools is told so twice, and what it found is not lost", async () => {
     const { run, connection } = await fakeModel([
       read("src/price.ts"),
       read("src/price.ts"),
@@ -656,9 +781,8 @@ describe("REVIEW-LIMITS: the first agent leaves enough for the second one", () =
 
     expect(end).toMatchObject({ kind: "answered", value: { proposals: [{}] } });
     const bodies = run.requests().map(({ body }) => body);
-    expect(bodies.at(-1)).toMatchObject({ tool_choice: { type: "none" } });
-    for (const body of bodies.slice(0, -1))
-      expect(body).not.toHaveProperty("tool_choice");
+    // sluice knows no such field and would drop it, so nothing may depend on it.
+    for (const body of bodies) expect(body).not.toHaveProperty("tool_choice");
     // The provider refuses a conversation in which the tools are not the same any more.
     expect(bodies.at(-1)).toHaveProperty("tools.length", 4);
   });

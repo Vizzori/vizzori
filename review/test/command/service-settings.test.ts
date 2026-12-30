@@ -1,7 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { StubStep } from "../model/stub.ts";
+import { WINDOWS } from "../windows.ts";
 import {
   BRANCHES,
   branchOf,
@@ -24,11 +25,12 @@ async function reviewWith(
   settings: string,
   steps: readonly StubStep[],
   repository = divides(),
+  ...more: readonly string[]
 ): Promise<{ readonly ended: Ended; readonly models: readonly unknown[] }> {
   const desk = await deskWith(steps, repository);
   const file = join(emptyFolder(), "service.yaml");
   writeFileSync(file, settings);
-  const ended = await start(["review", ...BRANCHES], {
+  const ended = await start(["review", ...BRANCHES, ...more], {
     folder: repository.folder,
     environment: { ...desk.environment, VIZZORI_SERVICE_SETTINGS: file },
   }).ended;
@@ -167,9 +169,125 @@ test("RULES-REVIEWERS: settings of the service that are not there are not passed
 
   const { code, err } = await start(["review", ...BRANCHES], {
     folder: desk.repository.folder,
-    environment: { ...desk.environment, VIZZORI_SERVICE_SETTINGS: "gone.yaml" },
+    environment: {
+      ...desk.environment,
+      VIZZORI_SERVICE_SETTINGS: join(emptyFolder(), "gone.yaml"),
+    },
   }).ended;
 
   expect(code).toBe(1);
   expect(err).toContain("gone.yaml: it cannot be read");
+});
+
+test("ARCH-NO-EXECUTION: whoever runs the service closes more files than the release, and opens none of its own", async () => {
+  const { ended } = await reviewWith(
+    'closedPaths: ["customers", "**/.env"]\n',
+    [findings()],
+    branchOf(
+      {},
+      {
+        ".env": "A=1\n",
+        "keys/a.pem": "B\n",
+        "customers/c.ts": "c();\n",
+        "src/d.ts": "d();\n",
+      },
+    ),
+  );
+
+  expect(ended.code).toBe(0);
+  const { record, text } = recordNamedIn(ended);
+  expect(record).toMatchObject({
+    files: {
+      changed: ["src/d.ts"],
+      closed: [".env", "customers/c.ts", "keys/a.pem"],
+    },
+  });
+  // The other one is of the release already.
+  expect(text.match(/"service settings"/g)).toHaveLength(1);
+});
+
+test("RULES-REVIEWERS: settings of the service that the author of a change could write are refused", async () => {
+  const repository = divides();
+  const settings = { "own/service.yaml": "closedPaths: []\n" };
+  repository.write({ ...settings, ".gitignore": "own/\ncopy/\n" });
+  repository.git("worktree", "add", "--quiet", "--detach", "copy", "main");
+  const desk = await deskWith([], repository);
+  const { folder } = repository;
+  writeFileSync(join(folder, "copy", "service.yaml"), "");
+  const elsewhere = join(emptyFolder(), "link.yaml");
+  if (!WINDOWS) symlinkSync(join(folder, "own/service.yaml"), elsewhere);
+
+  for (const [file, why] of [
+    ["own/service.yaml", "must be an absolute path"],
+    [join(folder, "own/service.yaml"), "must not lie in a repository"],
+    [join(folder, "copy/service.yaml"), "must not lie in a repository"],
+    ...(WINDOWS ? [] : [[elsewhere, "must not lie in a repository"] as const]),
+  ] as const) {
+    const { code, err } = await start(["review", ...BRANCHES], {
+      folder: join(folder, "src"),
+      environment: { ...desk.environment, VIZZORI_SERVICE_SETTINGS: file },
+    }).ended;
+
+    expect(code).toBe(1);
+    expect(err).toMatch(/^The review did not happen: VIZZORI_SERVICE_SETTINGS/);
+    expect(err).toContain(why);
+  }
+});
+
+test("RULES-REVIEWERS: a second entry of a repository is no way around what the service decided", async () => {
+  const settings = [
+    "reviewers:",
+    "  bugs:",
+    '    paths: ["!src/generated/**"]',
+    "    maxFindings: 2",
+    "    limits: { usdPerRun: 1, turns: 9 }",
+  ].join("\n");
+  const wants =
+    "maxFindings: 9, limits: { usdPerRun: 5, turns: 4, minutes: 20 }";
+  const repository = branchOf(
+    {
+      ".vizzori/review.yaml": `reviewers:\n  bugs: { ${wants} }\n  mine: { uses: bugs, ${wants} }\n`,
+    },
+    { "src/a.ts": "a();\n", "src/generated/b.ts": "b();\n" },
+  );
+
+  for (const name of ["bugs", "mine"]) {
+    const { ended } = await reviewWith(
+      settings,
+      [findings()],
+      repository,
+      "--reviewer",
+      name,
+    );
+
+    expect(recordNamedIn(ended).record).toMatchObject({
+      files: { changed: ["src/a.ts"], leftOut: ["src/generated/b.ts"] },
+      settings: {
+        id: name,
+        maxFindings: 2,
+        limits: { microDollars: 1_000_000, turns: 4, timeMs: 1_200_000 },
+      },
+      sources: { maxFindings: { from: "service settings" } },
+    });
+  }
+});
+
+test("RULES-REVIEWERS: what the service turned off stays off, under every name", async () => {
+  const { ended, models } = await reviewWith(
+    "reviewers: { bugs: { mode: off } }",
+    [],
+    branchOf(
+      {
+        ".vizzori/review.yaml":
+          "reviewers:\n  bugs: { mode: on }\n  mine: { uses: bugs, mode: on }\n",
+      },
+      { "src/a.ts": "a();\n" },
+    ),
+  );
+
+  expect(ended.code).toBe(0);
+  expect(models).toEqual([]);
+  expect(recordNamedIn(ended).record).toMatchObject({
+    outcome: { kind: "off" },
+  });
 });
