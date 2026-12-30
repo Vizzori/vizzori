@@ -79,6 +79,7 @@ const anyTerms = (dice: Dice, { steps }: Flow): Terms => ({
   flow: { name: "any", version: 1 },
   microDollars: dice(2_000),
   timeMs: 1_000,
+  microDollarsADay: 1_000_000,
   pausesMs: [1_000, 2_000].slice(dice(3)),
   atOnce: 1 + dice(4),
   lists: {

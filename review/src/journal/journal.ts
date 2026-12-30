@@ -2,7 +2,13 @@ import { stopIn } from "../flow/engine/reading.ts";
 import type { Entry, Origin, Stopped, Terms } from "../flow/journal.ts";
 import type { Stamp, Written } from "../flow/written.ts";
 import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
-import { addEntries, checked, clockOf, readEntries } from "./kept.ts";
+import {
+  addEntries,
+  checked,
+  clockOf,
+  readEntries,
+  spentInADay,
+} from "./kept.ts";
 import type { Database } from "./postgres/database.ts";
 import type { Shift } from "./postgres/shift.ts";
 
@@ -36,7 +42,16 @@ export type Found =
       readonly name: string;
       readonly stopped: Stopped | undefined;
     }
-  | ({ readonly is: "set aside" } & SetAside);
+  | ({ readonly is: "set aside" } & SetAside)
+  /**
+   * No task was made: with the most it may cost, all that is about this subject would cost more in a
+   * day than it may. Asked again on the next day, or with a higher limit, there is one.
+   */
+  | {
+      readonly is: "no money today";
+      readonly spent: number;
+      readonly most: number;
+    };
 
 export interface Open {
   readonly tasks: readonly Task[];
@@ -109,37 +124,45 @@ export function journalOf(shift: Shift): Journal {
     begin: async (origin, terms) => {
       const { host, repository, subject, version } = origin;
       const same = [host, repository, subject, version];
-      const found = await shift.do(async (database, current) => {
-        // Looked for first: the round asks for the same work again and again, and a number is used up
-        // even by a row that is not added.
-        const [there] = await database.ask(
-          `select number, attempt from core.tasks
+      const found = await shift.do(
+        async (database, current): Promise<Found> => {
+          // Looked for first: the round asks for the same work again and again, and a number is used up
+          // even by a row that is not added.
+          const [there] = await database.ask(
+            `select number, attempt from core.tasks
            where host = $1 and repository = $2 and subject = $3 and version = $4
            order by attempt desc limit 1`,
-          same,
-        );
-        let attempt = 1;
-        if (there) {
-          const last = checked(there, ATTEMPT);
-          const task = await find(database, last.number, current);
-          const again =
-            task.is === "over" &&
-            (origin.person !== undefined || task.stopped?.by === "an update");
-          if (!again) return task;
-          attempt = last.attempt + 1;
-        }
-        const [made] = await database.ask(
-          `insert into core.tasks (host, repository, subject, version, attempt)
+            same,
+          );
+          let attempt = 1;
+          if (there) {
+            const last = checked(there, ATTEMPT);
+            const task = await find(database, last.number, current);
+            const again =
+              task.is === "over" &&
+              (origin.person !== undefined || task.stopped?.by === "an update");
+            if (!again) return task;
+            attempt = last.attempt + 1;
+          }
+          const spent = await spentInADay(database, origin, terms.microDollars);
+          const most = terms.microDollarsADay;
+          if (spent + terms.microDollars > most)
+            return { is: "no money today", spent, most };
+          const [made] = await database.ask(
+            `insert into core.tasks (host, repository, subject, version, attempt)
            values ($1, $2, $3, $4, $5) returning number`,
-          [...same, attempt],
-        );
-        const { number } = checked(made, TASK);
-        const full = { ...terms, task: `T${number}` };
-        await addEntries(database, { task: number, after: 0, shift: current }, [
-          { kind: "begun", terms: full, origin },
-        ]);
-        return find(database, number, current);
-      });
+            [...same, attempt],
+          );
+          const { number } = checked(made, TASK);
+          const full = { ...terms, task: `T${number}` };
+          await addEntries(
+            database,
+            { task: number, after: 0, shift: current },
+            [{ kind: "begun", terms: full, origin }],
+          );
+          return find(database, number, current);
+        },
+      );
       return giveOut(found);
     },
     open: async () => {

@@ -30,6 +30,16 @@ export function freeFor(
   return free;
 }
 
+/** The most a step could ever set aside, when nothing was spent before it. */
+export function mostFor(at: number, { steps }: Flow, terms: Terms): number {
+  const kept = steps
+    .slice(at + 1)
+    .map(({ keep }) =>
+      keep === undefined ? 0 : Math.floor(terms.microDollars / keep),
+    );
+  return kept.reduce((left, share) => left - share, terms.microDollars);
+}
+
 /** What is spent or set aside, of the whole task or of one step. */
 export function countedIn(journal: readonly Entry[], step?: string): number {
   let counted = 0;

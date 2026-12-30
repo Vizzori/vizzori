@@ -112,6 +112,8 @@ export interface Terms {
   readonly task: string;
   readonly flow: { readonly name: string; readonly version: number };
   readonly microDollars: number;
+  /** For all tasks about the same subject together, such as a pull request with all its commits. */
+  readonly microDollarsADay: number;
   /** The most time in which something of it is at work. No pause counts, and no time without a core. */
   readonly timeMs: number;
   /**
@@ -164,6 +166,8 @@ export interface NotStarted {
   readonly item: string | undefined;
   readonly from: readonly string[];
   readonly why: WhyNot;
+  /** When it can never start with these settings: what one run may cost, and the most there is for it. */
+  readonly money?: { readonly needs: number; readonly most: number };
 }
 
 /** What was decided and what came out, in this order. Entries are only added. */

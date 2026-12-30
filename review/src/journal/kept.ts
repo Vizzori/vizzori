@@ -1,4 +1,6 @@
-import type { Entry } from "../flow/journal.ts";
+import { countedIn } from "../flow/engine/money.ts";
+import { termsOf } from "../flow/engine/reading.ts";
+import type { Entry, Origin } from "../flow/journal.ts";
 import type { Written } from "../flow/written.ts";
 import { objectOf, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
 import { ENTRY, FORM, problemOf, READABLE } from "./entries.ts";
@@ -68,6 +70,48 @@ function whyUnreadable(form: number, entry: unknown): string | undefined {
   if (form > FORM)
     return `it has form ${form}, and this release reads up to ${FORM}`;
   return READABLE.holds(entry) ? undefined : problemOf(entry, READABLE);
+}
+
+const DAY_MS = 86_400_000;
+const TASK = objectOf({ number: WHOLE_NUMBER });
+
+/**
+ * What all tasks about this subject cost in the last day, whatever the state they were about. One that
+ * goes on may still cost all of its money, and so may one that cannot be read: `unknown` counts for it.
+ */
+export async function spentInADay(
+  database: Database,
+  { host, repository, subject }: Origin,
+  unknown: number,
+): Promise<number> {
+  const rows = await database.ask(
+    `select number from core.tasks
+     where host = $1 and repository = $2 and subject = $3 and exists (
+       select from core.entries
+       where task = tasks.number and at > clock_timestamp() - interval '1 day'
+     )`,
+    [host, repository, subject],
+  );
+  const since = (await clockOf(database)) - DAY_MS;
+  let spent = 0;
+  for (const row of rows) {
+    const kept = await readEntries(database, checked(row, TASK).number);
+    if (!kept.ok) {
+      spent += unknown;
+      continue;
+    }
+    const all = kept.entries.map(({ entry }) => entry);
+    const inTheDay = kept.entries
+      .filter(({ entry, at }) => entry.kind !== "planned" || at > since)
+      .map(({ entry }) => entry);
+    spent += countedIn(inTheDay);
+    const goesOn = !all.some(
+      ({ kind }) => kind === "closed" || kind === "stopped",
+    );
+    if (goesOn)
+      spent += Math.max(0, termsOf(all).microDollars - countedIn(all));
+  }
+  return spent;
 }
 
 const NEW = `jsonb_array_elements($3::jsonb) with ordinality as new (entry, place)`;

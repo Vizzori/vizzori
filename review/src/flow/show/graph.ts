@@ -109,10 +109,17 @@ function nodeOf(
   return { name, from, lines };
 }
 
-const nodeOfNone = ({ step, item, from, why }: NotStarted): Node => ({
+const nodeOfNone = ({ step, item, from, why, money }: NotStarted): Node => ({
   name: undefined,
   from,
-  lines: [`${branchOf({ step, item })}: not started, ${why}`],
+  lines: [
+    `${branchOf({ step, item })}: not started, ${why}`,
+    ...(money === undefined
+      ? []
+      : [
+          `it may cost ${dollars(money.needs)}, and there is at most ${dollars(money.most)} for it`,
+        ]),
+  ],
 });
 
 function endingOf(outcome: Outcome | undefined): string {

@@ -30,6 +30,7 @@ const terms = (parts: readonly string[], microDollars = 1_000): Terms => ({
   flow: { name: "small", version: 1 },
   microDollars,
   timeMs: 60_000,
+  microDollarsADay: 1_000_000,
   pausesMs: [],
   atOnce: 4,
   lists: { parts: parts.map((item) => ({ item, about: `kind of ${item}` })) },

@@ -202,6 +202,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     task: TASK,
     flow: objectOf({ name: NAME, version: WHOLE_NUMBER }),
     microDollars: AMOUNT,
+    microDollarsADay: AMOUNT,
     timeMs: AMOUNT,
     pausesMs: listOf(AMOUNT),
     atOnce: WHOLE_NUMBER,
@@ -265,6 +266,7 @@ function formsWith(objectOf: ObjectOf): Forms {
       item: maybe(ITEM),
       from: RUNS,
       why: oneOf(WHY_NOT),
+      money: maybe(objectOf({ needs: AMOUNT, most: AMOUNT })),
     }),
     waits: objectOf<OfKind<"waits">>({
       kind: oneOf(["waits"]),

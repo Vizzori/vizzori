@@ -11,6 +11,7 @@ import {
   branchOf,
   type Entry,
   type LeftOut,
+  type NotStarted,
   type Outcome,
   type Stopped,
 } from "../../flow/journal.ts";
@@ -32,7 +33,12 @@ export interface Contents {
   /** Not shown, and still named, by the kind alone: a person must hear that there was one. */
   readonly named: readonly { readonly kind: string; readonly why: string }[];
   /** What did not happen, or only in part, by the name of its branch. */
-  readonly gaps: readonly { readonly branch: string; readonly why: string }[];
+  readonly gaps: readonly {
+    readonly branch: string;
+    readonly why: string;
+    /** When it can never start: what it may cost, and the most there is for it. */
+    readonly money?: NotStarted["money"];
+  }[];
   /** How many runs worked for each reviewer. */
   readonly runs: Readonly<Record<string, number>>;
 }
@@ -92,6 +98,7 @@ const leftOutBy = (
 function gapsIn(journal: readonly Entry[]): Contents["gaps"] {
   const last = new Map<string, string | undefined>();
   const losses = new Map<string, number>();
+  const sums = new Map<string, NotStarted["money"]>();
   for (const entry of journal) {
     if (entry.kind === "planned") {
       const branch = branchOf(entry.run);
@@ -102,20 +109,18 @@ function gapsIn(journal: readonly Entry[]): Contents["gaps"] {
       last.set(branchOf(entry.run), gapIn(endOf(entry.run, journal)));
     }
     // When an earlier run of this branch left a gap, the reason it was not closed is the newer one.
-    if (entry.kind === "not started") last.set(branchOf(entry), entry.why);
+    if (entry.kind === "not started") {
+      last.set(branchOf(entry), entry.why);
+      sums.set(branchOf(entry), entry.money);
+    }
   }
   return [...last].flatMap(([branch, why]) => {
     if (why === undefined) return [];
     const times = losses.get(branch) ?? 0;
-    return [
-      {
-        branch,
-        why:
-          why === LOST && times > 1
-            ? `interrupted ${times} times in a row`
-            : why,
-      },
-    ];
+    const money = sums.get(branch);
+    const said =
+      why === LOST && times > 1 ? `interrupted ${times} times in a row` : why;
+    return [{ branch, why: said, ...(money === undefined ? {} : { money }) }];
   });
 }
 

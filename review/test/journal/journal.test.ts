@@ -68,8 +68,7 @@ async function coreOn(address: Key, pauseMs = 20): Promise<Core> {
   const journal: Core["journal"] = {
     begin: async (...asked) => {
       const found = await whole.begin(...asked);
-      if (found.is !== "to lead")
-        throw new Error(`${found.name} is ${found.is}`);
+      if (found.is !== "to lead") throw new Error(`the task is ${found.is}`);
       return found.task;
     },
     // As after a restart, where nobody leads anything yet.
@@ -151,6 +150,49 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
       is: "over",
       name: "T2",
     });
+  });
+
+  test("CORE-BUDGET: all commits of a pull request together cost no more in a day than they may", async () => {
+    const { core, owner } = await makeDatabase();
+    const { whole, journal } = await coreOn(core);
+    const terms = {
+      ...PLAYED_TERMS,
+      microDollars: 1_000,
+      microDollarsADay: 2_500,
+    };
+    const at = (version: string): Origin => ({ ...WORK, version });
+    const spends = (microDollars: number): readonly Entry[] => [
+      { ...PLANNED, limit: { microDollars, timeMs: 1 } },
+      ended({ status: "ok", microDollars }),
+      closed,
+    ];
+    await (await journal.begin(at("aaaaaa1"), terms)).write(spends(600));
+    // It goes on, so all of its money counts.
+    const second = await journal.begin(at("aaaaaa2"), terms);
+    expect(await whole.begin(at("aaaaaa3"), terms)).toEqual({
+      is: "no money today",
+      spent: 1_600,
+      most: 2_500,
+    });
+    // Another pull request has its own.
+    const other = { ...at("aaaaaa3"), subject: "pull-43" };
+    expect((await whole.begin(other, terms)).is).toBe("to lead");
+    await second.write(spends(900));
+    // Asked again it is there, once there is enough: 1500 and 1000.
+    await (await journal.begin(at("aaaaaa3"), terms)).write(spends(1_000));
+    expect((await whole.begin(at("aaaaaa4"), terms)).is).toBe("no money today");
+    await using(owner, (database) =>
+      database.ask(
+        "update core.entries set at = at - interval '25 hours' where task = 1",
+      ),
+    );
+    expect(await whole.begin(at("aaaaaa4"), terms)).toMatchObject({
+      spent: 1_900,
+    });
+    await using(owner, (database) =>
+      database.ask("update core.entries set at = at - interval '25 hours'"),
+    );
+    expect((await whole.begin(at("aaaaaa4"), terms)).is).toBe("to lead");
   });
 
   test("ARCH-CORE-VERSIONS: when an update ended the task, the round gets one further one", async () => {

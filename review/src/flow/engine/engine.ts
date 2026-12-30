@@ -1,5 +1,5 @@
 import { standingOf, type Branch, type Round } from "./branch.ts";
-import { freeFor, limitOf } from "./money.ts";
+import { freeFor, limitOf, mostFor } from "./money.ts";
 import {
   cameOf,
   endOf,
@@ -224,6 +224,11 @@ function inStep(
   const busy = underWay(journal).length;
   if (busy >= terms.atOnce) return "waits";
   const limit = limitOf({ step: step.id, item }, terms);
+  const needs = limit.microDollars;
+  const most = mostFor(at, flow, terms);
+  // Waiting does not help, and the others need not wait for it.
+  if (needs > 0 && needs > most)
+    return { ...no, item, from, why: "no money", money: { needs, most } };
   if (limit.microDollars > 0 && limit.microDollars > freeFor(at, flow, journal))
     // Most runs cost less than was set aside for them, so what is under way may still make room.
     return busy > 0 ? "waits" : { ...no, item, from, why: "no money" };

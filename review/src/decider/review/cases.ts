@@ -11,6 +11,7 @@ import { play, type Played } from "../../flow/play.ts";
 import { contentsOf, type Contents } from "./contents.ts";
 import { REVIEW, REVIEWERS } from "./flow.ts";
 import { selectIn, sortIn } from "./programs.ts";
+import { PAUSES_MS } from "./terms.ts";
 
 /** How agents answer in a story that is told before it happens. */
 export interface Case {
@@ -151,14 +152,12 @@ export const CASES = {
 
 export type CaseName = keyof typeof CASES;
 
-/** Ten minutes and an hour, so that an outage of an hour is ridden out. */
-export const PAUSES_MS: readonly number[] = [600_000, 3_600_000];
-
 /** Two reviewers, and limits of about the size a review has. */
 export const PLAYED_TERMS: Terms = {
   task: "played",
   flow: { name: REVIEW.name, version: REVIEW.version },
   microDollars: 4_000_000,
+  microDollarsADay: 12_000_000,
   timeMs: 3_600_000,
   pausesMs: PAUSES_MS,
   atOnce: 4,
