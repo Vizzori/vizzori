@@ -7,7 +7,13 @@ import {
 } from "../../src/model/meter.ts";
 import { MODELS } from "../reviewer/release.ts";
 import { TOKEN } from "./names.ts";
-import { startStub, type Say, type Stub, type StubStep } from "./stub.ts";
+import {
+  startStub,
+  type Say,
+  type Script,
+  type Stub,
+  type StubStep,
+} from "./stub.ts";
 
 export type Step = StubStep;
 export type AnswerStep = Say;
@@ -19,7 +25,7 @@ export interface FakeRun {
 
 /** A model that answers by the steps, and the way to it: the same way as to a real one. */
 export async function fakeModel(
-  steps: readonly Step[],
+  steps: Script,
   patience: Partial<Omit<ModelConnection, "address">> = {},
 ): Promise<FakeRun> {
   const run = await startStub(steps);

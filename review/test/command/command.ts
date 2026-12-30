@@ -5,12 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { onTestFinished } from "vitest";
 import { TOKEN } from "../model/names.ts";
-import {
-  startStub,
-  type Say,
-  type Stub,
-  type StubStep,
-} from "../model/stub.ts";
+import { startStub, type Say, type Script, type Stub } from "../model/stub.ts";
 import { makeRepository, type TestRepository } from "../think/repository.ts";
 
 const CLI = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
@@ -90,7 +85,7 @@ export const BRANCHES = ["--base", "main", "--head", "my-branch"];
 
 /** All that one review needs: a repository, a model that answers by the steps, a place for records. */
 export async function deskWith(
-  steps: readonly StubStep[],
+  steps: Script,
   repository: TestRepository = divides(),
 ): Promise<Desk> {
   const run = await startStub(steps);

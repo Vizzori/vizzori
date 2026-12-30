@@ -52,6 +52,31 @@ test("RULES-REVIEWERS: one definition works twice under two names, each on its m
   expect(new Set(out.match(/^Record: .+$/gm)).size).toBe(2);
 });
 
+test("RULES-REVIEWERS: each reviewer gets the answers meant for it, whoever asks first", async () => {
+  const opus = (version: string) => `"model":"claude-opus-${version}"`;
+  const reviewer = '"findings"';
+  const verifier = '"verdict"';
+  const desk = await deskWith(
+    [
+      { when: [opus("5-6"), reviewer], steps: [findings()] },
+      { when: [opus("5-5"), reviewer], steps: [findings(DIVISION)] },
+      { when: [opus("5-5"), verifier], steps: [verdict("confirmed")] },
+    ],
+    withTwo(),
+  );
+
+  const both = await Promise.all([
+    desk.review("--reviewer", "second"),
+    desk.review("--reviewer", "bugs"),
+  ]);
+
+  expect(both.map(({ out }) => out.split(",")[0])).toEqual([
+    "No findings",
+    "1 finding",
+  ]);
+  expect(desk.run.stepsLeft()).toBe(0);
+});
+
 test("RULES-REVIEWERS: a person can start one of them", async () => {
   const desk = await deskWith([findings()], withTwo());
 
