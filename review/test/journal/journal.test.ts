@@ -23,8 +23,9 @@ import { makeDatabase, NO_POSTGRES, through, using } from "./test-database.ts";
 import { OUTCOME } from "../../src/journal/entries.ts";
 import { standIn, type StandIn } from "../decider/stand-in.ts";
 import { peopleOf } from "../../src/journal/people.ts";
-import { NoSession } from "../../src/journal/postgres/session.ts";
-import { poolerTo } from "./pooler.ts";
+import { connect } from "../../src/journal/postgres/database.ts";
+import { mustBeOurs, NoSession } from "../../src/journal/postgres/session.ts";
+import { poolerTo, type Pool } from "./pooler.ts";
 import { wireTo } from "./wire.ts";
 
 const WORK: Origin = {
@@ -1046,7 +1047,7 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     "ARCH-CORE-DATABASE: behind a pooler that shares connections, and gives out %s first, it does not start and says why",
     async (gives) => {
       const { core } = await makeDatabase();
-      const { port } = await poolerTo(core.reveal(), gives);
+      const { port } = await poolerTo(core.reveal(), { gives });
       const waited: string[] = [];
       const begun = beginShift({
         address: through(core, port),
@@ -1062,9 +1063,51 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     },
   );
 
+  test.each<[string, Partial<Pool>]>([
+    ["has one connection", { most: 1 }],
+    ["has three connections", { most: 3 }],
+    ["gives one for a statement alone", { onlyStatements: true }],
+  ])(
+    "ARCH-CORE-DATABASE: behind a pooler that %s it does not wait for ever, and says why",
+    async (_, pool) => {
+      const { core } = await makeDatabase();
+      const { port } = await poolerTo(core.reveal(), {
+        gives: "the last one",
+        ...pool,
+      });
+      const waited: string[] = [];
+      const begun = beginShift({
+        address: through(core, port),
+        pauseMs: 20,
+        signal: AbortSignal.timeout(40_000),
+        hear: (what) => waited.push(what),
+      });
+      await expect(begun).rejects.toBeInstanceOf(NoSession);
+      await expect(begun).rejects.toThrow(/leads to a pooler/);
+      expect(waited).toEqual([]);
+    },
+  );
+
+  test("ARCH-CORE-DATABASE: a database that goes away while the core looks for a pooler is waited for, and no pooler is blamed", async () => {
+    const { core } = await makeDatabase();
+    const wire = await wireTo(core.reveal());
+    const waited: string[] = [];
+    let connections = 0;
+    const address = through(core, wire.port);
+    const looks = mustBeOurs(await connect(address), async () => {
+      connections += 1;
+      if (connections === 3) wire.cut();
+      return connect(address);
+    });
+    await looks.catch((error: unknown) => waited.push(String(error)));
+    expect(waited).toEqual(["Error: the database does not answer"]);
+  });
+
   test("ARCH-CORE-DATABASE: behind a pooler that keeps a connection for a whole session it leads", async () => {
     const { core } = await makeDatabase();
-    const { port } = await poolerTo(core.reveal(), "one for a session");
+    const { port } = await poolerTo(core.reveal(), {
+      gives: "one for a session",
+    });
     const { journal } = await coreOn(through(core, port));
     expect((await journal.begin(WORK, PLAYED_TERMS)).name).toBe("T1");
   });
