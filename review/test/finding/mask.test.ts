@@ -14,13 +14,13 @@ const PEM = [
   "-----END PRIVATE KEY-----",
 ].join("\n");
 
-test("REVIEW-OUTBOUND: a key over many lines is hidden, and every other line keeps its number", () => {
+test("ARCH-SINGLE-EGRESS: a key over many lines is hidden, and every other line keeps its number", () => {
   const hidden = startMask().hide(`one\n${PEM}\nlast`);
 
   expect(hidden.split("\n")).toEqual(["one", CUT, "", "", "", "last"]);
 });
 
-test("REVIEW-OUTBOUND: the middle of a key is hidden where nobody sees its beginning", () => {
+test("ARCH-SINGLE-EGRESS: the middle of a key is hidden where nobody sees its beginning", () => {
   expect(startMask().hide(`  "${LINE}",\n  "${LINE}==" +`)).toBe(
     `  "${CUT}",\n  "${CUT}" +`,
   );
@@ -34,13 +34,13 @@ test.each([
   ["Docker", `dckr_pat_${random(27)}`],
   ["a bot of Telegram", `123456789:AA${random(33)}`],
 ])(
-  "REVIEW-OUTBOUND: a token that says what it is is hidden, %s",
+  "ARCH-SINGLE-EGRESS: a token that says what it is is hidden, %s",
   (_of, key) => {
     expect(startMask().hideNamed(`use("${key}");`)).toBe(`use("${CUT}");`);
   },
 );
 
-test("REVIEW-OUTBOUND: different keys are counted once each, and hiding twice changes nothing", () => {
+test("ARCH-SINGLE-EGRESS: different keys are counted once each, and hiding twice changes nothing", () => {
   const mask = startMask();
   const text = `const token = "correct-horse";\nsend("ghp_${random(36)}");`;
 

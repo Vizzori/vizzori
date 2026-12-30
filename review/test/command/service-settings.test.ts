@@ -65,7 +65,7 @@ models:
 aliases: { strong: anthropic/claude-new-1, verifier: anthropic/claude-new-1 }
 `;
 
-test("REVIEW-OUTBOUND: whoever runs the service names the models and their prices, without another release", async () => {
+test("MODEL-CHOICE: whoever runs the service names the models and their prices, without another release", async () => {
   const { ended, models } = await reviewWith(NEW_MODEL, FOUND);
 
   expect(ended.code).toBe(0);
@@ -74,7 +74,7 @@ test("REVIEW-OUTBOUND: whoever runs the service names the models and their price
   expect(recordNamedIn(ended).record).toMatchObject({ microDollars: 14_000 });
 });
 
-test("REVIEW-OUTBOUND: a repository chooses among the allowed models", async () => {
+test("MODEL-CHOICE: a repository chooses among the allowed models", async () => {
   const { ended, models } = await reviewWith(
     `${NEW_MODEL}  # and one more\n`.replace(
       "aliases:",
@@ -88,7 +88,7 @@ test("REVIEW-OUTBOUND: a repository chooses among the allowed models", async () 
   expect(models).toEqual(["claude-new-2", "claude-new-1"]);
 });
 
-test("REVIEW-OUTBOUND: a model that is not on the list is refused with its line, and gets nothing", async () => {
+test("MODEL-CHOICE: a model that is not on the list is refused with its line, and gets nothing", async () => {
   const { ended, models } = await reviewWith(
     NEW_MODEL,
     [],
@@ -136,7 +136,7 @@ test.each([
     "model: strong is not one of the allowed models",
   ],
 ])(
-  "REVIEW-OUTBOUND: settings of the service with %s stop every review",
+  "RULES-REVIEWERS: settings of the service with %s stop every review",
   async (_name, settings, why) => {
     const { ended, models } = await reviewWith(settings, []);
 
@@ -161,7 +161,7 @@ test("RULES-REVIEWERS: whoever runs the service names the reviewers every reposi
   });
 });
 
-test("REVIEW-OUTBOUND: settings of the service that are not there are not passed over", async () => {
+test("RULES-REVIEWERS: settings of the service that are not there are not passed over", async () => {
   const desk = await deskWith([]);
 
   const { code, err } = await start(["review", ...BRANCHES], {

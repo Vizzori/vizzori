@@ -255,7 +255,7 @@ test("a change too large to read is refused, not cut", async () => {
   });
 });
 
-test("REVIEW-OUTBOUND: a closed file is named and none of its lines are read, wherever it lies and wherever it moved", async () => {
+test("ARCH-NO-EXECUTION: a closed file is named and none of its lines are read, wherever it lies and wherever it moved", async () => {
   const repository = makeRepository();
   const key = Array.from({ length: 9 }, (_, at) => `KEY_${at}=s3cret${at}\n`);
   repository.write({

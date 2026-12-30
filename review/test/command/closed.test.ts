@@ -31,7 +31,7 @@ const withSecrets = () =>
     },
   );
 
-test("REVIEW-OUTBOUND: a closed file reaches no model, neither in the change nor through a tool, and the result counts it", async () => {
+test("ARCH-NO-EXECUTION: a closed file reaches no model, neither in the change nor through a tool, and the result counts it", async () => {
   const look = calls(
     { tool: "read_file", input: { path: ".env" } },
     { tool: "read_file", input: { path: "config/prod.ts" } },
@@ -79,7 +79,7 @@ test("REVIEW-OUTBOUND: a closed file reaches no model, neither in the change nor
   expect(text).not.toContain(SECRET);
 });
 
-test("REVIEW-OUTBOUND: a change of closed files only costs nothing, and does not pass for an empty one", async () => {
+test("ARCH-NO-EXECUTION: a change of closed files only costs nothing, and does not pass for an empty one", async () => {
   const desk = await deskWith(
     [],
     branchOf({ ".env": "A=1\n" }, { ".env": "A=2\n" }),
@@ -94,7 +94,7 @@ test("REVIEW-OUTBOUND: a change of closed files only costs nothing, and does not
   expect(desk.run.requests()).toEqual([]);
 });
 
-test("REVIEW-OUTBOUND: a key in an open file is hidden from both agents, and the result counts it without its text", async () => {
+test("ARCH-SINGLE-EGRESS: a key in an open file is hidden from both agents, and the result counts it without its text", async () => {
   const token = `ghp_${"a7Bq2Zx9".repeat(5)}`;
   const old = "correct-horse-1";
   const desk = await deskWith(

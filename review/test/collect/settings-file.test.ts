@@ -124,7 +124,7 @@ test("RULES-REVIEWERS: paths only narrow what the release covers", () => {
   expect(less.definition.paths).toEqual(["**", ...leftOut, "!src/old/**"]);
 });
 
-test("REVIEW-OUTBOUND: a repository closes more files, for every reviewer, and opens none", () => {
+test("RULES-REVIEWERS: a repository closes more files, for every reviewer, and opens none", () => {
   const [one, two] = all(
     'closedPaths: ["config/prod/**"]\nreviewers: { second: { uses: bugs } }',
   );
