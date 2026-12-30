@@ -127,6 +127,27 @@ test.each(HOSTS)(
   },
 );
 
+test("REVIEW-FAIL-LOUD: a host that lists a new message some seconds later is no wrong account", async () => {
+  const desk = await pullRequestDesk("GitHub", found);
+  let written = 0;
+  desk.host.trouble = ({ method, path }) => {
+    if (method === "POST") written = Date.now();
+    return /comments\?/.test(path) &&
+      written > 0 &&
+      Date.now() < written + 2_000
+      ? { status: 200, body: [] }
+      : undefined;
+  };
+
+  const { code, err } = await review(desk, {
+    VIZZORI_HOST_ACCOUNT_ID: String(VIZZORI),
+  });
+
+  expect(err).not.toContain("another account");
+  expect(code).toBe(0);
+  expect(desk.messages()).toHaveLength(1);
+});
+
 test.each(HOSTS)(
   "ARCH-KEYS-SPLIT: --check says what a token may do besides, and when the host does not say, on %s",
   async (name: HostName) => {

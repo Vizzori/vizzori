@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { SafeText, type Part } from "../finding/clean/safe.ts";
 import type { Comment, Messages } from "../host/code-host.ts";
 import { patiently, type HostAnswer, type Patience } from "../host/request.ts";
@@ -163,7 +164,7 @@ export async function writeMessage(
   const { value: id } = written;
   if (id === undefined) return MEANWHILE;
 
-  const after = await findMessage(messages, patience);
+  const after = await findWritten(messages, patience);
   // Ours is written, whatever became of the second look.
   const first = after.ok ? after.value : undefined;
   if (first !== undefined && first.others.length > 0) {
@@ -188,6 +189,24 @@ export async function writeMessage(
           found: !after.ok || first !== undefined,
         },
       };
+}
+
+/** Before each look. A host may need a moment until its list has what it took. */
+const PAUSES_MS = [0, 1_000, 3_000];
+
+/** Nothing when none comes from our account, although one was written. */
+async function findWritten(
+  messages: Messages,
+  patience: Patience,
+): Promise<HostAnswer<Found | undefined>> {
+  for (const pause of PAUSES_MS) {
+    await wait(pause, undefined, { signal: patience.signal }).catch(() => {
+      // Only a stop ends the pause early, and the next request says so.
+    });
+    const found = await findMessage(messages, patience);
+    if (!found.ok || found.value !== undefined) return found;
+  }
+  return { ok: true, value: undefined };
 }
 
 const MEANWHILE = {
