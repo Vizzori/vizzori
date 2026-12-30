@@ -326,7 +326,8 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     const message = desk.message();
     const lines = message.split("\n");
     // Whoever reads it like a host finds all of it in one quotation, and nothing of it elsewhere.
-    expect(outsideOf(message)).not.toMatch(/approve|merge|somebody|img/);
+    // The record is packed text in which three letters can stand by chance.
+    expect(outsideOf(message)).not.toMatch(/\/approve|\/merge|somebody|<img/);
     expect(outsideOf(message).split(MARK)).toHaveLength(2);
     expect(boxesOf(message)[0]).toContain("<img src=");
     // Not even there it is a line by which somebody finds our message.
