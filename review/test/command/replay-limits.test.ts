@@ -46,10 +46,11 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
 
     const { err } = await desk.replay("--budget", "5.99", "--runs", "1").ended;
 
-    expect(err).toContain("did not happen: the answer of the model cannot");
+    // Each may have cost $0.64, and $2 of the $3 are for the first agent: a fourth could go over that.
+    expect(err).toContain("did not happen: it reached its limit of $3.00");
     expect(err).toContain("at least $0.0000");
     expect(err).toContain("budget of $5.99");
-    expect(desk.run.requests()).toHaveLength(4);
+    expect(desk.run.requests()).toHaveLength(3);
   });
 
   const closed: readonly (readonly [string, StubStep, string])[] = [
