@@ -137,6 +137,13 @@ const ENGLISH = {
   notRead: "Not read",
   notCovered: "Left out by the settings",
 
+  /** A comment of its own: a host tells nobody when a message changes. */
+  newAndSerious: (number: number, link: string): string =>
+    `**vizzori:** ${number === 1 ? "a new finding" : `${number} new findings`} of high or medium severity, [in the message](${link}).`,
+  /** In place of a second message, when two reviews wrote their first one at the same time. */
+  pointTo: (link: string): string =>
+    `**vizzori:** two reviews ran at the same time. The result is in [the other message](${link}).`,
+
   notRemembered:
     "What this message showed before is not known: its record was changed or removed, or the key that signs it is a new one. So a finding may come as new again.",
   otherVersion:

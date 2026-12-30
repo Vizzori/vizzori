@@ -30,7 +30,7 @@ export interface PullRequestDesk {
   readonly environment: Readonly<Record<string, string>>;
   start(...more: string[]): Started;
   review(...more: string[]): Promise<Ended>;
-  /** What vizzori wrote, in the order it was written. */
+  /** What vizzori wrote, in the order it was written, with its comments about something new. */
   messages(): readonly string[];
   /** The one message there is. */
   message(): string;
@@ -78,9 +78,11 @@ export async function pullRequestDesk(
     review: (...more) => begin(...more).ended,
     messages,
     message() {
-      const [message, ...others] = messages();
+      const [message, ...others] = messages().filter((body) =>
+        body.split(/\r?\n/).includes("<!-- vizzori: review -->"),
+      );
       if (message === undefined || others.length > 0)
-        throw new Error(`${messages().length} messages in place of one`);
+        throw new Error(`${others.length} messages too many, or none at all`);
       return message;
     },
     push(files) {

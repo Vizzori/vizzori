@@ -6,22 +6,8 @@ import { readHostAccess, type HostAccess } from "../../host/address.ts";
 import type { PullRequestPlace } from "../../host/code-host.ts";
 import { checkAgain } from "../../publish/check.ts";
 import type { CodePlace } from "../../publish/fetched.ts";
-import {
-  findMessage,
-  writeMessage,
-  type Message,
-} from "../../publish/message.ts";
+import { findMessage } from "../../publish/message.ts";
 import { readOwnCheck } from "../../publish/own-check/mark.ts";
-import {
-  readRecordLine,
-  signerFor,
-  writeRecordLine,
-} from "../../publish/memory/record-line.ts";
-import {
-  compareWithShown,
-  NOTHING_SHOWN,
-  type Result,
-} from "../../publish/memory/shown.ts";
 import { readRecord } from "../../record/read.ts";
 import { happened } from "../../record/record.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
@@ -32,9 +18,8 @@ import {
   type Answer,
   type Surroundings,
 } from "../answer.ts";
-import { indent } from "../finding-text.ts";
 import { readRelease, stateFolder } from "../review/conduct.ts";
-import { bodyOf, type About, type Telling } from "./message/body.ts";
+import { notWritten, putMessage, type Outcome } from "./message/put.ts";
 import { WORDS } from "./message/words.ts";
 import type { MessageSource } from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
@@ -51,7 +36,6 @@ export async function publish(
 ): Promise<Answer> {
   const { environment, cancel } = surroundings;
   const patience = patienceOf(surroundings);
-  const words = WORDS.en;
   try {
     const release = await readRelease();
     if (!release.ok) return release.answer;
@@ -64,62 +48,17 @@ export async function publish(
         ? await fromRecord(source.file, { definition, place }, surroundings)
         : fromReason(source);
     if (!made.ok) return notWritten(made.problem);
-    const { result, settings, withheld, beganAt } = made;
     const ownCheck = await readOwnCheck(
-      result.commit,
+      made.result.commit,
       codeOf(place, surroundings),
       cancel,
     );
-
-    const messages = place.messages(key);
-    const before = await findMessage(messages, patience);
-    if (!before.ok) return notWritten(whyNot(before));
-    const sign = signerFor(key, place);
-    const known =
-      before.value === undefined
-        ? NOTHING_SHOWN
-        : readRecordLine(before.value.record, sign);
-    const memory =
-      known === undefined || known === "of another version"
-        ? NOTHING_SHOWN
-        : known;
-    if (beganAt !== undefined && beganAt < memory.beganAt)
-      return notWritten(
-        "it already holds the result of a review that began later.",
-      );
-    const { news, shown } = compareWithShown(memory.shown, result);
-    const { line: record, forgotten } = writeRecordLine(
-      { beganAt: beganAt ?? memory.beganAt, shown },
-      sign,
+    return await putMessage(
+      { ...made, reviewer: definition.id, ownCheck },
+      { place, key },
+      patience,
+      WORDS.en,
     );
-
-    const notices = [
-      ...(known === undefined ? [words.notRemembered] : []),
-      ...(known === "of another version" ? [words.otherVersion] : []),
-      ...(forgotten === 0 ? [] : [words.forgotten(forgotten)]),
-      ...(withheld === 0 ? [] : [words.withheld(withheld)]),
-    ];
-    const parts = bodyOf(
-      {
-        reviewer: definition.id,
-        commit: result.commit,
-        settings,
-        about: made.about,
-        news,
-        ownCheck,
-        notices,
-      },
-      words,
-    );
-    const message: Message = { parts, record };
-    const written = await writeMessage(messages, message, patience);
-    if (!written.ok) return notWritten(whyNot(written));
-    return {
-      // It passed the same check once before, so something is wrong with us.
-      code: withheld === 0 ? 0 : 1,
-      out: `Message: ${written.value}\n`,
-      err: notices.map((notice) => `${notice}\n`).join(""),
-    };
   } catch (error) {
     return notWritten(cancel.aborted ? "it was stopped." : messageOf(error));
   }
@@ -141,16 +80,7 @@ export async function checkAccess(
 }
 
 type Made =
-  | {
-      readonly ok: true;
-      readonly result: Result;
-      readonly settings: Telling["settings"];
-      /** In milliseconds. Not known when there is no record of the review. */
-      readonly beganAt: number | undefined;
-      /** So many findings did not pass the last check. */
-      readonly withheld: number;
-      readonly about: About;
-    }
+  | (Outcome & { readonly ok: true })
   | { readonly ok: false; readonly problem: string };
 
 function fromReason({
@@ -230,9 +160,4 @@ const codeOf = (
 ): CodePlace => ({
   code: keptCode(stateFolder(surroundings), place),
   program: gitOf(surroundings),
-});
-
-const notWritten = (problem: string): Answer => ({
-  code: 1,
-  err: `The message was not written: ${indent(problem).trimStart()}\n`,
 });
