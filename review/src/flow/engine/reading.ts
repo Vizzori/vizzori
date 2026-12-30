@@ -124,13 +124,13 @@ export const cameOf = (
 };
 
 /**
- * What came of a step, in the order in which its runs ended. When a program ran again in another try,
- * it did so with all there was by then, so what it said before counts no more.
+ * The runs of a step whose results count, by name. When a program ran again in another try, it did so
+ * with all there was by then, so what it said before counts no more.
  */
-export function resultsOf(
+function countingIn(
   step: string,
   journal: readonly Entry[],
-): readonly Came[] {
+): ReadonlySet<string> {
   /** By branch: its runs, those of each try together. */
   const tries = new Map<string, Run[][]>();
   for (const entry of journal) {
@@ -141,13 +141,21 @@ export function resultsOf(
     all.at(-1)?.push(run);
     tries.set(branchOf(run), all);
   }
-  const counts = new Set(
+  return new Set(
     [...tries.values()].flatMap((all) =>
-      (
-        all.findLast((runs) => runs.some((run) => cameOf(run, journal))) ?? []
-      ).map((run) => nameOf(run)),
+      (all.findLast((runs) => runs.some((run) => cameOf(run, journal))) ?? [])
+        .filter((run) => cameOf(run, journal) !== undefined)
+        .map((run) => nameOf(run)),
     ),
   );
+}
+
+/** What came of a step, in the order in which its runs ended. */
+export function resultsOf(
+  step: string,
+  journal: readonly Entry[],
+): readonly Came[] {
+  const counts = countingIn(step, journal);
   return journal.flatMap((entry) => {
     if (entry.kind !== "ended" || !counts.has(nameOf(entry.run))) return [];
     const came = cameOf(entry.run, journal);
@@ -163,7 +171,10 @@ export function handedBy(
   return resultsOf(step, journal).flatMap(({ handed = [] }) => handed);
 }
 
-/** What a run grows out of: the one before it, or the last step that did anything. */
+/**
+ * What a run grows out of: the one before it, whose work it does once more, or what counts of the last
+ * step that did anything.
+ */
 export function originOf(
   after: Run | undefined,
   before: readonly Step[],
@@ -174,7 +185,8 @@ export function originOf(
     const runs = journal.flatMap((entry) =>
       entry.kind === "planned" && entry.run.step === id ? [entry.run] : [],
     );
-    const useful = runs.filter((run) => cameOf(run, journal) !== undefined);
+    const counts = countingIn(id, journal);
+    const useful = runs.filter((run) => counts.has(nameOf(run)));
     // Where nothing came of a step, the last run of each branch says why.
     const last = new Map(runs.map((run) => [branchOf(run), run])).values();
     if (runs.length > 0)

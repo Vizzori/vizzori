@@ -229,7 +229,11 @@ function inStep(
     };
   }
   const { item, branch } = first;
-  const from = originOf(branch.after, before, journal);
+  // A program begins anew with all there is now, and not with what it said before.
+  const anew =
+    step.by !== "agent" &&
+    (branch.because === "another try" || branch.because === "stopped");
+  const from = originOf(anew ? undefined : branch.after, before, journal);
   if (why !== undefined) {
     const none = !journal.some(
       (entry) => entry.kind === "planned" && entry.run.step === step.id,

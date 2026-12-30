@@ -659,6 +659,36 @@ test("CORE-TASK: what finished in an earlier try is not done again, and programs
   ]);
 });
 
+test("ARCH-CORE-JOURNAL: a program that runs again gets what stands before it now, and what it said before is handed to nobody", () => {
+  const journal = counting({ "look.b": [NO_ANSWER, NO_ANSWER, ok()] });
+  const from = Object.fromEntries(
+    journal.flatMap((entry) =>
+      entry.kind === "planned" ? [[nameOf(entry.run), entry.from]] : [],
+    ),
+  );
+  expect(from).toMatchObject({
+    "count/1": ["look.a/1"],
+    "tell/1": ["check.of-a/1"],
+    // The work of an agent is the same as before, so it follows its own last run.
+    "look.b/3": ["look.b/2"],
+    "count/2": ["look.a/1", "look.b/3"],
+    "tell/2": ["check.of-a/1"],
+  });
+  const more = counting({
+    "look.b": [
+      NO_ANSWER,
+      NO_ANSWER,
+      ok({ handed: [{ item: "of-b", from: ["look.b/3"] }] }),
+    ],
+  });
+  expect(more).toContainEqual(
+    expect.objectContaining({
+      run: { step: "check", item: "of-b", number: 1 },
+      from: ["count/2"],
+    }),
+  );
+});
+
 test("CORE-TASK: a program that has nothing new does not run again", () => {
   const journal = counting({ "check.of-a": [NO_ANSWER, NO_ANSWER, ok()] });
   expect(kindsIn(journal)).toEqual([

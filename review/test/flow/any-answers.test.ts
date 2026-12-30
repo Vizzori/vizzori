@@ -234,7 +234,12 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
     if (!from.every((one) => before.has(one))) wrong("grew out of nothing");
     if (run.number > 1) {
       const last = nameOf({ ...run, number: run.number - 1 });
-      if (from.join() !== last) wrong("does not follow the one before");
+      const anew = because === "another try" || because === "stopped";
+      // A program that begins once more works with what is there now.
+      if (anew && flow.steps[stepOf(run.step)]?.by !== "agent") {
+        if (from.some((one) => one.startsWith(`${run.step}/`)))
+          wrong("works with what it said before");
+      } else if (from.join() !== last) wrong("does not follow the one before");
       if (because === "flow") wrong("has no reason");
     } else {
       if (because !== "flow") wrong("has a wrong reason");
