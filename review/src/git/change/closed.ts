@@ -25,23 +25,71 @@ export function patternsOf(texts: readonly string[]): readonly Pattern[] {
 
 const MAX_BYTES = 200_000_000;
 
-/** The files of a commit that a pattern closes. */
-export async function closedAt(
+/**
+ * The files of each commit that a pattern closes, and all that hold the same as one of them in any of
+ * these commits: a copy tells as much as the file itself.
+ */
+export async function closedIn(
   snapshot: Snapshot,
-  commit: CommitSha,
+  commits: readonly CommitSha[],
   patterns: readonly Pattern[],
   signal: AbortSignal,
-): Promise<ReadonlySet<string>> {
-  if (patterns.length === 0) return new Set();
-  const args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit];
+): Promise<readonly ReadonlySet<string>[]> {
+  if (patterns.length === 0) return commits.map(() => new Set());
+  const lists = await Promise.all(
+    commits.map((commit) => listAll(snapshot, commit, signal)),
+  );
+  const isClosed = closing(patterns);
+  const contents = new Set(
+    lists
+      .flat()
+      .filter(({ path }) => isClosed(path))
+      .map(({ object }) => object)
+      .filter((object) => !NOTHING_IN_IT.has(object)),
+  );
+  return lists.map(
+    (files) =>
+      new Set(
+        files
+          .filter(({ path, object }) => contents.has(object) || isClosed(path))
+          .map(({ path }) => path),
+      ),
+  );
+}
+
+/** What git calls an empty file, in each of the two ways to name objects. */
+const NOTHING_IN_IT: ReadonlySet<string> = new Set([
+  "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+  "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+]);
+
+interface Stored {
+  readonly path: string;
+  readonly object: string;
+}
+
+async function listAll(
+  snapshot: Snapshot,
+  commit: CommitSha,
+  signal: AbortSignal,
+): Promise<readonly Stored[]> {
+  const args = ["ls-tree", "-r", "-z", "--full-tree", commit];
   const { out, cut } = outputOf(
     await askGit(snapshot, args, signal, MAX_BYTES),
   );
   if (cut) throw new GitFailure("git failed", "too many files");
-  const isClosed = closing(patterns);
-  return new Set(
-    out.toString("utf8").split("\0").slice(0, -1).filter(isClosed),
-  );
+  // `<mode> <type> <object>\t<path>`, each ended by a zero byte.
+  return out
+    .toString("utf8")
+    .split("\0")
+    .slice(0, -1)
+    .map((record) => {
+      const tab = record.indexOf("\t");
+      return {
+        path: record.slice(tab + 1),
+        object: record.slice(record.lastIndexOf(" ", tab) + 1, tab),
+      };
+    });
 }
 
 /**

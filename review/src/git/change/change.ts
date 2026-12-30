@@ -1,7 +1,7 @@
 import { isCommitSha, type CommitSha } from "../commit.ts";
 import { GitFailure } from "../process.ts";
 import { askGit, outputOf, type Snapshot } from "../snapshot.ts";
-import { closedAt, patternsOf, without, type ClosedFiles } from "./closed.ts";
+import { closedIn, patternsOf, without, type ClosedFiles } from "./closed.ts";
 import { parseDiff, parseList } from "./parse-diff.ts";
 
 /** What a branch did since it left the main one. */
@@ -18,7 +18,7 @@ export interface ListedFile {
   /** Where the file is after the change, or where it was if the change deletes it. */
   readonly path: string;
   readonly status: "added" | "changed" | "deleted" | "moved";
-  /** Where a moved file was. */
+  /** Where a moved file was, or what was copied. */
   readonly before?: string;
 }
 
@@ -73,9 +73,8 @@ export async function readChange(
   const base = await commonCommit(head, from.base, signal);
   if (base === undefined) return { ok: false, reason: "no common commit" };
   const patterns = patternsOf(from.closed);
-  const [before, after, diff, names] = await Promise.all([
-    closedAt(head, base, patterns, signal),
-    closedAt(head, head.commit, patterns, signal),
+  const [[before, after], diff, names, alike] = await Promise.all([
+    closedIn(head, [base, head.commit], patterns, signal),
     compare(
       head,
       base,
@@ -92,13 +91,15 @@ export async function readChange(
       signal,
     ),
     compare(head, base, NAMES_OF_ALL, signal),
+    compare(head, base, NAMES_OF_ALIKE, signal),
   ]);
-  if (diff === undefined || names === undefined)
+  if (diff === undefined || names === undefined || alike === undefined)
     return { ok: false, reason: "too large" };
   const all = parseList(names.toString("utf8"));
-  // A file that was moved into a closed place, or out of one, held the same before and after.
+  const shut = new Set([...(before ?? []), ...(after ?? [])]);
+  closeWhatIsAlike(shut, [...all, ...parseList(alike.toString("utf8"))]);
   const changed = all.filter((file) =>
-    namesOf(file).some((name) => before.has(name) || after.has(name)),
+    namesOf(file).some((name) => shut.has(name)),
   );
   const closed = new Set(changed.flatMap(namesOf));
   const files = parseDiff(diff).filter(
@@ -114,9 +115,29 @@ export async function readChange(
       base,
       files,
       leftOut,
-      closed: { patterns, files: new Set([...after, ...closed]), changed },
+      closed: {
+        patterns,
+        files: new Set([...(after ?? []), ...closed]),
+        changed,
+      },
     },
   };
+}
+
+/** A file that was moved into a closed place, or out of one, held much the same before and after. */
+function closeWhatIsAlike(
+  shut: Set<string>,
+  files: readonly ListedFile[],
+): void {
+  for (let known = -1; known < shut.size;) {
+    known = shut.size;
+    for (const { path, status, before } of files) {
+      if (before === undefined) continue;
+      if (shut.has(before)) shut.add(path);
+      // What was copied into a closed place was open, and it still is where it was.
+      if (shut.has(path) && status === "moved") shut.add(before);
+    }
+  }
 }
 
 const namesOf = ({ path, before }: ListedFile): readonly string[] =>
@@ -155,6 +176,12 @@ interface Asked {
 }
 
 const NAMES_OF_ALL: Asked = { options: [], paths: [] };
+
+/** Only to tell what is closed: a third of a secret is one, too, and so is a copy. */
+const NAMES_OF_ALIKE: Asked = {
+  options: ["--find-renames=30%", "--find-copies=30%"],
+  paths: [],
+};
 
 /** Nothing when git has more to say than anybody wants to read. */
 async function compare(

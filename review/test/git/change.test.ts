@@ -324,3 +324,40 @@ test("ARCH-NO-EXECUTION: a pattern closes in the diff and in the search what a p
   );
   expect(found).toMatchObject({ matches: [{ path: "src/a.ts" }] });
 });
+
+test("ARCH-NO-EXECUTION: what a closed file held stays closed when it is copied, or deleted and written elsewhere", async () => {
+  const repository = makeRepository();
+  const lines = (word: string, count: number): string =>
+    Array.from({ length: count }, (_, at) => `${word}_${at}=${word}\n`).join(
+      "",
+    );
+  repository.write({
+    "keys/kept.pem": lines("s3cret", 9),
+    "keys/gone.pem": lines("s3cret-gone", 10),
+    "keys/changed.pem": lines("s3cret-changed", 10),
+    "keys/empty.pem": "",
+    "src/a.ts": "one();\n",
+  });
+  const base = repository.commit();
+  repository.git("rm", "--quiet", "keys/gone.pem");
+  repository.write({
+    // The same, less than half of the same, and a part of one that changed as well.
+    "copy.txt": lines("s3cret", 9),
+    "elsewhere.txt": lines("s3cret-gone", 4) + lines("other", 7),
+    "part.txt": lines("s3cret-changed", 5) + lines("more", 6),
+    "keys/changed.pem": lines("s3cret-changed", 11),
+    "src/a.ts": "two();\n",
+    "src/empty.ts": "",
+  });
+
+  const change = await changeOf(repository, base, repository.commit(), {
+    closed: ["keys"],
+  });
+
+  expect(change.files.map(({ path }) => path)).toEqual([
+    "src/a.ts",
+    "src/empty.ts",
+  ]);
+  for (const path of ["copy.txt", "elsewhere.txt", "part.txt"])
+    expect(change.closed.files).toContain(path);
+});
