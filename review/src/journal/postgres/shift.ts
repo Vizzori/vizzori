@@ -9,6 +9,7 @@ import {
   ONLY_READS,
   type Database,
 } from "./database.ts";
+import { mustBeNewEnough } from "../tables.ts";
 import { mustBeOurs } from "./session.ts";
 
 /** Another core has led since. What this one remembers of its tasks is old, so it has to begin anew. */
@@ -164,7 +165,10 @@ async function takeOver(
     let database: Database | undefined;
     try {
       database = await connect(address);
-      if (time === "first") await mustBeOurs(database, () => connect(address));
+      if (time === "first") {
+        await mustBeNewEnough(database);
+        await mustBeOurs(database, () => connect(address));
+      }
       for (;;) {
         // Before each wait: the other core may lead for days, and this one's agents go on spending.
         await mayGoOn(database);

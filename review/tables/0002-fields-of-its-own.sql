@@ -42,3 +42,7 @@ create table core.people (
 );
 
 grant select, insert, update (account, name) on core.people to vizzori_core;
+
+-- So that the core can see whether the tables are those that its release needs.
+grant usage on schema vizzori to vizzori_core;
+grant select on vizzori.table_files to vizzori_core;
