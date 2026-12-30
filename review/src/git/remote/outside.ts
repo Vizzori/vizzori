@@ -50,7 +50,9 @@ export function readOutside(environment: Environment): Outside {
     proxies: { http: read("HTTP_PROXY"), https: read("HTTPS_PROXY") },
     // To Node.js `*.example.com` is what `.example.com` is to git.
     noProxy: (read("NO_PROXY") ?? "").replaceAll("*.", "."),
-    ownCertificates: (environment["NODE_EXTRA_CA_CERTS"] ?? "") !== "",
+    ownCertificates:
+      (environment["NODE_EXTRA_CA_CERTS"] ?? "") !== "" ||
+      environment["NODE_USE_SYSTEM_CA"] === "1",
   };
 }
 

@@ -110,6 +110,37 @@ function plainWebAddress(text: string): URL | undefined {
     : undefined;
 }
 
-/** Whether it is this computer. `URL` has written every other form of these addresses like this. */
-const isHere = (host: string): boolean =>
-  /^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(host);
+/**
+ * This computer. `URL` has written every other form of these addresses like this. Other names, such as
+ * those below `localhost`, go to whoever answers for them.
+ */
+const HERE = ["localhost", "127.0.0.1", "[::1]"];
+
+const isHere = (host: string): boolean => HERE.includes(host);
+
+/**
+ * What to change in the environment of this process before the first request. To Node.js a proxy is
+ * for `http://localhost` as well: the proxy would read the key, and a rule that lets this address pass
+ * without https would be wrong. Node.js looks at these variables with each request.
+ */
+export function neverByProxyHere(
+  environment: Environment,
+  /** The options Node.js itself was started with. */
+  options: readonly string[],
+): Readonly<Record<string, string>> {
+  const proxies = [...options, environment["NODE_OPTIONS"] ?? ""].some((one) =>
+    /(^|\s)--use-env-proxy(\s|$)/.test(one),
+  );
+  const without = environment["no_proxy"] ?? environment["NO_PROXY"] ?? "";
+  // To git it is `::1`.
+  const all =
+    without.trim() === "*"
+      ? "*"
+      : [without, ...HERE, "::1"].filter((one) => one !== "").join(",");
+  return {
+    no_proxy: all,
+    NO_PROXY: all,
+    // An option of Node.js reaches neither git nor the steps of a review.
+    ...(proxies ? { NODE_USE_ENV_PROXY: "1" } : {}),
+  };
+}

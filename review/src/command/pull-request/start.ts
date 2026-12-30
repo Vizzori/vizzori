@@ -27,6 +27,7 @@ const FOR_EVERY_STEP = [
   "XDG_STATE_HOME",
   // How Node.js reaches the outside in a company.
   "NODE_EXTRA_CA_CERTS",
+  "NODE_USE_SYSTEM_CA",
   "NODE_USE_ENV_PROXY",
   "HTTP_PROXY",
   "HTTPS_PROXY",

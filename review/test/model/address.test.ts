@@ -69,7 +69,6 @@ test.each(wrong)(
 test.each([
   "https://sluice.example.com",
   "http://localhost:4010",
-  "http://sluice.localhost",
   "http://127.1:4010",
   "http://[::1]:4010",
 ])("%s is safe on its way", (url) => {
@@ -79,6 +78,10 @@ test.each([
 test.each([
   "http://sluice.example.com",
   "http://localhost.example.com",
+  // Some computers ask a server in the network for such a name.
+  "http://sluice.localhost",
+  // Node.js would hand it to a proxy, and has no way to except a range.
+  "http://127.0.0.2:4010",
   "http://127.0.0.1.example.com",
   "http://10.0.0.7:4010",
 ])("%s can be read on the way, so a person has to allow it", (url) => {

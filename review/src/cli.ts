@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { neverByProxyHere } from "./access/access.ts";
 import { answerTo } from "./command/command.ts";
 import { aboutPause } from "./command/report.ts";
+
+Object.assign(process.env, neverByProxyHere(process.env, process.execArgv));
 
 const stop = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

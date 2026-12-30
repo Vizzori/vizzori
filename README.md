@@ -57,8 +57,8 @@ docker build --tag vizzori review      # from the root of this repository
 docker run --rm --init --env-file <your settings> --volume vizzori-state:/state vizzori review --pull-request <link>
 ```
 
-Both the address of the model and the one of a code host must begin with `https`, unless they are on this computer:
-your key and the code go there. `VIZZORI_ALLOW_HTTP=1` allows `http`, for a network where nobody else listens, such
+Both the address of the model and the one of a code host must begin with `https`, unless they are on this computer
+(`localhost`, `127.0.0.1` or `[::1]`): your key and the code go there. `VIZZORI_ALLOW_HTTP=1` allows `http`, for a network where nobody else listens, such
 as between two containers.
 
 To review a branch, go to its repository. This sends the change, and the files the reviewer opens, to
@@ -148,6 +148,10 @@ export HTTPS_PROXY=http://proxy.example.com:3128
 export NO_PROXY=gitlab.example.com              # names of hosts, without ports
 export NODE_EXTRA_CA_CERTS=/etc/company-ca.pem  # beside the certificates everybody knows
 ```
+
+Write each host that needs no proxy with its whole name. For git `example.com` also stands for its subdomains, for
+Node.js it does not, and a range of addresses means nothing to it. What is on this computer is never asked through a
+proxy, whatever the variables say: it would read the key.
 
 **The keys are apart.** The command starts two processes. One reads the code and asks the model, and does not
 get the key that writes. The other one writes the message, and gets neither the key that reads nor the one for

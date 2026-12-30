@@ -10,7 +10,7 @@ import { createServer as createSafeServer } from "node:https";
 import { connect } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { Key } from "../../src/access/access.ts";
+import { Key, neverByProxyHere } from "../../src/access/access.ts";
 import { fetchInto } from "../../src/git/remote/fetch.ts";
 import { readOutside } from "../../src/git/remote/outside.ts";
 import { divides, emptyFolder, findings, start } from "../command/command.ts";
@@ -114,6 +114,49 @@ test("the code comes through the proxy of a company, as everything else does", a
   expect({ code, err }).toMatchObject({ code: 0 });
   expect(proxy.seen.join("\n")).toMatch(/^git\/\S+ http:\/\/code\.example\//m);
   expect(desk.host.fetched()).toContain(READ_TOKEN);
+});
+
+test.each(["127.0.0.1", "localhost"])(
+  "what is on this computer is never asked by a proxy, which would read the keys: %s",
+  async (name) => {
+    const desk = await pullRequestDesk("GitHub", [findings()]);
+    const proxy = await startProxy(desk.host.url);
+    const here = (url = ""): string => url.replace("127.0.0.1", name);
+
+    const { code, err } = await start(
+      ["review", "--pull-request", here(desk.host.link)],
+      {
+        folder: desk.folder,
+        environment: {
+          ...desk.environment,
+          VIZZORI_HOST_URL: here(desk.host.url),
+          VIZZORI_MODEL_URL: here(desk.run.url),
+          NODE_USE_ENV_PROXY: "1",
+          HTTP_PROXY: proxy.url,
+          NO_PROXY: "gitlab.example.com",
+        },
+      },
+    ).ended;
+
+    expect(proxy.seen).toEqual([]);
+    expect({ code, err }).toMatchObject({ code: 0 });
+  },
+);
+
+test("the list of who needs no proxy stays, and an option of Node.js counts like its variable", () => {
+  const here = "localhost,127.0.0.1,[::1],::1";
+
+  expect(neverByProxyHere({}, [])).toEqual({ no_proxy: here, NO_PROXY: here });
+  expect(
+    neverByProxyHere({ NO_PROXY: "a.example" }, ["--use-env-proxy"]),
+  ).toEqual({
+    no_proxy: `a.example,${here}`,
+    NO_PROXY: `a.example,${here}`,
+    NODE_USE_ENV_PROXY: "1",
+  });
+  expect(neverByProxyHere({ no_proxy: "*" }, [])).toMatchObject({
+    NO_PROXY: "*",
+  });
 });
 
 test("a certificate of a company opens the code host for git, too", async () => {
