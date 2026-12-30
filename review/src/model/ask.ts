@@ -3,7 +3,7 @@ import { pauseFor, type OnPause } from "../pause/pause.ts";
 import type { ModelAddress } from "./address.ts";
 import { send } from "./anthropic/send.ts";
 import type { RunMeter, Stop } from "./meter.ts";
-import { costOf, type ModelTable } from "./prices.ts";
+import { costOf, type ModelTable, type Tokens } from "./prices.ts";
 import {
   failed,
   type Answer,
@@ -34,6 +34,26 @@ export type Reply =
   | { readonly kind: "stopped"; readonly by: Stop }
   | ModelFailure;
 
+/** A token has three characters or more in code and in English. This one is meant to be too high. */
+const CHARACTERS_PER_TOKEN = 3;
+
+/** What an answer that broke off may have cost: all it was allowed to say, and all it was told. */
+function atMost(question: Question, tokens: Tokens): Tokens {
+  const { input, cacheRead, cacheWrite } = tokens;
+  const toldUs = input + cacheRead + cacheWrite > 0;
+  return {
+    ...tokens,
+    output: Math.max(tokens.output, question.maxTokens),
+    ...(toldUs
+      ? {}
+      : {
+          cacheWrite: Math.ceil(
+            JSON.stringify(question).length / CHARACTERS_PER_TOKEN,
+          ),
+        }),
+  };
+}
+
 /**
  * The only way to a model. Every attempt is checked against the limits of the run first and written
  * down afterwards. Another model or another address is never tried.
@@ -57,12 +77,14 @@ export async function askModel(
     if (stop !== undefined) return { kind: "stopped", by: stop };
 
     const started = performance.now();
-    const { end, tokens, costKnown, requestId } = await send(
+    const { end, costKnown, requestId, ...sent } = await send(
       connection.address,
       question,
       connection.silenceLimitMs,
       meter.signal,
     );
+    const { tokens } = sent;
+    const worst = costKnown ? tokens : atMost(question, tokens);
     meter.record({
       model: question.model,
       waitedMs,
@@ -73,6 +95,7 @@ export async function askModel(
       tokens,
       microDollars: costOf(price, tokens),
       costKnown,
+      atMostMicroDollars: costOf(price, worst),
     });
     switch (end.kind) {
       case "answered":

@@ -252,6 +252,35 @@ describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
   });
 });
 
+test("ARCH-RUN-LIMITS: an answer that broke off counts with the most it can cost, and people read what is known", async () => {
+  const half: Step = {
+    ...say("half of it"),
+    tokens: { input: 1_000, output: 50 },
+    breaksOff: "cut",
+  };
+  const { run, connection } = await fakeModel([half, half, say("done")]);
+  // At most $0.024 for each of the two: 1,000 tokens in, and the 1,000 out it was allowed.
+  const meter = meterOf({ microDollars: 40_000 });
+
+  expect(await ask(connection, meter)).toEqual({
+    kind: "stopped",
+    by: "money",
+  });
+  expect(run.requests()).toHaveLength(2);
+  expect(meter.spent().microDollars).toBeLessThan(11_000);
+  expect(meter.attempts()[0]?.atMostMicroDollars).toBe(24_000);
+});
+
+test("ARCH-RUN-LIMITS: one that broke off before it said anything counts, too", async () => {
+  const silent: Step = { kind: "nothing", then: "cut" };
+  const { connection } = await fakeModel([silent], { attempts: 1 });
+  const meter = meterOf();
+
+  await ask(connection, meter);
+
+  expect(meter.attempts()[0]?.atMostMicroDollars).toBeGreaterThan(20_000);
+});
+
 describe("ARCH-GATEWAY-RETRIES: a refusal is not tried again", () => {
   const refusing: readonly (readonly [string, Step, string])[] = [
     ["402", { kind: "error", status: 402 }, "budget spent"],

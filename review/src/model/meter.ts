@@ -26,6 +26,8 @@ export interface Attempt {
   readonly microDollars: number;
   /** False when it may cost more: the answer broke off before it said how much it was. */
   readonly costKnown: boolean;
+  /** What it costs at most. The limit on money goes by this. The same as above when that is known. */
+  readonly atMostMicroDollars: number;
 }
 
 export interface Spent {
@@ -59,6 +61,8 @@ export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
   const attempts: Attempt[] = [];
   let turns = 0;
   let microDollars = 0;
+  /** An answer that broke off is paid for, and nobody said how much. So the worst counts. */
+  let atMost = 0;
   return {
     signal: AbortSignal.any([cancel, timeout]),
     stop() {
@@ -66,7 +70,7 @@ export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
       if (timeout.aborted) return "time";
       // Not `>=`: a comparison with something that is not a number must stop the run, too.
       if (!(turns < limits.turns)) return "turns";
-      if (!(microDollars < limits.microDollars)) return "money";
+      if (!(atMost < limits.microDollars)) return "money";
       return undefined;
     },
     timeLeftMs: () => deadline - performance.now(),
@@ -74,13 +78,14 @@ export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
       const own = 1 - share;
       return (
         turns + ANSWERS_TO_END <= limits.turns * own &&
-        microDollars < limits.microDollars * own &&
+        atMost < limits.microDollars * own &&
         deadline - performance.now() > limits.timeMs * share
       );
     },
     record(attempt) {
       attempts.push(attempt);
       microDollars += attempt.microDollars;
+      atMost += attempt.atMostMicroDollars;
       if (attempt.end === "answered") turns += 1;
     },
     attempts: () => [...attempts],
