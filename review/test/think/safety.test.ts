@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { isCommitSha } from "../../src/git/commit.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
+import { findGit } from "../../src/git/version/find.ts";
 import { GIT, makeRepository, toolsAt } from "./repository.ts";
 import { WINDOWS } from "../windows.ts";
 
@@ -218,7 +219,7 @@ test.skipIf(WINDOWS)(
   async () => {
     const repository = makeRepository();
     const commit = repository.commit();
-    const program = { ...GIT, searchPath: stuckGit(repository.folder) };
+    const program = { ...GIT, ...findGit(stuckGit(repository.folder), "/") };
     const stop = new AbortController();
 
     const opening = openSnapshot(
@@ -245,7 +246,7 @@ test.skipIf(WINDOWS)(
     const commit = repository.commit();
     const program = {
       ...GIT,
-      searchPath: stuckGit(repository.folder),
+      ...findGit(stuckGit(repository.folder), "/"),
       timeLimitMs: 300,
     };
     const { signal } = new AbortController();
@@ -259,7 +260,7 @@ test.skipIf(WINDOWS)(
 test("a computer without git is a failure", async () => {
   const repository = makeRepository();
   const commit = repository.commit();
-  const program = { ...GIT, searchPath: repository.folder };
+  const program = { ...GIT, ...findGit(repository.folder, "/") };
   const { signal } = new AbortController();
 
   await expect(

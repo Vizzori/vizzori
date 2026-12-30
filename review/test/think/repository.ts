@@ -15,6 +15,7 @@ import { isCommitSha, type CommitSha } from "../../src/git/commit.ts";
 import { NO_FILE, type GitProgram } from "../../src/git/process.ts";
 import { readOutside } from "../../src/git/remote/outside.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
+import { findGit } from "../../src/git/version/find.ts";
 import type { Reach } from "../../src/think/tools/answers.ts";
 import type { ToolAnswer } from "../../src/think/tools/tool.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
@@ -23,7 +24,7 @@ import { WINDOWS } from "../windows.ts";
 const PATH = process.env["PATH"] ?? "";
 
 export const GIT: GitProgram = {
-  searchPath: PATH,
+  ...findGit(PATH, tmpdir()),
   timeLimitMs: 20_000,
   outside: readOutside({}),
 };

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { Outside } from "./remote/outside.ts";
+import type { FoundGit } from "./version/find.ts";
 
 /**
  * "No file", for a setting that names a file git opens. It is not for one that names a folder: on
@@ -24,9 +25,7 @@ export class GitFailure extends Error {
 }
 
 /** How git is started. The command reads both from its surroundings once, when it starts. */
-export interface GitProgram {
-  /** Where git itself is looked for: the PATH of this process. */
-  readonly searchPath: string;
+export interface GitProgram extends FoundGit {
   /** One call that takes longer is stopped. */
   readonly timeLimitMs: number;
   readonly outside: Outside;
@@ -64,12 +63,20 @@ export type GitAnswer =
  */
 export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
   signal.throwIfAborted();
+  const { file, searchPath } = call.program;
+  if (file === undefined)
+    return Promise.reject(
+      new GitFailure(
+        "git did not start",
+        "there is none on the PATH, or only one in the repository of the current folder, which may come from the code under review",
+      ),
+    );
   const timeout = AbortSignal.timeout(call.program.timeLimitMs);
   const end = AbortSignal.any([signal, timeout]);
-  const child = spawn("git", call.args, {
+  const child = spawn(file, call.args, {
     cwd: call.folder,
     env: {
-      PATH: call.program.searchPath,
+      PATH: searchPath,
       LC_ALL: "C",
       GIT_ATTR_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: NO_FILE,

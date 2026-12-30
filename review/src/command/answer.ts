@@ -1,5 +1,6 @@
 import type { GitProgram } from "../git/process.ts";
 import { readOutside } from "../git/remote/outside.ts";
+import { findGit } from "../git/version/find.ts";
 import type { Patience } from "../host/request.ts";
 import { readModelAddress } from "../model/address.ts";
 import type { ModelConnection } from "../model/ask.ts";
@@ -41,9 +42,9 @@ export function messageOf(error: unknown): string {
 
 const GIT_TIME_LIMIT_MS = 60_000;
 
-export function gitOf({ environment }: Surroundings): GitProgram {
+export function gitOf({ environment, folder }: Surroundings): GitProgram {
   return {
-    searchPath: environment["PATH"] ?? "",
+    ...findGit(environment["PATH"] ?? "", folder),
     timeLimitMs: GIT_TIME_LIMIT_MS,
     outside: readOutside(environment),
   };

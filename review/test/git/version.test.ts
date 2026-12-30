@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { findGit } from "../../src/git/version/find.ts";
 import { gitProblem } from "../../src/git/version/version.ts";
 import { BRANCHES, deskWith, emptyFolder, start } from "../command/command.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
@@ -25,7 +26,7 @@ test("the git of this computer is new enough", async () => {
 
 test("a computer without git hears that it needs one, and which", async () => {
   const folder = emptyFolder();
-  const program = { ...GIT, searchPath: folder };
+  const program = { ...GIT, ...findGit(folder, "/") };
 
   expect(await gitProblem({ folder, program }, signal)).toMatch(
     /^Git 2\.45 or newer is needed\. git did not start/,
@@ -42,7 +43,7 @@ describe.skipIf(WINDOWS)(
       ["something else", "and this one does not say which it is."],
     ])("%s", async (version, words) => {
       const folder = gitThatSays(version);
-      const program = { ...GIT, searchPath: folder };
+      const program = { ...GIT, ...findGit(folder, "/") };
 
       expect(await gitProblem({ folder, program }, signal)).toBe(
         `Git 2.45 or newer is needed, ${words}`,
@@ -53,7 +54,7 @@ describe.skipIf(WINDOWS)(
       "%s is enough",
       async (version) => {
         const folder = gitThatSays(version);
-        const program = { ...GIT, searchPath: folder };
+        const program = { ...GIT, ...findGit(folder, "/") };
 
         expect(await gitProblem({ folder, program }, signal)).toBeUndefined();
       },
