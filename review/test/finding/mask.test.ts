@@ -414,17 +414,28 @@ test.each([
 ])(
   "ARCH-SINGLE-EGRESS: a megabyte in one piece does not keep the program busy: %j",
   (piece) => {
-    const long = `${piece.repeat(Math.ceil(1_000_000 / piece.length))}(`;
-    // The work and not the clock: that one goes on while other programs have the processor.
-    const before = process.cpuUsage();
+    const quarter = workOf(piece, 250_000);
+    const whole = workOf(piece, 1_000_000);
 
-    startMask().hide(long, CODE);
-    withoutKeys(long);
-
-    expect(process.cpuUsage(before).user).toBeLessThan(4_000_000);
+    // Four times the text may take about four times the work, never sixteen times. A slow
+    // machine and a fast one agree on that, and not on a number of seconds. Under half a
+    // second the two numbers are too small to compare.
+    expect(whole).toBeLessThan(Math.max(8 * quarter, 500_000));
+    expect(whole).toBeLessThan(20_000_000);
   },
-  30_000,
+  60_000,
 );
+
+/** The work and not the clock: that one goes on while other programs have the processor. */
+function workOf(piece: string, length: number): number {
+  const long = `${piece.repeat(Math.ceil(length / piece.length))}(`;
+  const before = process.cpuUsage();
+
+  startMask().hide(long, CODE);
+  withoutKeys(long);
+
+  return process.cpuUsage(before).user;
+}
 
 test("a large file is looked through quickly", () => {
   const code = 'const total = items.map((one) => one.price["net"]);\n';
