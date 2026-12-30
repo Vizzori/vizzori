@@ -47,7 +47,11 @@ interface Core {
 }
 
 /** A core that can lead. It is gone when the test is over. */
-async function coreOn(address: Key, pauseMs = 20): Promise<Core> {
+async function coreOn(
+  address: Key,
+  pauseMs = 20,
+  onWait: () => void = () => undefined,
+): Promise<Core> {
   const waited: string[] = [];
   const causes: (string | undefined)[] = [];
   const gone = new AbortController();
@@ -57,6 +61,7 @@ async function coreOn(address: Key, pauseMs = 20): Promise<Core> {
     signal: gone.signal,
     hear: (what, cause) => {
       if (waited.at(-1) !== what) waited.push(what);
+      onWait();
       if (what === "the database") causes.push(cause);
     },
   });
@@ -483,10 +488,14 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     const first = await coreOn(core);
     await first.journal.begin(WORK, PLAYED_TERMS);
     let began = false;
-    const second = coreOn(core).then((one) => {
+    let waits = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => (waits = resolve));
+    const second = coreOn(core, 20, () => waits()).then((one) => {
       began = true;
       return one;
     });
+    // On a busy computer it takes a while until it asks at all.
+    await Promise.race([waiting, second]);
     // Fifteen tries of the second one.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(began).toBe(false);
