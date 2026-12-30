@@ -453,6 +453,24 @@ test("ARCH-CORE-RESTART: a run that was lost three times in a row may start agai
   ]);
 });
 
+test("ARCH-CORE-RESTART: losses of earlier tries do not keep a run from the last one", () => {
+  const lost = { status: "lost", microDollars: 0 } as const;
+  const silent = NO_ANSWER;
+  const journal = counting({
+    "look.b": [
+      ...[lost, lost, silent, silent],
+      ...[lost, silent],
+      ...[lost, lost, ok()],
+    ],
+  });
+  expect(kindsIn(journal).filter((one) => /look\.b|waits/.test(one))).toEqual([
+    ...["look.b/1", "look.b/2", "look.b/3", "look.b/4", "waits 600000"],
+    ...["look.b/5", "look.b/6", "waits 3600000"],
+    ...["look.b/7", "look.b/8", "look.b/9"],
+  ]);
+  expect(endIn(journal)).toBe("ok");
+});
+
 test("CORE-TASK: a pause that somebody asked for is not answered with a repeat at once, but with another try", () => {
   const paused = { status: "failed", cause: "pause", microDollars: 0 } as const;
   const journal = counting({ "look.b": [paused, ok()] });
