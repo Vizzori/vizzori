@@ -4,6 +4,7 @@ import {
   cameOf,
   endOf,
   handedBy,
+  isLate,
   originOf,
   stopIn,
   termsOf,
@@ -29,6 +30,8 @@ export type Happened =
   | { readonly kind: "late"; readonly run: Run }
   /** The pause before another try is over. */
   | { readonly kind: "due" }
+  /** The time of the task is used up. */
+  | { readonly kind: "out of time" }
   | { readonly kind: "stop"; readonly stopped: Stopped };
 
 /**
@@ -59,6 +62,8 @@ function hear(
   const stopped = stopIn(journal);
   if (happened.kind === "stop")
     return stopped ? undefined : { kind: "stopped", stopped: happened.stopped };
+  if (happened.kind === "out of time")
+    return stopped || isLate(journal) ? undefined : { kind: "out of time" };
   if (happened.kind === "due") {
     const { waits } = tryIn(journal);
     return waits && !stopped
@@ -110,6 +115,7 @@ function following(flow: Flow, journal: readonly Entry[]): Entry | undefined {
     const why = whyNot(step, {
       failed: sofar.over === "failed",
       stopped,
+      late: isLate(journal),
       lack: lackOf(step, terms),
       unfit,
     });
@@ -194,9 +200,10 @@ function inStep(
     const { since } = tryIn(journal);
     return {
       over: endOfStep(ends),
-      passes: branches.some(
-        ({ branch }) => branch.state === "over" && branch.passes,
-      ),
+      passes:
+        branches.some(
+          ({ branch }) => branch.state === "over" && branch.passes,
+        ) && why !== "no time",
       renewed: journal.some(
         (entry, place) =>
           place > since &&

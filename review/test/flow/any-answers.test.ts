@@ -78,6 +78,7 @@ const anyTerms = (dice: Dice, { steps }: Flow): Terms => ({
   task: "T1",
   flow: { name: "any", version: 1 },
   microDollars: dice(2_000),
+  timeMs: 1_000,
   pausesMs: [1_000, 2_000].slice(dice(3)),
   atOnce: 1 + dice(4),
   lists: {
@@ -154,6 +155,8 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
       const stopped = { by: "a newer task" } as const;
       journal.push(...next(flow, journal, { kind: "stop", stopped }));
     }
+    if (dice(30) === 0)
+      journal.push(...next(flow, journal, { kind: "out of time" }));
     const run = oneOf(dice, underWay(journal));
     const outcome = anyEnd(dice, run, terms);
     const ended = { kind: "ended", run, outcome } as const;

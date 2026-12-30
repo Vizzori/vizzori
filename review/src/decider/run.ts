@@ -1,5 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
-import type { Limit, Outcome } from "../flow/journal.ts";
+import type { Outcome } from "../flow/journal.ts";
+import { waitable } from "./clock.ts";
 import type { Order } from "./door.ts";
 import type { Work } from "./lead.ts";
 
@@ -16,9 +17,21 @@ interface Followed {
   readonly name: string;
   /** Without it the run was started before, by a core that is gone. */
   readonly order: Order | undefined;
-  readonly limit: Limit;
+  /** What is left of its time. */
+  readonly timeMs: number;
   readonly halt: AbortSignal;
+  /** As what it ends once it was halted. */
+  readonly haltedAs: () => Halted;
 }
+
+/** Why the core ends a run that would still work. */
+export type Halted = typeof STOPPED | typeof LATE_TASK;
+export const STOPPED = { status: "cancelled" } as const;
+export const LATE_TASK = {
+  status: "failed",
+  cause: "limit",
+  about: "task-time",
+} as const;
 
 const BROKE = { status: "failed", cause: "broke" } as const;
 const LOST = { status: "lost" } as const;
@@ -40,7 +53,7 @@ const OUT_OF_REACH: Outcome = {
  */
 export async function endOfRun(
   { door, fits, alive, graceMs, answerMs }: Way,
-  { name, order, limit, halt }: Followed,
+  { name, order, timeMs, halt, haltedAs }: Followed,
 ): Promise<Ended> {
   const ours = (outcome: Outcome): Ended => ({ outcome, answered: false });
   const microDollars = undefined;
@@ -55,7 +68,7 @@ export async function endOfRun(
         (await isStopped()) ? { status: "lost", microDollars } : OUT_OF_REACH,
       );
   }
-  const ends = AbortSignal.any([halt, AbortSignal.timeout(limit.timeMs)]);
+  const ends = AbortSignal.any([halt, AbortSignal.timeout(waitable(timeMs))]);
   /** One broken connection says nothing about the work, so whoever does it is asked. */
   const toItsEnd = async (): Promise<"over" | "broke"> => {
     let begins = order;
@@ -84,11 +97,7 @@ export async function endOfRun(
   const over = toItsEnd();
   const first = await before(ends, over);
   const byItself = first.came && first.value === "over";
-  const why = halt.aborted
-    ? ({ status: "cancelled" } as const)
-    : first.came
-      ? BROKE
-      : LATE;
+  const why = halt.aborted ? haltedAs() : first.came ? BROKE : LATE;
   if (!byItself) {
     if (!(await isStopped())) return ours(OUT_OF_REACH);
     if (!(await before(AbortSignal.timeout(graceMs), over)).came)

@@ -1,5 +1,5 @@
-import type { Entry } from "../flow/journal.ts";
-import type { Stamp, Written } from "../flow/written.ts";
+import type { Entry, Run } from "../flow/journal.ts";
+import { workedMs, type Stamp, type Written } from "../flow/written.ts";
 
 /** A task as it was read: what is in its journal, and what time it was then by the same clock. */
 export interface Begun {
@@ -16,6 +16,8 @@ export interface Clock {
   note(entries: readonly Entry[]): void;
   /** How long ago the last entry of this kind was written, also while the service did not run. */
   since(kind: Entry["kind"]): number;
+  /** How long the task was at work, or one run of it. */
+  workedMs(run?: Run): number;
 }
 
 export function clockFrom({ entries, now }: Begun): Clock {
@@ -31,11 +33,15 @@ export function clockFrom({ entries, now }: Begun): Clock {
       const last = times.findLast(({ entry }) => entry.kind === kind);
       return last === undefined ? 0 : at() - last.at;
     },
+    workedMs: (run) => workedMs(times, { at: at(), shift: now.shift }, run),
   };
 }
 
-/** The longest that a timer of Node.js can wait. */
 const LONGEST_MS = 2 ** 31 - 1;
+
+/** What a timer of Node.js takes: whole milliseconds, not below zero, and at most 24 days. */
+export const waitable = (ms: number): number =>
+  Math.min(Math.max(Math.ceil(ms), 0), LONGEST_MS);
 
 /** Rings once, and only for the time it was set to last. */
 export interface Alarm {
@@ -49,7 +55,7 @@ export function alarm(ring: () => void): Alarm {
     if (ms === undefined) return;
     timer = setTimeout(
       () => (ms > LONGEST_MS ? set(ms - LONGEST_MS) : ring()),
-      Math.min(Math.max(ms, 0), LONGEST_MS),
+      waitable(ms),
     );
     // Not a reason to keep the process alive.
     timer.unref();

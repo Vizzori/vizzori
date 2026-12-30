@@ -159,6 +159,7 @@ export const PLAYED_TERMS: Terms = {
   task: "played",
   flow: { name: REVIEW.name, version: REVIEW.version },
   microDollars: 4_000_000,
+  timeMs: 3_600_000,
   pausesMs: PAUSES_MS,
   atOnce: 4,
   lists: { [REVIEWERS]: [{ item: "bugs" }, { item: "naming" }] },

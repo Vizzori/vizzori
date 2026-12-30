@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { next } from "../../src/flow/engine/engine.ts";
+import { next, type Happened } from "../../src/flow/engine/engine.ts";
 import { handedBy, underWay } from "../../src/flow/engine/reading.ts";
 import type { Flow, Rule } from "../../src/flow/flow.ts";
 import {
@@ -29,6 +29,7 @@ const terms = (parts: readonly string[], microDollars = 1_000): Terms => ({
   task: "T1",
   flow: { name: "small", version: 1 },
   microDollars,
+  timeMs: 60_000,
   pausesMs: [],
   atOnce: 4,
   lists: { parts: parts.map((item) => ({ item, about: `kind of ${item}` })) },
@@ -521,6 +522,47 @@ test.each<
   const journal = counting(ends, more);
   expect(journal.filter(({ kind }) => kind === "waits")).toEqual([]);
   expect(endIn(journal)).toMatch(/partial|failed/);
+});
+
+test("ARCH-CORE-MONEY: when the time of a task is used up no agent starts, and the programs tell what there is", () => {
+  const given = {
+    ...terms(["a", "b"], 2_000),
+    atOnce: 1,
+    pausesMs: [1],
+    limits: { look: LIMIT, count: FREE, check: LIMIT, tell: FREE },
+  };
+  const journal = [...begun(given)];
+  const hear = (happened?: Happened): void => {
+    journal.push(...next(COUNTING, journal, happened));
+  };
+  const ends = (step: string, item: string | undefined, outcome: Outcome) =>
+    hear({ kind: "ended", run: { step, item, number: 1 }, outcome });
+  hear();
+  ends("look", "a", ok({ handed: [{ item: "one", from: [] }] }));
+  hear({ kind: "out of time" });
+  hear({ kind: "out of time" });
+  ends("look", "b", {
+    status: "failed",
+    cause: "limit",
+    about: "task-time",
+    microDollars: 0,
+  });
+  ends("count", undefined, ok({ handed: [{ item: "one", from: [] }] }));
+  ends("tell", undefined, NO_ANSWER);
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "count/1",
+    "tell/1",
+    "tell/2",
+  ]);
+  expect(journal).toContainEqual({
+    kind: "not started",
+    step: "check",
+    item: undefined,
+    from: ["count/1"],
+    why: "no time",
+  });
 });
 
 test("CORE-STOP: a person who stops a task before its next try hears about it, and nothing else starts", () => {

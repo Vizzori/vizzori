@@ -26,6 +26,9 @@ export function stopIn(journal: readonly Entry[]): Stopped | undefined {
   return undefined;
 }
 
+export const isLate = (journal: readonly Entry[]): boolean =>
+  journal.some(({ kind }) => kind === "out of time");
+
 /** The runs that were planned and have no end yet. */
 export function underWay(journal: readonly Entry[]): readonly Run[] {
   return journal.flatMap((entry) =>

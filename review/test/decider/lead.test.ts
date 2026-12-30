@@ -34,9 +34,10 @@ const TERMS: Terms = { ...PLAYED_TERMS, pausesMs: [1, 1] };
 const asRead = (
   entries: readonly Entry[],
   ago: (entry: Entry) => number = () => 0,
+  shift = 2,
 ): Begun => ({
-  entries: entries.map((entry) => ({ entry, at: 1e12 - ago(entry), shift: 1 })),
-  now: { at: 1e12, shift: 1 },
+  entries: entries.map((entry) => ({ entry, at: 1e12 - ago(entry), shift })),
+  now: { at: 1e12, shift: 2 },
 });
 
 interface Task extends StandIn {
@@ -52,6 +53,7 @@ function reviewOf(
   {
     begun = begunBy(told, TERMS),
     at = () => 0,
+    shift = 2,
     unlike = () => undefined,
     onWrite = () => {},
     outlived = false,
@@ -65,6 +67,8 @@ function reviewOf(
     begun?: readonly Entry[];
     /** How long ago each of them was written. */
     at?: (entry: Entry) => number;
+    /** In which they were written. This one is the second. */
+    shift?: number;
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
     /** What the core calls in place of the door itself. */
@@ -112,7 +116,7 @@ function reviewOf(
       graceMs,
       answerMs: 20,
     },
-    asRead(begun, at),
+    asRead(begun, at, shift),
   );
   return { led, door, calls, log, alive };
 }
@@ -170,6 +174,62 @@ test("ARCH-CORE-JOURNAL: killed after every kind of entry, it ends with the same
     expect(calls.filter((call) => finished.includes(call))).toEqual([]);
   });
   await Promise.all(ends);
+});
+
+test("ARCH-CORE-MONEY: the time of a task ends its agents, and the message tells what was found by then", async () => {
+  const told = CASES["all-well"];
+  const task = reviewOf(told, {
+    begun: begunBy(told, { ...TERMS, timeMs: 60 }),
+    unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+  });
+  const journal = await task.led.ended;
+  expect(journal).toContainEqual({
+    kind: "ended",
+    run: { step: "look", item: "naming", number: 1 },
+    outcome: {
+      status: "failed",
+      cause: "limit",
+      about: "task-time",
+      microDollars: 7,
+    },
+  });
+  expect(contentsOf(journal)).toMatchObject({
+    end: "failed",
+    shown: [],
+    leftOut: [{ item: "f1", why: "not verified" }],
+    gaps: [
+      { branch: "look.naming", why: "limit: task-time" },
+      { branch: "verify", why: "no time" },
+      { branch: "select", why: "a step before it failed" },
+    ],
+    tries: { number: 1 },
+  });
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
+});
+
+test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of its time, without the time nobody led", async () => {
+  const told = CASES["all-well"];
+  // Of its ten minutes it worked nearly all. After that nothing led for a day.
+  const day = 86_400_000;
+  const begunAt = (ms: number) =>
+    reviewOf(told, {
+      begun: halfway(),
+      outlived: true,
+      unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+      at: (entry) =>
+        entry.kind === "ended" && entry.run.item ? day : day + ms,
+      shift: 1,
+    });
+  const nearlyOver = begunAt(599_900);
+  const journal = await nearlyOver.led.ended;
+  expect(contentsOf(journal).gaps).toEqual([
+    { branch: "look.naming", why: "limit: time" },
+  ]);
+  const hasTime = begunAt(1_000);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(ofNaming(hasTime.log)).toEqual(["start look.naming/1"]);
+  hasTime.led.stop(ANN);
+  await hasTime.led.ended;
 });
 
 test("CORE-TASK: the pause before another try goes on after a restart, and does not begin anew", async () => {

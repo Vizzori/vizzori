@@ -112,6 +112,8 @@ export interface Terms {
   readonly task: string;
   readonly flow: { readonly name: string; readonly version: number };
   readonly microDollars: number;
+  /** The most time in which something of it is at work. No pause counts, and no time without a core. */
+  readonly timeMs: number;
   /**
    * Before each further try of what failed for a reason that can pass. Without any there is one try.
    */
@@ -145,6 +147,7 @@ export interface Origin {
 /** Why something was not started. Entries stay for good, so a reason is only ever added. */
 export const WHY_NOT = [
   "no money",
+  "no time",
   "a step before it failed",
   "stopped",
   "nobody is on",
@@ -200,6 +203,8 @@ export type Entry =
       readonly pauseMs: number;
     }
   | { readonly kind: "another try"; readonly number: number }
+  /** Its time is used up. No agent works any more, and the programs tell what there is. */
+  | { readonly kind: "out of time" }
   /** A result of a run that another one has replaced. It counts for nothing. */
   | { readonly kind: "too late"; readonly run: Run }
   | { readonly kind: "stopped"; readonly stopped: Stopped }

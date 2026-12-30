@@ -202,6 +202,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     task: TASK,
     flow: objectOf({ name: NAME, version: WHOLE_NUMBER }),
     microDollars: AMOUNT,
+    timeMs: AMOUNT,
     pausesMs: listOf(AMOUNT),
     atOnce: WHOLE_NUMBER,
     limits: eachOf(BRANCH, LIMIT),
@@ -273,6 +274,9 @@ function formsWith(objectOf: ObjectOf): Forms {
     "another try": objectOf<OfKind<"another try">>({
       kind: oneOf(["another try"]),
       number: WHOLE_NUMBER,
+    }),
+    "out of time": objectOf<OfKind<"out of time">>({
+      kind: oneOf(["out of time"]),
     }),
     "too late": objectOf<OfKind<"too late">>({
       kind: oneOf(["too late"]),

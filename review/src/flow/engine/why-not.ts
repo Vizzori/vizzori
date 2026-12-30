@@ -23,6 +23,8 @@ function endedBy(
 interface Standing {
   readonly failed: boolean;
   readonly stopped: Stopped | undefined;
+  /** Whether the time of the task is used up. */
+  readonly late: boolean;
   /** What the settings do not say about this step. */
   readonly lack: WhyNot | undefined;
   /** Whether they leave out something about any step. */
@@ -32,6 +34,7 @@ interface Standing {
 export function whyNot(step: Step, so: Standing): WhyNot | undefined {
   if (so.stopped && endedBy(so.stopped, step)) return "stopped";
   if (so.lack !== undefined) return so.lack;
+  if (so.late && step.by === "agent") return "no time";
   if (step.always) return undefined;
   if (so.unfit) return "another step cannot start";
   return so.failed ? "a step before it failed" : undefined;
@@ -58,5 +61,13 @@ export function haltedBy(
 ): readonly Run[] {
   return underWay(journal).filter(({ step }) =>
     endedBy(stopped, flow.steps.find(({ id }) => id === step) ?? {}),
+  );
+}
+
+/** The runs under way that end when the time of the task is used up. A program ends soon by itself. */
+export function lateIn(flow: Flow, journal: readonly Entry[]): readonly Run[] {
+  const agents = flow.steps.filter(({ by }) => by === "agent");
+  return underWay(journal).filter(({ step }) =>
+    agents.some(({ id }) => id === step),
   );
 }

@@ -1,6 +1,12 @@
 import { next, type Happened } from "../flow/engine/engine.ts";
-import { stopIn, termsOf, tryIn, underWay } from "../flow/engine/reading.ts";
-import { haltedBy } from "../flow/engine/why-not.ts";
+import {
+  isLate,
+  stopIn,
+  termsOf,
+  tryIn,
+  underWay,
+} from "../flow/engine/reading.ts";
+import { haltedBy, lateIn } from "../flow/engine/why-not.ts";
 import type { Flow } from "../flow/flow.ts";
 import {
   nameOf,
@@ -12,7 +18,14 @@ import {
 } from "../flow/journal.ts";
 import { alarm, clockFrom, type Begun } from "./clock.ts";
 import type { Door, Order } from "./door.ts";
-import { answersLate, before, endOfRun } from "./run.ts";
+import {
+  answersLate,
+  before,
+  endOfRun,
+  LATE_TASK,
+  STOPPED,
+  type Halted,
+} from "./run.ts";
 
 export interface Work {
   /** All that this release can lead: more than one version of a flow while tasks of an older one go on. */
@@ -46,27 +59,41 @@ export function lead(all: Work, begun: Begun): Led {
   const { write, leads } = all;
   const work = { ...all, door: whileLeading(all) };
   const journal = begun.entries.map(({ entry }) => entry);
-  const { task, flow: began } = termsOf(journal);
+  const { task, flow: began, timeMs } = termsOf(journal);
   const carried = all.flows.find(
     ({ name, version }) => name === began.name && version === began.version,
   );
   // By the steps of another version it would do what nobody laid down for it. So it only ends.
   const flow = carried ?? { ...began, steps: [] };
   const clock = clockFrom(begun);
-  const halts = new Map<string, AbortController>();
+  const halts = new Map<string, (as: Halted) => void>();
   const happened = queue<Happened>();
   const over = new AbortController();
   const nextTry = alarm(() => happened.add({ kind: "due" }));
+  const timeEnds = alarm(() => happened.add({ kind: "out of time" }));
   const setAlarms = (): void => {
     const { waits } = tryIn(journal);
+    const works = underWay(journal).length > 0 && !isLate(journal);
+    timeEnds.set(works ? timeMs - clock.workedMs() : undefined);
     nextTry.set(waits && waits.pauseMs - clock.since("waits"));
   };
 
   const follow = (run: Run, limit: Limit, order?: Order): void => {
     const name = `${task}/${nameOf(run)}`;
     const halt = new AbortController();
-    halts.set(name, halt);
-    const told = { name, order, limit, halt: halt.signal };
+    let as: Halted = STOPPED;
+    halts.set(name, (why) => {
+      if (!halt.signal.aborted) as = why;
+      halt.abort();
+    });
+    const told = {
+      name,
+      order,
+      // The time it had with the core before this one is gone.
+      timeMs: order ? limit.timeMs : limit.timeMs - clock.workedMs(run),
+      halt: halt.signal,
+      haltedAs: () => as,
+    };
     void endOfRun(work, told).then(async ({ outcome, answered }) => {
       halts.delete(name);
       happened.add({ kind: "ended", run, outcome });
@@ -82,24 +109,28 @@ export function lead(all: Work, begun: Begun): Led {
     clock.note(entries);
     setAlarms();
     for (const entry of entries) {
-      if (entry.kind === "stopped") haltAll(entry.stopped);
+      if (entry.kind === "stopped" || entry.kind === "out of time") haltThose();
       if (entry.kind !== "planned") continue;
       const { run, from, limit } = entry;
       follow(run, limit, { name: `${task}/${nameOf(run)}`, run, from, limit });
     }
   };
 
-  const haltAll = (stopped: Stopped): void => {
-    for (const run of haltedBy(stopped, flow, journal))
-      halts.get(`${task}/${nameOf(run)}`)?.abort();
+  /** By what the journal says. */
+  const haltThose = (): void => {
+    const stopped = stopIn(journal);
+    const halt = (runs: readonly Run[], as: Halted): void => {
+      for (const run of runs) halts.get(`${task}/${nameOf(run)}`)?.(as);
+    };
+    if (stopped) halt(haltedBy(stopped, flow, journal), STOPPED);
+    if (isLate(journal)) halt(lateIn(flow, journal), LATE_TASK);
   };
 
   const toTheEnd = async (): Promise<readonly Entry[]> => {
     try {
       for (const run of underWay(journal)) follow(run, limitIn(journal, run));
       // The core before this one may have been killed between writing it down and doing it.
-      const stopped = stopIn(journal);
-      if (stopped) haltAll(stopped);
+      haltThose();
       setAlarms();
       const first: Happened | undefined = carried
         ? undefined
@@ -114,9 +145,10 @@ export function lead(all: Work, begun: Begun): Led {
     } finally {
       over.abort();
       nextTry.set(undefined);
+      timeEnds.set(undefined);
       // Only when something broke here is anything left. Nobody would hear its end. But what another
       // core leads now is heard by that one.
-      if (!leads.aborted) for (const halt of halts.values()) halt.abort();
+      if (!leads.aborted) for (const halt of halts.values()) halt(STOPPED);
     }
   };
 
