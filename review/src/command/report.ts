@@ -89,15 +89,11 @@ export function noReview(reason: string): string {
 }
 
 function headline(record: Told): string {
-  const { findings, selection, files, missing = [] } = record;
+  const { findings, selection, files } = record;
   const shown = selection.shown.length;
   const { closed = [] } = files;
   const all = files.changed.length + files.leftOut.length + closed.length;
   const read = `read ${files.read.length} of ${all} files.`;
-  // What stands above each message is not read any more when it matters. The list below says the rest.
-  const lackedMuch =
-    files.stoppedEarly !== true &&
-    missing.some(({ what }) => shown === 0 || what === "file");
   return [
     ...(shown === 0
       ? [`No findings, ${read}`]
@@ -106,7 +102,7 @@ function headline(record: Told): string {
           `A second agent read the code and confirmed ${shown === 1 ? "it" : "each of them"}.`,
         ]),
     ...(files.stoppedEarly === true ? [STOPPED_EARLY] : []),
-    ...(lackedMuch ? [LACKED] : []),
+    ...(lackedMuch(record, shown) ? [LACKED] : []),
     ...whatWasLeftOut(record),
     // Right below: a change nobody finished looking at must not pass for a clean one.
     ...tally(
@@ -118,6 +114,17 @@ function headline(record: Told): string {
     ...whatIsNotSilent(record),
   ].join("\n");
 }
+
+/**
+ * Whether that belongs at the top. What stands above each report is not read any more when it matters,
+ * and the list below says the rest.
+ */
+export const lackedMuch = (
+  { files, missing = [] }: Told,
+  shown: number,
+): boolean =>
+  files.stoppedEarly !== true &&
+  missing.some(({ what }) => shown === 0 || what === "file");
 
 const STOPPED_EARLY =
   "The reviewer was stopped before it had read all it wanted, to leave enough of the limits for verifying.";

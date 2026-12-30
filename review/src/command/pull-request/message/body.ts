@@ -8,7 +8,14 @@ import { partOfCheck } from "../../../publish/own-check/parts.ts";
 import type { Told } from "../../../record/read.ts";
 import { whyNotVerified, type WhyNot } from "../../../record/record.ts";
 import { listMissing } from "../../finding-text.ts";
-import { costs, modelsIn, named, numbered, tally } from "../../report.ts";
+import {
+  costs,
+  lackedMuch,
+  modelsIn,
+  named,
+  numbered,
+  tally,
+} from "../../report.ts";
 import { findingParts, fold } from "./findings.ts";
 import type { Words } from "./words.ts";
 
@@ -120,6 +127,7 @@ function told(record: Told, { commit, news }: Telling, words: Words): Headed {
           // Right below: a change nobody finished looking at must not pass for a clean one.
           ...listOf([
             ...(files.stoppedEarly === true ? [words.stoppedEarly] : []),
+            ...(lackedMuch(record, fresh.length) ? [words.lackedMuch] : []),
             ...(news.leftOut.length === 0
               ? []
               : [words.leftOut(news.leftOut.length, settings.maxFindings)]),

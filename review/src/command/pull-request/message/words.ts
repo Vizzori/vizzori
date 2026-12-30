@@ -92,6 +92,8 @@ const ENGLISH = {
 
   stoppedEarly:
     "The agent was stopped before it had read all it wanted, to leave enough of the limits for checking what it found.",
+  lackedMuch:
+    "The agent did not have all it needed. What was missing stands below.",
   leftOut: (number: number, most: number): string =>
     `${number} more ${wereOrWas(number)} left out, because a review shows at most ${most}.`,
   /** One of these does not vanish in a number. */
