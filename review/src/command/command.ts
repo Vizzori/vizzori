@@ -6,6 +6,7 @@ import {
   type Answer,
   type Surroundings,
 } from "./answer.ts";
+import { cleanUp } from "./clean/clean.ts";
 import { readOptions, USAGE, type Options } from "./options.ts";
 import { checkAccess, publish } from "./pull-request/publish.ts";
 import { reviewWithoutMessage } from "./pull-request/review.ts";
@@ -42,6 +43,8 @@ export async function answerTo(
       return checkAccess(read.link, surroundings);
     case "explain":
       return explainSettings(read.base, surroundings);
+    case "clean":
+      return cleanUp(read.days, surroundings);
     case "replay":
       return replaySet(read.options, surroundings);
   }

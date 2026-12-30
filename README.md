@@ -61,6 +61,21 @@ node <this repository>/review/src/cli.ts review --base main --head my-branch
 Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
 second agent said about each finding and why, what the reviewer said was missing, and what it cost. A record quotes the code under review.
 
+**What is kept, and for how long.** A record holds pieces of private code, the words of the model about it, the names of
+files, and what a person wrote into the code, so also a key somebody left there: only the message in a pull request
+has keys cut out. It holds none of your own keys. Beside the records lies the code of each pull request that was
+reviewed, with its history. All of it is on this computer and only for you, and nothing deletes it by itself. This
+does:
+
+```bash
+node <this repository>/review/src/cli.ts review clean            # what is older than 90 days
+node <this repository>/review/src/cli.ts review clean --days 30
+```
+
+Let a scheduler run it every night where vizzori works for others, with the same home folder or `XDG_STATE_HOME`. It
+also packs the code that stays, and leaves alone what was fetched in the last two hours. It does not touch a record
+in a folder you named with `--record`, nor the results of a replay.
+
 **When something was missing.** A reviewer that could not judge something says what it lacked: a file, the
 previous version, what the change is meant to do, something that has to be run. The result names up to five of
 these things below the findings. Nobody acts on it yet.
