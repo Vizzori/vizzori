@@ -37,7 +37,8 @@ export function start(
     cwd: where.folder,
     env: { PATH: process.env["PATH"] ?? "", ...where.environment },
     stdio: ["ignore", "pipe", "pipe", ...(hear ? ["ipc" as const] : [])],
-    timeout: 20_000,
+    // Longer than a review waits for a host whose git is behind, also on a busy computer.
+    timeout: 50_000,
     // On Windows this gives it a console of its own. Ctrl+C there must not reach the tests.
     windowsHide: true,
   });

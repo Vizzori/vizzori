@@ -191,7 +191,8 @@ Somebody who changes or removes it cannot hide a finding by that: the next revie
 does not know what was shown before, and shows all it finds. The same happens after you change that key.
 
 **When a review breaks,** the message says that it did not happen for this commit, and why, also when the code
-could not be fetched or the process was killed. Before the commit is known, only the terminal says it.
+could not be fetched or the process was killed. After a push, the git of a code host may be some seconds behind.
+The command waits for it up to twelve seconds, and then says that there was no review. Before the commit is known, only the terminal says it.
 
 **When a pull request changes the check** that would have caught a mistake in it, the message says
 **Changed the check** below the findings and names the files, for a person to look at. These are the settings of
