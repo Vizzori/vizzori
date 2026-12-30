@@ -39,7 +39,7 @@ test.each([
   ["no list", "closedPaths: a/**\n", 1],
   ["nothing", "skip: 1\nclosedPaths:\n", 2],
   ["a star without quotes", "closedPaths:\n  - a\n  - **/b\n", 3],
-  ["a pattern git would not find", "closedPaths:\n  - a\n  - /b\n", 3],
+  ["a pattern that finds nothing", "closedPaths:\n  - a\n  - ../b\n", 3],
   ["a number", "closedPaths: [1]\n", 1],
   ["two lists", "closedPaths: [a]\nskip: 1\nclosedPaths: [b]\n", 3],
   ["one below a reviewer", "reviewers:\n  bugs:\n    closedPaths: [a]\n", 3],

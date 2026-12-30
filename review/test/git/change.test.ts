@@ -7,6 +7,7 @@ import {
   type ReadChange,
 } from "../../src/git/change/change.ts";
 import type { CommitSha } from "../../src/git/commit.ts";
+import { searchText } from "../../src/git/search.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import {
   GIT,
@@ -289,4 +290,37 @@ test("ARCH-NO-EXECUTION: a closed file is named and none of its lines are read, 
     "moved.txt",
   ]);
   expect(change.closed.files).toContain("moved.txt");
+});
+
+test("ARCH-NO-EXECUTION: a pattern closes in the diff and in the search what a person expects of it", async () => {
+  const repository = makeRepository();
+  repository.write({ "src/a.ts": "1\n" });
+  const base = repository.commit();
+  repository.write({
+    "deep/er/prod.env": "s3cret\n",
+    "Ключи/a.txt": "s3cret\n",
+    "win/b.txt": "s3cret\n",
+    "folder/secrets/c.txt": "s3cret\n",
+    "app/[id].ts": "s3cret\n",
+    "src/a.ts": "s3cret is no more\n",
+  });
+  const head = repository.commit();
+
+  const { files, closed } = await changeOf(repository, base, head, {
+    closed: ["*.env", "ключи/**", "win\\**", "secrets", "app/[id].ts"],
+  });
+
+  expect(files.map(({ path }) => path)).toEqual(["src/a.ts"]);
+  const opened = await openSnapshot(
+    { folder: repository.folder, program: GIT },
+    head,
+    new AbortController().signal,
+  );
+  if (!opened.ok) throw new Error(opened.reason);
+  const found = await searchText(
+    opened.snapshot,
+    { pattern: "s3cret", regex: false, closed },
+    new AbortController().signal,
+  );
+  expect(found).toMatchObject({ matches: [{ path: "src/a.ts" }] });
 });

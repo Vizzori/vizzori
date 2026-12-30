@@ -1,7 +1,7 @@
 import { isCommitSha, type CommitSha } from "../commit.ts";
 import { GitFailure } from "../process.ts";
 import { askGit, outputOf, type Snapshot } from "../snapshot.ts";
-import { closedAt, without, type ClosedFiles } from "./closed.ts";
+import { closedAt, patternsOf, without, type ClosedFiles } from "./closed.ts";
 import { parseDiff, parseList } from "./parse-diff.ts";
 
 /** What a branch did since it left the main one. */
@@ -72,7 +72,7 @@ export async function readChange(
 ): Promise<ReadChange> {
   const base = await commonCommit(head, from.base, signal);
   if (base === undefined) return { ok: false, reason: "no common commit" };
-  const { closed: patterns } = from;
+  const patterns = patternsOf(from.closed);
   const [before, after, diff, names] = await Promise.all([
     closedAt(head, base, patterns, signal),
     closedAt(head, head.commit, patterns, signal),
