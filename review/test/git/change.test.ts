@@ -381,6 +381,12 @@ describe("ARCH-NO-EXECUTION: a closed file that the change does not touch, and m
           .replaceAll(/^/gm, "    "),
       },
     ],
+    ["with a line after it", { "public.txt": `${secret}one more line\n` }],
+    [
+      "with the line ends of Windows",
+      { "public.txt": secret.replaceAll("\n", "\r\n") },
+    ],
+    ["half of it", { "public.txt": secret.slice(0, secret.length / 2) }],
     ["in place of what a small file held", { "small.txt": `#\n${secret}` }],
     ["at the end of a big file", { "big.txt": `${open}#\n${secret}` }],
     ["in a file that git calls binary", { "public.txt": `\0\n${secret}` }],
@@ -412,6 +418,27 @@ describe("ARCH-NO-EXECUTION: a closed file that the change does not touch, and m
     const [path = ""] = Object.keys(files).filter((one) => !/^keys/.test(one));
     expect(change.closed.files).toContain(path);
     expect(change.closedInDoubt).toBe(0);
+  });
+
+  test("also in a change too big for git to look for what moved", async () => {
+    const many = (folder: string): Files =>
+      Object.fromEntries(
+        Array.from({ length: 1_001 }, (_, at) => [`${folder}/${at}`, folder]),
+      );
+    const repository = makeRepository();
+    repository.write({ ...many("old"), "keys/customers.txt": secret });
+    const base = repository.commit();
+    repository.git("rm", "-r", "--quiet", "old");
+    repository.write({ ...many("new"), "public.txt": `${secret}more\n` });
+
+    const change = await changeOf(repository, base, repository.commit(), {
+      closed: ["keys"],
+    });
+
+    expect(JSON.stringify(change)).not.toContain("s3cret");
+    expect(change.closed.changed.map(({ path }) => path)).toEqual([
+      "public.txt",
+    ]);
   });
 
   test("what was open before the change stays open, however alike it is", async () => {
