@@ -174,7 +174,14 @@ test("ARCH-SINGLE-EGRESS: a key in an open file is hidden from both agents, and 
     "2 texts that look like a key were hidden from the model.",
   );
   const { record, text } = recordNamedIn(ended);
-  expect(record).toMatchObject({ maskedKeys: 2 });
+  expect(record).toMatchObject({
+    maskedKeys: 2,
+    masked: [
+      { path: "src/price.ts", side: "new", line: 1 },
+      { path: "src/old.ts", side: "new", line: 1 },
+    ],
+  });
+  expect(ended.out).toContain("They stand in: src/price.ts:1, src/old.ts:1");
   expect(text).not.toContain(token);
   expect(text).not.toContain(old);
 });

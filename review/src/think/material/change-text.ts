@@ -4,7 +4,7 @@ import type {
   DiffLine,
   ListedFile,
 } from "../../git/change/change.ts";
-import { CUT, type KeyMask } from "../../finding/clean/keys.ts";
+import { CUT, type KeyMask, type Masked } from "../../finding/clean/keys.ts";
 import { shownPath } from "../../git/path.ts";
 import { MAX_LINE_LENGTH, shorten } from "../tools/tool.ts";
 
@@ -104,7 +104,10 @@ function showLines(
   const lines = hunks
     .map((hunk) => {
       // Together: a key can go over many lines, and no line of it looks like one.
-      const texts = mask.hide(hunk.map(({ text }) => text).join("\n"), path);
+      const texts = mask.hide(hunk.map(({ text }) => text).join("\n"), {
+        path,
+        at: (index) => placeOf(hunk[index]),
+      });
       const hidden = texts.split("\n");
       return hunk
         .map((line, at) => showLine({ ...line, text: hidden[at] ?? "" }))
@@ -112,6 +115,15 @@ function showLines(
     })
     .join("\n\n[lines that did not change]\n\n");
   return lost + lines;
+}
+
+function placeOf(
+  line: DiffLine | undefined,
+): Pick<Masked, "side" | "line"> | undefined {
+  if (line === undefined) return undefined;
+  return line.kind === "removed"
+    ? { side: "old", line: line.old }
+    : { side: "new", line: line.new };
 }
 
 function showLine(line: DiffLine): string {

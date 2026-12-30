@@ -41,6 +41,7 @@ export type Told = Pick<
   | "selection"
   | "missing"
   | "maskedKeys"
+  | "masked"
   | "microDollars"
   | "costKnown"
   | "tookMs"
@@ -236,6 +237,9 @@ const TOLD: Check<Told> = atLeast<Told>({
   ),
   missing: maybe(listOf(MISSING)),
   maskedKeys: maybe(COUNT),
+  masked: maybe(
+    listOf(atLeast({ path: TEXT, side: oneOf(SIDES), line: WHOLE_NUMBER })),
+  ),
   microDollars: COUNT,
   costKnown: YES_OR_NO,
   tookMs: COUNT,

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Place } from "../finding.ts";
 import { hideKnown } from "./secret/known.ts";
 import { hideNamedValues } from "./secret/named.ts";
 import {
@@ -39,10 +40,24 @@ export function withoutKeys(text: string): string {
   return words(named(cutPrivateKeys(text, cut), cut), cut);
 }
 
-/** Hides what looks like a key from a model, and counts it. It keeps nothing of it. */
+/** A line of a file in which something was hidden. */
+export interface Masked {
+  readonly path: string;
+  readonly side: Place["side"];
+  readonly line: number;
+}
+
+/** The lines of some text, in the file they come from. */
+export interface From {
+  readonly path: string;
+  /** Without it the text is the whole file, after the change. */
+  readonly at?: (index: number) => Pick<Masked, "side" | "line"> | undefined;
+}
+
+/** Hides what looks like a key from a model, and counts it. It keeps nothing of it but its place. */
 export interface KeyMask {
-  /** For code. As many lines come out as went in, so every line keeps its number, and none goes in silence. The path says whether it is code at all. */
-  hide(text: string, path?: string): string;
+  /** For code. As many lines come out as went in, so every line keeps its number, and none goes in silence. */
+  hide(text: string, from: From): string;
   /**
    * For whole texts of ours, with names of files in them. It leaves words alone that only look like
    * chance, and every name that `keep` has heard of.
@@ -55,7 +70,12 @@ export interface KeyMask {
   keep(name: string): string;
   /** How many different ones there were. */
   count(): number;
+  /** Each line with one of them, once. For a key of many lines, the first. */
+  places(): readonly Masked[];
 }
+
+/** Nobody reads a longer list, and a record holds it. */
+const MOST_PLACES = 1_000;
 
 export function startMask(): KeyMask {
   const seen = new Set<string>();
@@ -63,12 +83,27 @@ export function startMask(): KeyMask {
     seen.add(createHash("sha256").update(key).digest("base64"));
     return CUT;
   };
-  const known = (text: string, path = ""): string =>
-    named(hidePrivateKeys(text, cut), cut, SETTINGS.test(path));
+  const known = (text: string): string =>
+    named(hidePrivateKeys(text, cut), cut);
+  const places = new Map<string, Masked>();
+  const note = (line: number, { path, at }: From): void => {
+    const place =
+      at === undefined ? { side: "new" as const, line: line + 1 } : at(line);
+    if (place !== undefined && places.size < MOST_PLACES)
+      places.set(`${place.side} ${place.line} ${path}`, { path, ...place });
+  };
   /** Only those that would not stay by themselves. */
   const kept = new Set<string>();
   return {
-    hide: (text, path) => words(known(text, path), cut),
+    hide: (text, from) => {
+      const open = hidePrivateKeys(text, cut);
+      const inSettings = SETTINGS.test(from.path);
+      const hidden = words(named(open, cut, inSettings), cut);
+      const changed = changedLines(text, open);
+      for (const line of changed) if (!changed.has(line - 1)) note(line, from);
+      for (const line of changedLines(open, hidden)) note(line, from);
+      return hidden;
+    },
     hideNamed: (text) =>
       kept.size === 0
         ? known(text)
@@ -81,7 +116,17 @@ export function startMask(): KeyMask {
       return name;
     },
     count: () => seen.size,
+    places: () => [...places.values()],
   };
+}
+
+/** As many lines come out as went in, so they can be compared one by one. */
+function changedLines(before: string, after: string): ReadonlySet<number> {
+  if (before === after) return new Set();
+  const lines = after.split("\n");
+  return new Set(
+    before.split("\n").flatMap((line, at) => (line === lines[at] ? [] : [at])),
+  );
 }
 
 /** The longer ones first: one name may begin another. */

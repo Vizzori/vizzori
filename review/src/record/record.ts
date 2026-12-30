@@ -4,6 +4,7 @@ import type {
   Selected,
   Verdict,
 } from "../finding/finding.ts";
+import type { Masked } from "../finding/clean/keys.ts";
 import type { Missing } from "../finding/missing.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import type { CommitSha } from "../git/commit.ts";
@@ -54,6 +55,8 @@ export interface RunRecord {
    * nowhere. Records from before 2026-12-31 do not say it.
    */
   readonly maskedKeys?: number | undefined;
+  /** Where they stand. Records from before 2026-12-31 do not say it. */
+  readonly masked?: readonly Masked[] | undefined;
   readonly attempts: readonly Attempt[];
   readonly tokens: Tokens;
   readonly microDollars: number;

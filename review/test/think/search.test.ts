@@ -89,3 +89,31 @@ test("search shows the first matches and says that there are more", async () => 
   expect(wide.text).toContain("wide.js:1: xxx");
   expect(wide.text).toContain("[706 more characters]");
 });
+
+test("ARCH-SINGLE-EGRESS: a search shows no more of a password than the file itself, when its name stands a line above", async () => {
+  const repository = makeRepository();
+  repository.write({
+    "src/a.ts":
+      'connect({\n  password:\n    "correct-horse-battery",\n  user: "correct" });\n',
+    "deploy/b.yaml": "- name: DB_PASSWORD\n  value: correct-staple\n",
+  });
+  const call = await toolsAt(repository.folder, repository.commit());
+
+  expect((await call("search", { pattern: "correct" })).text).toBe(
+    [
+      "deploy/b.yaml:2:   value: [looks like a key]",
+      'src/a.ts:3:     "[looks like a key]",',
+      'src/a.ts:4:   user: "correct" });',
+    ].join("\n"),
+  );
+});
+
+test("ARCH-SINGLE-EGRESS: a search names a line of a file that is too large to look through, and does not show it", async () => {
+  const repository = makeRepository();
+  repository.write({ "big.sql": `${"x\n".repeat(2_600_000)}needle\n` });
+  const call = await toolsAt(repository.folder, repository.commit());
+
+  expect((await call("search", { pattern: "needle" })).text).toMatch(
+    /^big\.sql:2600001: \[not shown here: too much/,
+  );
+});

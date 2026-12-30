@@ -60,7 +60,7 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
           );
         case "link": {
           const content = await readObject(snapshot, entry, signal);
-          const target = reach.mask.hide(content.toString("utf8"));
+          const target = reach.mask.hide(content.toString("utf8"), { path });
           return yes(
             `${name} is a symbolic link. It is not followed. Its target:\n${shorten(target, MAX_LINE_LENGTH)}`,
           );
@@ -76,7 +76,7 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
             );
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
-          const text = reach.mask.hide(content.toString("utf8"), path);
+          const text = reach.mask.hide(content.toString("utf8"), { path });
           const known = isUtf8(content)
             ? name
             : `${name}, which is not UTF-8: where \uFFFD stands, a character cannot be read`;

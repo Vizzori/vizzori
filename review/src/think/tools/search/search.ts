@@ -1,8 +1,14 @@
-import { type RepoPath, ROOT, shownPath, toRepoPath } from "../../git/path.ts";
-import { searchText } from "../../git/search.ts";
-import { findEntry, type Snapshot } from "../../git/snapshot.ts";
-import { absent, BAD_PATH, closed, type Reach } from "./answers.ts";
-import { defineTool, shorten, type Tool } from "./tool.ts";
+import {
+  type RepoPath,
+  ROOT,
+  shownPath,
+  toRepoPath,
+} from "../../../git/path.ts";
+import { searchText } from "../../../git/search.ts";
+import { findEntry, type Snapshot } from "../../../git/snapshot.ts";
+import { foundLines } from "./found-lines.ts";
+import { absent, BAD_PATH, closed, type Reach } from "../answers.ts";
+import { defineTool, shorten, type Tool } from "../tool.ts";
 
 const MAX_MATCHES = 100;
 const MAX_LINE_LENGTH = 300;
@@ -79,12 +85,12 @@ export function searchTool(snapshot: Snapshot, reach: Reach): Tool {
               ok: true,
               text: ["Nothing found.", ...notSearched(under)].join("\n"),
             };
-          const lines = found.matches
-            .slice(0, MAX_MATCHES)
-            .map(
-              ({ path, line, text }) =>
-                `${reach.mask.keep(shownPath(path))}:${line}: ${shorten(reach.mask.hide(text.replace(/\r$/, "")), MAX_LINE_LENGTH)}`,
-            );
+          const matches = found.matches.slice(0, MAX_MATCHES);
+          const texts = await foundLines(snapshot, matches, reach.mask, signal);
+          const lines = matches.map(
+            ({ path, line }, at) =>
+              `${reach.mask.keep(shownPath(path))}:${line}: ${shorten(texts[at] ?? "", MAX_LINE_LENGTH)}`,
+          );
           if (found.cut || found.matches.length > MAX_MATCHES) {
             lines.push(
               "There are more matches. Narrow the pattern or give a path.",

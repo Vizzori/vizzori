@@ -226,7 +226,8 @@ function nothingToReview({ settings, files }: Told): string {
 
 /** What the reader has to know about the result besides the findings. */
 function notes(record: Told): string {
-  const { settings, files, findings, dropped, maskedKeys = 0 } = record;
+  const { settings, files, findings, dropped } = record;
+  const { maskedKeys = 0, masked = [] } = record;
   const { closed = [], closedAsked = [] } = files;
   const read = new Set(files.read);
   const notRead = files.changed.filter((path) => !read.has(path));
@@ -254,6 +255,13 @@ function notes(record: Told): string {
     maskedKeys === 0
       ? ""
       : `${count(maskedKeys, "text")} that ${maskedKeys === 1 ? "looks" : "look"} like a key ${were(maskedKeys)} hidden from the model.`,
+    named(
+      "They stand in",
+      masked.map(
+        ({ path, side, line }) =>
+          `${path}:${line}${side === "old" ? " before the change" : ""}`,
+      ),
+    ),
   ]
     .filter((line) => line !== "")
     .join("\n");

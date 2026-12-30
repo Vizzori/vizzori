@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { startMask, withoutKeys } from "../../src/finding/clean/keys.ts";
 
 const CUT = "[looks like a key]";
+const CODE = { path: "src/a.ts" };
 
 /** Put together here, so that no scanner takes this file for a leak. */
 const random = (length: number): string =>
@@ -15,7 +16,7 @@ const PEM = [
 ].join("\n");
 
 test("ARCH-SINGLE-EGRESS: a key over many lines is hidden, and every other line keeps its number", () => {
-  const hidden = startMask().hide(`one\n${PEM}\nlast`);
+  const hidden = startMask().hide(`one\n${PEM}\nlast`, CODE);
 
   const [begin, , , end] = PEM.split("\n");
   expect(hidden.split("\n")).toEqual(["one", begin, CUT, CUT, end, "last"]);
@@ -32,7 +33,7 @@ test("ARCH-SINGLE-EGRESS: a key is hidden in every form a program writes it in",
     // Somebody cut it off.
     [begin, LINE, LINE, last].join("\n"),
   ]) {
-    const hidden = startMask().hide(key);
+    const hidden = startMask().hide(key, CODE);
     expect(hidden).toContain(CUT);
     expect(hidden).not.toContain(LINE.slice(0, 12));
     expect(hidden).not.toContain(last);
@@ -49,13 +50,13 @@ test("ARCH-SINGLE-EGRESS: code between the two marks of a key stays, so nobody h
     'const end = "-----END PRIVATE KEY-----";',
   ].join("\n");
 
-  expect(startMask().hide(code)).toBe(code);
+  expect(startMask().hide(code, CODE)).toBe(code);
   expect(startMask().hideNamed(code)).toBe(code);
   expect(withoutKeys(code)).toContain("await exec(request.body.command);");
 });
 
 test("ARCH-SINGLE-EGRESS: the middle of a key is hidden where nobody sees its beginning", () => {
-  expect(startMask().hide(`  "${LINE}",\n  "${LINE}==" +`)).toBe(
+  expect(startMask().hide(`  "${LINE}",\n  "${LINE}==" +`, CODE)).toBe(
     `  "${CUT}",\n  "${CUT}" +`,
   );
 });
@@ -142,7 +143,7 @@ test.each([
   (path, text, secret) => {
     const mask = startMask();
 
-    expect(mask.hide(text, path)).toBe(text.replace(secret, CUT));
+    expect(mask.hide(text, { path })).toBe(text.replace(secret, CUT));
     expect(mask.count()).toBe(1);
   },
 );
@@ -186,19 +187,38 @@ test.each([
   ["go.sum", `example.com/a v1.0.0 h1:${random(43)}=`],
   ["requirements.txt", `a==1 --hash=sha256:${"3f9a1c7e5b2d8f60".repeat(4)}`],
 ])("ARCH-SINGLE-EGRESS: in %s nothing is hidden: %s", (path, text) => {
-  expect(startMask().hide(text, path)).toBe(text);
+  expect(startMask().hide(text, { path })).toBe(text);
 });
 
 test("ARCH-SINGLE-EGRESS: different keys are counted once each, and hiding twice changes nothing", () => {
   const mask = startMask();
   const text = `const token = "correct-horse";\nsend("ghp_${random(36)}");`;
 
-  const once = mask.hide(text);
+  const once = mask.hide(text, CODE);
 
   expect(mask.count()).toBe(2);
-  expect(mask.hide(once)).toBe(once);
-  mask.hide(text);
+  expect(mask.hide(once, CODE)).toBe(once);
+  mask.hide(text, CODE);
   expect(mask.count()).toBe(2);
+});
+
+test("ARCH-SINGLE-EGRESS: each key is named by its line, and one of many lines by its first", () => {
+  const mask = startMask();
+  const text = `one\n${PEM}\nconst token = "correct-horse";\nconst token = "correct-horse";`;
+
+  mask.hide(text, { path: "a.ts" });
+  mask.hide(text, { path: "a.ts" });
+  mask.hide('x\nconst token = "battery-staple";', {
+    path: "b.ts",
+    at: (index) => ({ side: "old", line: index + 40 }),
+  });
+
+  expect(mask.places()).toEqual([
+    { path: "a.ts", side: "new", line: 3 },
+    { path: "a.ts", side: "new", line: 6 },
+    { path: "a.ts", side: "new", line: 7 },
+    { path: "b.ts", side: "old", line: 41 },
+  ]);
 });
 
 test("a name of a file that looks like chance stays in a text of ours", () => {
@@ -247,7 +267,7 @@ test.each([
     // The work and not the clock: that one goes on while other programs have the processor.
     const before = process.cpuUsage();
 
-    startMask().hide(long);
+    startMask().hide(long, CODE);
     withoutKeys(long);
 
     expect(process.cpuUsage(before).user).toBeLessThan(4_000_000);
@@ -260,7 +280,7 @@ test("a large file is looked through quickly", () => {
   const long = "x".repeat(2_000_000);
   const started = performance.now();
 
-  startMask().hide(code.repeat(60_000) + long);
+  startMask().hide(code.repeat(60_000) + long, CODE);
 
   expect(performance.now() - started).toBeLessThan(5_000);
 });
