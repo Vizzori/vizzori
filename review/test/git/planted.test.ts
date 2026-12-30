@@ -93,6 +93,57 @@ test.skipIf(WINDOWS)(
   },
 );
 
+/** `C:\\a` as somebody on the network names it, here through this computer itself. */
+const onNetwork = (path: string, host = "\\\\localhost\\"): string =>
+  `${host}${path.replace(":", "$")}`;
+
+test.skipIf(!WINDOWS)(
+  "ARCH-NO-EXECUTION: a git in the repository does not run under a network name of this computer (only on Windows: it has such names)",
+  async () => {
+    const desk = await deskWith([]);
+    const { folder } = desk.repository;
+    const bin = join(folder, "node_modules", ".bin");
+    plant(bin, folder);
+    const review = (path: string) =>
+      start(["review", ...BRANCHES], {
+        folder,
+        environment: { ...desk.environment, PATH: path },
+      }).ended;
+
+    for (const named of [
+      onNetwork(bin),
+      onNetwork(bin, "//127.0.0.1/"),
+      onNetwork(bin, "\\\\?\\UNC\\localhost\\"),
+      `"${onNetwork(bin)}"`,
+    ]) {
+      expect(findGit(`${named}${delimiter}${PATH}`, folder)).toEqual(
+        findGit(PATH, folder),
+      );
+    }
+    const { code, err } = await review(onNetwork(bin));
+
+    expect(existsSync(join(folder, "ran"))).toBe(false);
+    expect(code).toBe(1);
+    expect(err).toContain("a git at a network path is not used");
+  },
+);
+
+test.skipIf(!WINDOWS)(
+  "ARCH-NO-EXECUTION: no git from the network is used, wherever it lies (only on Windows: it has such names)",
+  async () => {
+    const desk = await deskWith([]);
+    const bin = join(desk.records, "..", "bin");
+    plant(bin);
+
+    expect(findGit(onNetwork(bin), desk.repository.folder)).toEqual({
+      file: undefined,
+      searchPath: "",
+    });
+    // This one is no network path. It only looks like one.
+    expect(findGit(`\\\\?\\${bin}`, desk.repository.folder).file).toBeDefined();
+  },
+);
+
 test("a folder that is no repository may be above the only git", async () => {
   const desk = await deskWith([]);
   const home = join(desk.records, "..");

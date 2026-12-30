@@ -24,13 +24,19 @@ export interface FoundGit {
  *
  * For the same reason a place on the PATH does not count when it depends on the current folder, or
  * lies in the repository there, such as `node_modules/.bin`. Git gets the PATH without them, too.
+ *
+ * Nor does a network path: it can be another name for a folder of this computer, and only the other side
+ * knows for which.
  */
 export function findGit(searchPath: string, currentFolder: string): FoundGit {
   const current = realPathOf(currentFolder) ?? resolve(currentFolder);
   const repository = repositoryAround(current);
   const isSafe = (path: string): boolean => {
+    // As it is written, too: to ask for the real one is to call that other computer.
+    if (isOnNetwork(path)) return false;
     const real = realPathOf(path);
-    if (real === undefined || real === current) return false;
+    if (real === undefined || real === current || isOnNetwork(real))
+      return false;
     return repository === undefined || !liesIn(repository, real);
   };
   const places = searchPath
@@ -57,9 +63,31 @@ function repositoryAround(folder: string): string | undefined {
   return above === folder ? undefined : repositoryAround(above);
 }
 
+/** `\\server\share`. With `\\?\C:\` begins a path of this computer. */
+const isOnNetwork = (path: string): boolean =>
+  WINDOWS && /^[\\/]{2}(?![?.][\\/][a-z]:)/i.test(path);
+
 function liesIn(folder: string, path: string): boolean {
   const way = relative(folder, path);
-  return !isAbsolute(way) && !/^\.\.(?:[\\/]|$)/.test(way);
+  if (!isAbsolute(way) && !/^\.\.(?:[\\/]|$)/.test(way)) return true;
+  // A folder can be mounted at a second place, and both of its names are real.
+  const same = identityOf(folder);
+  return (
+    same !== undefined && foldersTo(path).some((at) => identityOf(at) === same)
+  );
+}
+
+function foldersTo(path: string): readonly string[] {
+  const above = dirname(path);
+  return above === path ? [path] : [path, ...foldersTo(above)];
+}
+
+/** Undefined where the disk gives its files no numbers. */
+function identityOf(path: string): string | undefined {
+  const found = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return found === undefined || found.ino === 0n
+    ? undefined
+    : `${found.dev} ${found.ino}`;
 }
 
 function isProgram(file: string): boolean {

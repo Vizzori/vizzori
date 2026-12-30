@@ -68,7 +68,7 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
     return Promise.reject(
       new GitFailure(
         "git did not start",
-        "there is none on the PATH, or only one in the repository of the current folder, which may come from the code under review",
+        "there is none on the PATH, or only one in the repository of the current folder, which may come from the code under review; a git at a network path is not used",
       ),
     );
   const timeout = AbortSignal.timeout(call.program.timeLimitMs);
