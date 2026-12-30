@@ -119,30 +119,18 @@ test("the command line lowers the limit of the settings, and never raises it", a
   });
 });
 
-const refused: readonly (readonly [string, Files | "link", RegExp])[] = [
+const refused: readonly (readonly [string, Files, RegExp])[] = [
   ["a mistake in them", bugs("mode: maybe"), /line 3: .*bugs\.mode must be/],
   [
     "a file with another ending",
     { ".vizzori/review.yml": "version: 1\n" },
     /\.vizzori\/review\.yml: .*must be called review\.yaml/,
   ],
-  ["a link in their place", "link", /review\.yaml: .*is no file/],
-  [
-    "far too much of them",
-    { [SETTINGS]: `# ${"x".repeat(70_000)}\n` },
-    /review\.yaml: .*too large/,
-  ],
 ];
 test.each(refused)(
   "RULES-REVIEWERS: with %s in place of settings, those of the release count, and the person hears why",
   async (_name, files, why) => {
-    const repository = divides(files === "link" ? {} : files);
-    if (files === "link") {
-      repository.write({ ".vizzori/other.yaml": "version: 1\n" });
-      repository.link(SETTINGS, "other.yaml");
-      repository.commit();
-    }
-    const desk = await deskWith([findings()], repository);
+    const desk = await deskWith([findings()], divides(files));
 
     const ended = await desk.review();
 
@@ -158,6 +146,38 @@ test.each(refused)(
     const asked = await explain(desk.repository.folder);
     expect(asked.code).toBe(1);
     expect(asked.err).toMatch(why);
+  },
+);
+
+test.each<readonly [string, Files | "link", RegExp]>([
+  ["a link in their place", "link", /review\.yaml: .*is no file/],
+  [
+    "far too much of them",
+    { [SETTINGS]: `# ${"x".repeat(70_000)}\n` },
+    /review\.yaml: .*too large/,
+  ],
+  [
+    "closed paths that nobody can read",
+    { [SETTINGS]: "version: 1\nclosedPaths: src/**\n" },
+    /closed cannot be read, in line 2 of the settings/,
+  ],
+])(
+  "RULES-REVIEWERS: with %s nobody knows which files are closed, so nothing goes to a model",
+  async (_name, files, why) => {
+    const repository = divides(files === "link" ? {} : files);
+    if (files === "link") {
+      repository.write({ ".vizzori/other.yaml": "version: 1\n" });
+      repository.link(SETTINGS, "other.yaml");
+      repository.commit();
+    }
+    const desk = await deskWith([], repository);
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toContain("The review did not happen: which files are closed");
+    expect(err).toMatch(why);
+    expect(desk.run.requests()).toEqual([]);
   },
 );
 

@@ -9,7 +9,7 @@ import { patiently, type HostProblem, type Patience } from "../host/request.ts";
 import type { Release } from "../reviewer/release.ts";
 import {
   lastGoodSettings,
-  type SettingsInUse,
+  type Usable,
 } from "./settings/repository/last-good.ts";
 import { goesThere, hasLabel } from "./settings/repository/wishes.ts";
 
@@ -18,7 +18,7 @@ export type Collected =
       readonly ok: true;
       readonly head: Snapshot;
       readonly base: CommitSha;
-      readonly settings: SettingsInUse;
+      readonly settings: Usable;
       /** Somebody asked for no review, with the label of the settings. */
       readonly skipped: boolean;
       readonly fromFork: boolean;
@@ -32,7 +32,9 @@ export type NotCollected =
   | { readonly kind: "other branch"; readonly branch: string }
   /** Somebody pushed in the meantime, each time it was read. */
   | { readonly kind: "head gone" }
-  | { readonly kind: "no code"; readonly detail: string };
+  | { readonly kind: "no code"; readonly detail: string }
+  /** It is not known which files are closed. */
+  | { readonly kind: "no settings"; readonly problem: string };
 
 export interface Around {
   readonly state: string;
@@ -89,6 +91,10 @@ export async function collect(
     // choose a base from the time when the reviewer was off.
     const from = { ...snapshot, commit: main };
     const settings = await lastGoodSettings(from, release, signal);
+    if (!settings.ok) {
+      onHead(head);
+      return missing({ kind: "no settings", problem: settings.problem });
+    }
     const { wishes } = settings;
     if (baseBranch !== mainBranch && !goesThere(baseBranch, wishes))
       return missing({ kind: "other branch", branch: baseBranch });

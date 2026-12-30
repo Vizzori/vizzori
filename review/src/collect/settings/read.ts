@@ -4,6 +4,10 @@ import type { Release } from "../../reviewer/release.ts";
 import type { Reviewer } from "../../reviewer/reviewer.ts";
 import { readSettingsFile, SETTINGS_FILE } from "./file.ts";
 import { withEntries } from "./merge.ts";
+import {
+  closedPathsIn,
+  type ClosedPathsRead,
+} from "./repository/closed-paths.ts";
 import { NO_WISHES, type Wishes } from "./repository/wishes.ts";
 
 export type SettingsRead =
@@ -16,9 +20,14 @@ export type SettingsRead =
   | {
       readonly ok: false;
       readonly problem: string;
+      /** What it closes all the same. */
+      readonly closed: ClosedPathsRead;
     };
 
 const MAX_BYTES = 64_000;
+
+/** Nobody has looked into the file. */
+const NOBODY_KNOWS: ClosedPathsRead = { ok: false, line: undefined };
 
 /** Every one reads the change anew and is paid for itself. */
 const MOST_ON = 4;
@@ -29,8 +38,13 @@ export async function readSettings(
   release: Release,
   signal: AbortSignal,
 ): Promise<SettingsRead> {
-  const refused = (path: string, what: string): SettingsRead => ({
+  const refused = (
+    path: string,
+    what: string,
+    closed: ClosedPathsRead = NOBODY_KNOWS,
+  ): SettingsRead => ({
     ok: false,
+    closed,
     // Its whole name would be taken for a key and cut out of a message.
     problem: `the settings at commit ${at.commit.slice(0, 12)} cannot be used.\n${path}: ${what}`,
   });
@@ -43,9 +57,13 @@ export async function readSettings(
     const other = entries.find(({ path: name }) =>
       /\/review\.ya?ml$/i.test(name),
     );
-    return other === undefined
-      ? { ok: true, reviewers: release.reviewers, wishes: NO_WISHES }
-      : refused(other.path, "the file must be called review.yaml");
+    if (other === undefined)
+      return { ok: true, reviewers: release.reviewers, wishes: NO_WISHES };
+    const closed =
+      other.kind === "file" && other.bytes <= MAX_BYTES
+        ? closedPathsIn((await readObject(at, other, signal)).toString("utf8"))
+        : NOBODY_KNOWS;
+    return refused(other.path, "the file must be called review.yaml", closed);
   }
   if (file.kind !== "file") return refused(SETTINGS_FILE, "it is no file");
   if (file.bytes > MAX_BYTES)
@@ -56,7 +74,11 @@ export async function readSettings(
   const text = (await readObject(at, file, signal)).toString("utf8");
   const read = readSettingsFile(text, release);
   if (!read.ok)
-    return refused(`${SETTINGS_FILE}, line ${read.line}`, read.problem);
+    return refused(
+      `${SETTINGS_FILE}, line ${read.line}`,
+      read.problem,
+      closedPathsIn(text),
+    );
   const { reviewers: wanted, wishes, closedPaths } = read;
   const reviewers = withEntries(
     release,
@@ -68,6 +90,7 @@ export async function readSettings(
     ? refused(
         SETTINGS_FILE,
         `${on.length} reviewers are on, and at most ${MOST_ON} may be`,
+        { ok: true, paths: closedPaths },
       )
     : { ok: true, reviewers, wishes };
 }

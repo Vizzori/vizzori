@@ -139,6 +139,7 @@ function inPublic(why: NotCollected): string {
       return "its code cannot be fetched.";
     case "not open":
     case "head gone":
+    case "no settings":
     case "other branch":
       return whyNotCollected(why);
   }
@@ -154,6 +155,8 @@ function whyNotCollected(why: NotCollected): string {
       return `it goes to ${showInvisible(why.branch)}, and that is neither the main branch nor one of the "branches" in ${SETTINGS_FILE}.`;
     case "head gone":
       return "its head changed while it was read. The same command reads the new one.";
+    case "no settings":
+      return why.problem;
     case "no code":
       return `its code cannot be fetched.\n${why.detail}`;
   }

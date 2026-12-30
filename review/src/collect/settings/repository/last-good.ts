@@ -3,10 +3,17 @@ import { askGit, outputOf, type Snapshot } from "../../../git/snapshot.ts";
 import type { Release } from "../../../reviewer/release.ts";
 import type { Reviewer } from "../../../reviewer/reviewer.ts";
 import { SETTINGS_FILE } from "../file.ts";
+import { withClosed } from "../merge.ts";
 import { readSettings } from "../read.ts";
 import { NO_WISHES, type Wishes } from "./wishes.ts";
 
-export interface SettingsInUse {
+export type SettingsInUse =
+  | Usable
+  /** Nobody knows which files are closed, so no review may happen. */
+  | { readonly ok: false; readonly problem: string };
+
+export interface Usable {
+  readonly ok: true;
   /** At least one. Some may be off. */
   readonly reviewers: readonly Reviewer[];
   readonly wishes: Wishes;
@@ -21,6 +28,9 @@ const MOST_VERSIONS = 50;
  * The settings at this commit. When they cannot be read, the last ones before it that can: a slip of
  * the pen on the main branch shall neither stop all reviews nor turn on a reviewer that was off. When
  * there never were any, those of the release.
+ *
+ * What the newest file closes counts all the same, as far as it can be read. When that is not certain,
+ * there are no settings: a slip must not open a file that somebody closed.
  */
 export async function lastGoodSettings(
   at: Snapshot,
@@ -29,13 +39,25 @@ export async function lastGoodSettings(
 ): Promise<SettingsInUse> {
   const newest = await readSettings(at, release, signal);
   if (newest.ok) return { ...newest, mistake: undefined };
-  const { problem: mistake } = newest;
+  const { problem: mistake, closed } = newest;
+  if (!closed.ok) return { ok: false, problem: notKnown(closed.line, mistake) };
+  const used = (settings: Pick<Usable, "reviewers" | "wishes">): Usable => ({
+    ok: true,
+    wishes: settings.wishes,
+    reviewers: withClosed(settings.reviewers, closed.paths, {
+      from: "settings file",
+    }),
+    mistake,
+  });
   for (const commit of await versionsBefore(at, signal)) {
     const older = await readSettings({ ...at, commit }, release, signal);
-    if (older.ok) return { ...older, mistake };
+    if (older.ok) return used(older);
   }
-  return { reviewers: release.reviewers, wishes: NO_WISHES, mistake };
+  return used({ reviewers: release.reviewers, wishes: NO_WISHES });
 }
+
+const notKnown = (line: number | undefined, mistake: string): string =>
+  `which files are closed cannot be read${line === undefined ? "" : `, in line ${line} of the settings`}. So nothing goes to a model.\n${mistake}`;
 
 /** The commits of this branch that changed them, the newest first. */
 async function versionsBefore(

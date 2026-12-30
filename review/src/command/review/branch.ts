@@ -38,6 +38,7 @@ export function reviewBranch(
     const { head, base } = sides;
     const from = { ...repository, commit: base };
     const settings = await lastGoodSettings(from, release, cancel);
+    if (!settings.ok) return didNotHappen(settings.problem);
     if (settings.mistake !== undefined)
       surroundings.tell(olderSettings(settings.mistake));
     const picked = pick(settings.reviewers, options);

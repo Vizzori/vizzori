@@ -64,20 +64,35 @@ export function withEntries(
       ),
     );
   }
-  return [...named.values()].map(({ definition, sources }) => ({
-    definition: {
-      ...definition,
-      closedPaths: [...definition.closedPaths, ...closedPaths],
-    },
+  const all = [...named.values()].map(({ definition, sources }) => ({
+    definition,
     sources: {
       ...sources,
       ...(whose.from === "settings file" ? { file: whose.commit } : {}),
-      closedPaths: [
-        ...sources.closedPaths,
-        ...closedPaths.map((): Source => ({ from: whose.from })),
-      ],
     },
   }));
+  return withClosed(all, closedPaths, { from: whose.from });
+}
+
+/** The same reviewers, with more files that none of them may see. */
+export function withClosed(
+  reviewers: readonly Reviewer[],
+  paths: readonly string[],
+  source: Source,
+): readonly Reviewer[] {
+  return reviewers.map(({ definition, sources }) => {
+    const more = paths.filter((one) => !definition.closedPaths.includes(one));
+    return {
+      definition: {
+        ...definition,
+        closedPaths: [...definition.closedPaths, ...more],
+      },
+      sources: {
+        ...sources,
+        closedPaths: [...sources.closedPaths, ...more.map(() => source)],
+      },
+    };
+  });
 }
 
 /** What was there first, then the entry, then the ceilings of the release. */

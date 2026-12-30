@@ -268,7 +268,8 @@ reviewers:
 - **The label skips the next reviews,** and the message says so. Everybody who may set a label can do that.
 - **When you compare two branches yourself,** the file of the base counts.
 - **A mistake in it stops nothing.** The last file on the main branch that could be read counts, or the values
-  above when there never was one, and the message names the line. No part of a file with a mistake is used.
+  above when there never was one, and the message names the line. Of a file with a mistake only its
+  `closedPaths` are used: what they close is closed. When they cannot be read, no review happens.
 - **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files, such as
   `package-lock.json` and `go.sum`, and generated ones stay out, whatever the file says.
 

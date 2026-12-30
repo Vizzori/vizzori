@@ -174,6 +174,48 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(desk.message()).toContain("settings of the release");
   });
 
+  test("RULES-REVIEWERS: a refused file opens nothing, and closes what it names", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      [findings()],
+      divides(
+        { [SETTINGS]: 'closedPaths: ["customers/**"]\n' },
+        { "customers/a.ts": "A1\n", "new/b.ts": "B1\n", ".env": "C1\n" },
+      ),
+    );
+    onMain(desk, {
+      [SETTINGS]: 'closedPaths: ["!**/.env", "new/**"]\nskip: 1\n',
+    });
+
+    expect((await desk.review()).code).toBe(0);
+
+    const sent = JSON.stringify(desk.run.requests());
+    for (const text of ["A1", "B1", "C1"]) expect(sent).not.toContain(text);
+    const message = unbroken(desk.message());
+    expect(message).toMatch(
+      /Closed, so no model saw it: (?=.*customers\/a\.ts)(?=.*new\/b\.ts)(?=.*\.env)/,
+    );
+    expect(message).toContain(`${SETTINGS}, line `);
+  });
+
+  test("RULES-REVIEWERS: closed paths nobody can read stop the review, and the message names the line", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      [],
+      divides({}, { "test/a.ts": "1\n", ".husky/pre-push": "exit 0\n" }),
+    );
+    onMain(desk, { [SETTINGS]: "version: 1\nclosedPaths: customers\n" });
+
+    expect((await desk.review()).code).toBe(1);
+
+    const message = onlySaid(desk);
+    expect(message).toContain("**vizzori: the review did not happen.**");
+    expect(unbroken(message)).toContain(
+      "which files are closed cannot be read, in line 2 of the settings",
+    );
+    expect(message).toContain("**Changed the check.**");
+  });
+
   test("RULES-REVIEWERS: a slip does not turn on a reviewer that was off", async () => {
     const desk = await pullRequestDesk(name, [], divides(bugs("mode: off")));
     onMain(desk, bugs("mode: of"));
