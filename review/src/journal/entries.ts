@@ -31,11 +31,17 @@ function written(called: string, pattern: RegExp): Check<string> {
 /**
  * Entries cannot be deleted, so nothing gets in that somebody may have to delete: no key, no name of a
  * file, no code, no sentence of an agent. These patterns let through what our own programs write, and
- * not more: a key has capital letters, or an underscore, or a longer row of letters and digits.
+ * not more: a key has capital letters, or an underscore, or letters and digits in turns.
  */
-const WORD_ALONE = "[a-z]{1,24}(?:-[a-z0-9]{1,12}){0,3}";
-/** A word, a letter with its number, or the identity of a finding. One of its parts has a number more. */
-const ONE_OF_SEVERAL = `(?:${WORD_ALONE}|[a-z]\\d{1,6}|[0-9a-f]{32})(?:\\.\\d{1,4})?`;
+const PART = String.raw`(?:[a-z]{1,24}\d{0,4}|\d{1,4})`;
+const WORD_ALONE = `[a-z]{1,24}(?:-${PART}){0,3}`;
+/**
+ * A finding: a letter with its number, or its identity. That is 32 hexadecimal digits, and many a key is,
+ * too. So our own programs write `f-` before it, as `p-` before the id of a person.
+ */
+const FINDING = String.raw`(?:[a-z]\d{1,6}|f-[0-9a-f]{32})`;
+/** A name of the settings, or a finding. One of its parts has a number more. */
+const ONE_OF_SEVERAL = String.raw`(?:${WORD_ALONE}|${FINDING})(?:\.\d{1,4})?`;
 const NAME = written(
   "a short word in small letters",
   new RegExp(`^${WORD_ALONE}$`),
@@ -43,6 +49,11 @@ const NAME = written(
 const ITEM = written(
   "a short word in small letters, or the identity of a finding",
   new RegExp(`^${ONE_OF_SEVERAL}$`),
+);
+/** What a step hands on or leaves out is no word: the name of a file can be one. */
+const FOUND = written(
+  "a letter and a number, or the identity of a finding",
+  new RegExp(String.raw`^${FINDING}(?:\.\d{1,4})?$`),
 );
 const BRANCH = written(
   "the name of a step or of a branch",
@@ -58,7 +69,7 @@ const TASK = written(
 );
 const RECORD = written(
   "the name of a record, such as T42-look-bugs-1",
-  /^T[1-9]\d{0,9}(?:-[a-z0-9]{1,32}){1,6}$/,
+  new RegExp(`^T[1-9]\\d{0,9}(?:-(?:${PART}|${FINDING})){1,6}$`),
 );
 const WORDS = written("a few plain words", /^[a-z][a-z ,-]{0,79}$/);
 const PERSON = written("the id of a person", /^p-[0-9a-f]{32}$/);
@@ -68,7 +79,7 @@ const HOST = written(
 );
 const REPOSITORY = written(
   "the identifier of a repository",
-  /^[0-9a-f-]{1,40}$/,
+  /^(?:\d{1,20}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/,
 );
 const SUBJECT = written(
   "a word and a number, such as pull-42",
@@ -77,7 +88,7 @@ const SUBJECT = written(
 const VERSION = written("a hash", /^[0-9a-f]{1,64}$/);
 const SHA256 = written("a hash of 64 digits", /^[0-9a-f]{64}$/);
 
-const AMOUNT: Check<number> = {
+export const AMOUNT: Check<number> = {
   called: "a whole number, zero or more",
   holds: (value): value is number =>
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
@@ -118,14 +129,30 @@ function variantOf<T>(
   };
 }
 
+/** In characters. A thousand findings need a fifth of it. */
+const MOST_OF_AN_OUTCOME = 500_000;
+
+/** What nobody could read again in time would keep every task of the core from being opened. */
+function notTooBig<T>(check: Check<T>): Check<T> {
+  return {
+    ...check,
+    called: `${check.called}, with at most ${MOST_OF_AN_OUTCOME} characters`,
+    holds: (value): value is T =>
+      check.holds(value) && JSON.stringify(value).length <= MOST_OF_AN_OUTCOME,
+  };
+}
+
 type Ended<Status> = Extract<Outcome, { readonly status: Status }>;
 
 type OfKind<Kind> = Extract<Entry, { readonly kind: Kind }>;
 
 type ObjectOf = <T>(shape: Shape<T>) => Check<T>;
 
+/** An object of an entry, and the fields that we know of it. */
+type Known = (value: object, shape: object) => void;
+
 /** An object that may have more fields than we know: a later release wrote them, and they are passed over. */
-function passingOver<T>(shape: Shape<T>): Check<T> {
+function passingOver<T>(shape: Shape<T>, know: Known): Check<T> {
   const known = (value: unknown): unknown =>
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? Object.fromEntries(
@@ -135,7 +162,12 @@ function passingOver<T>(shape: Shape<T>): Check<T> {
   const strict = strictly(shape);
   return {
     called: strict.called,
-    holds: (value): value is T => strict.holds(known(value)),
+    holds: (value): value is T => {
+      const holds = strict.holds(known(value));
+      if (holds && typeof value === "object" && value !== null)
+        know(value, shape);
+      return holds;
+    },
     inside: (value) => strict.inside?.(known(value)),
   };
 }
@@ -166,9 +198,9 @@ function formsWith(objectOf: ObjectOf): Forms {
     missing: maybe(listOf(oneOf(MISSING))),
     verdict: maybe(oneOf(["confirmed", "refuted", "unsure"])),
     handed: maybe(
-      listOf(objectOf<Handed>({ item: ITEM, about: maybe(NAME), from: RUNS })),
+      listOf(objectOf<Handed>({ item: FOUND, about: maybe(NAME), from: RUNS })),
     ),
-    left: maybe(listOf(objectOf({ item: ITEM, why: WORDS }))),
+    left: maybe(listOf(objectOf({ item: FOUND, why: WORDS }))),
     numbers: maybe(eachOf(WORDS, AMOUNT)),
   };
 
@@ -200,7 +232,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     }),
   };
 
-  const outcome = variantOf<Outcome>("status", OUTCOMES);
+  const outcome = notTooBig(variantOf<Outcome>("status", OUTCOMES));
 
   const TERMS = objectOf<Terms>({
     task: TASK,
@@ -322,8 +354,34 @@ const WRITTEN = formsWith(strictly);
 export const ENTRY: Check<Entry> = WRITTEN.entry;
 /** How a run ended, as whoever did the work says it. */
 export const OUTCOME: Check<Outcome> = WRITTEN.outcome;
-/** What can be read: also what a later release wrote, as long as only fields are new in it. */
-export const READABLE: Check<Entry> = formsWith(passingOver).entry;
+
+/**
+ * Reads what may also be of a later release, as long as only fields are new in it. They are left out,
+ * wherever they are: parts of an entry are written again in later ones, and what is passed over here
+ * would be refused there. What comes out can always be written.
+ */
+export function readEntry(value: unknown): Entry | undefined {
+  const known = new Map<unknown, object>();
+  const { entry } = formsWith((shape) =>
+    passingOver(shape, (one, of) => known.set(one, of)),
+  );
+  const without = (one: unknown): unknown => {
+    if (Array.isArray(one)) return one.map(without);
+    if (typeof one !== "object" || one === null) return one;
+    const shape = known.get(one);
+    return Object.fromEntries(
+      Object.entries(one)
+        .filter(([name]) => shape === undefined || Object.hasOwn(shape, name))
+        .map(([name, field]) => [name, without(field)]),
+    );
+  };
+  const read = entry.holds(value) ? without(value) : undefined;
+  return ENTRY.holds(read) ? read : undefined;
+}
+
+/** For what cannot be read. */
+export const problemInReading = (value: unknown): string =>
+  problemOf(value, formsWith((shape) => passingOver(shape, () => {})).entry);
 
 /** What is wrong with something that is no entry. It names the field, and never what is in it. */
 export function problemOf(value: unknown, check: Check<Entry> = ENTRY): string {

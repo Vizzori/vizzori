@@ -1,9 +1,22 @@
 import { countedIn } from "../flow/engine/money.ts";
 import { termsOf } from "../flow/engine/reading.ts";
 import type { Entry, Origin } from "../flow/journal.ts";
-import type { Written } from "../flow/written.ts";
-import { objectOf, TEXT, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
-import { ENTRY, FORM, problemOf, READABLE } from "./entries.ts";
+import type { Span, Written } from "../flow/written.ts";
+import {
+  objectOf,
+  TEXT,
+  WHOLE_NUMBER,
+  YES_OR_NO,
+  type Check,
+} from "../shape/shape.ts";
+import {
+  AMOUNT,
+  ENTRY,
+  FORM,
+  problemInReading,
+  problemOf,
+  readEntry,
+} from "./entries.ts";
 import type { Database } from "./postgres/database.ts";
 import type { Row } from "./postgres/shift.ts";
 
@@ -22,6 +35,7 @@ const ANYTHING: Check<unknown> = {
   holds: (value): value is unknown => value !== undefined,
 };
 const NOW = objectOf({ at: TIME });
+const LED = objectOf<Span>({ from: TIME, to: TIME });
 const ROW = objectOf({
   number: WHOLE_NUMBER,
   form: WHOLE_NUMBER,
@@ -44,6 +58,21 @@ async function timeOf(database: Database, time: string): Promise<number> {
   return checked(row, NOW).at;
 }
 
+/** When each core led since this task began. One that lost its connection for a while led all the time. */
+export async function ledSince(
+  database: Database,
+  task: number,
+): Promise<readonly Span[]> {
+  const rows = await database.ask(
+    `select ${millisecondsOf("min(at)")} as from, ${millisecondsOf("max(seen)")} as to
+     from core.shifts
+     where number >= (select min(shift) from core.entries where task = $1)
+     group by core order by min(number)`,
+    [task],
+  );
+  return rows.map((row) => checked(row, LED));
+}
+
 /** One task that cannot be read is no reason to stop the others, so it is an answer and no error. */
 export async function readEntries(
   database: Database,
@@ -57,13 +86,16 @@ export async function readEntries(
   );
   const entries: Written[] = [];
   for (const [at, row] of rows.entries()) {
-    const { number, form, entry, ...stamp } = checked(row, ROW);
-    const problem =
-      number === at + 1
-        ? whyUnreadable(form, entry)
-        : `entry ${at + 1} is not there`;
-    if (problem !== undefined || !READABLE.holds(entry))
-      return { ok: false, problem: `entry ${number}: ${problem}` };
+    const { number, form, entry: given, ...stamp } = checked(row, ROW);
+    const not = (problem: string): Kept => ({
+      ok: false,
+      problem: `entry ${number}: ${problem}`,
+    });
+    if (number !== at + 1) return not(`entry ${at + 1} is not there`);
+    if (form > FORM)
+      return not(`it has form ${form}, and this release reads up to ${FORM}`);
+    const entry = readEntry(given);
+    if (entry === undefined) return not(problemInReading(given));
     entries.push({ entry, ...stamp });
   }
   return entries[0]?.entry.kind === "begun"
@@ -71,39 +103,83 @@ export async function readEntries(
     : { ok: false, problem: "it does not say how it began" };
 }
 
-function whyUnreadable(form: number, entry: unknown): string | undefined {
-  if (form > FORM)
-    return `it has form ${form}, and this release reads up to ${FORM}`;
-  return READABLE.holds(entry) ? undefined : problemOf(entry, READABLE);
+/**
+ * Whether the same subject got a commit after this task that it did not have before. A further task for
+ * a commit that was there already is none: a person may ask for an older one again.
+ */
+export async function hasNewer(
+  database: Database,
+  task: number,
+): Promise<boolean> {
+  const rows = await database.ask(
+    `select newer.number from core.tasks as newer join core.tasks as own
+       on (newer.host, newer.repository, newer.subject) = (own.host, own.repository, own.subject)
+     where own.number = $1 and newer.number > own.number
+       and newer.version <> own.version and newer.attempt = 1 limit 1`,
+    [task],
+  );
+  return rows.length > 0;
 }
+
+/**
+ * The tasks that are over and in which a run ended without a price for a reason that can pass, and nobody
+ * has said since what it cost. The engine has the last word on whether it is still asked for.
+ */
+export async function withoutPrice(
+  database: Database,
+): Promise<readonly number[]> {
+  const rows = await database.ask(
+    `select distinct task as number from core.entries as ended
+     where entry ->> 'kind' = 'ended' and not (entry -> 'outcome' ? 'microDollars')
+       and (entry #>> '{outcome,status}' = 'lost' or entry #>> '{outcome,cause}' in ('broke', 'pause'))
+       and exists (
+         select from core.entries where task = ended.task and entry ->> 'kind' = 'closed'
+       ) and not exists (
+         select from core.entries as priced
+         where task = ended.task and entry ->> 'kind' = 'priced'
+           and priced.entry -> 'run' = ended.entry -> 'run'
+       ) order by task`,
+  );
+  return rows.map((row) => checked(row, TASK).number);
+}
+const TASK = objectOf({ number: WHOLE_NUMBER });
 
 /** Until the settings name a time zone. */
 const MIDNIGHT = "date_trunc('day', clock_timestamp(), 'UTC')";
-const TASK = objectOf({ number: WHOLE_NUMBER });
+const MONEY = objectOf({
+  number: WHOLE_NUMBER,
+  most: AMOUNT,
+  today: YES_OR_NO,
+});
 
 /**
  * What all tasks about this subject cost since midnight, whatever the state they were about. One that
- * goes on may still cost all of its money, and so may one that cannot be read: `unknown` counts for it.
+ * goes on may still cost all of its money, also when nothing of it happened yet today. So may one that
+ * cannot be read, but only on a day on which somebody led it.
  */
 export async function spentToday(
   database: Database,
   { host, repository, subject }: Origin,
-  unknown: number,
 ): Promise<number> {
   const rows = await database.ask(
-    `select number from core.tasks
-     where host = $1 and repository = $2 and subject = $3 and exists (
-       select from core.entries
-       where task = tasks.number and at >= ${MIDNIGHT}
+    `select number, most, today from (
+       select number, micro_dollars::double precision as most, exists (
+         select from core.entries where task = tasks.number and at >= ${MIDNIGHT}
+       ) as today
+       from core.tasks where host = $1 and repository = $2 and subject = $3
+     ) as own
+     where today or not exists (
+       select from core.entries where task = own.number and entry ->> 'kind' = 'closed'
      )`,
     [host, repository, subject],
   );
   const since = await timeOf(database, MIDNIGHT);
   let spent = 0;
   for (const row of rows) {
-    const kept = await readEntries(database, checked(row, TASK).number);
+    const { number, most, today } = checked(row, MONEY);
+    const kept = await readEntries(database, number);
     if (!kept.ok) {
-      spent += unknown;
+      spent += today ? most : 0;
       continue;
     }
     const all = kept.entries.map(({ entry }) => entry);

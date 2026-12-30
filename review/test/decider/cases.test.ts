@@ -358,8 +358,8 @@ collect/1: ok
 |           |  shown 1, left out 0
 |           |  hands on f1, from verify.f1/1
 |           +- message/1: ok
-|              +- message/2 because of another try: ok
-|                 +- message/3 because of another try: ok
+|           +- message/2 because of another try: ok
+|           +- message/3 because of another try: ok
 +- look.naming/1: failed, broke, $0.00 of $0.50
    |  broke -> repeat, place 1, by default
    +- look.naming/2 because of broke: failed, broke, $0.00 of $0.50

@@ -147,6 +147,8 @@ interface Finished {
 /** Leads a made-up task, in which runs end in any order, and looks at it after each of them. */
 function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
   const problems = new Set<string>();
+  /** In some tasks the core is started again and again. */
+  const restless = dice(5) === 0;
   const journal: Entry[] = [{ kind: "begun", terms }];
   journal.push(...next(flow, journal));
   while (journal.at(-1)?.kind !== "closed") {
@@ -177,7 +179,10 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
     if (dice(30) === 0)
       journal.push(...next(flow, journal, { kind: "out of time" }));
     const run = oneOf(dice, underWay(journal));
-    const outcome = anyEnd(dice, run, terms);
+    const outcome: Outcome =
+      restless && dice(3) > 0
+        ? { status: "lost", by: "a restart", microDollars: 0 }
+        : anyEnd(dice, run, terms);
     const ended = { kind: "ended", run, outcome } as const;
     const more = next(flow, journal, ended);
     if (!isDeepStrictEqual(next(flow, journal, ended), more))
@@ -185,6 +190,11 @@ function finish(dice: Dice, flow: Flow, terms: Terms): Finished {
     journal.push(...more);
   }
   if (journal.at(-1)?.kind !== "closed") problems.add("not closed");
+  for (const run of heldIn(journal)) {
+    const priced = { kind: "priced", run, microDollars: 0 } as const;
+    if (!isDeepStrictEqual(next(flow, journal, priced), [priced]))
+      problems.add("the price of a run is not heard after the end");
+  }
   return { journal, problems: [...problems, ...problemsIn(flow, journal)] };
 }
 
@@ -195,6 +205,8 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
   const places = new Map<string, number>();
   const stepOf = (id: string) => flow.steps.findIndex((one) => one.id === id);
   const losses = new Map<string, number>();
+  /** By restarts alone. No new try takes these back. */
+  const restarts = new Map<string, number>();
   let latest = -1;
   let stopped = false;
   for (const entry of journal) {
@@ -209,6 +221,8 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
       const branch = branchOf(entry.run);
       const lost = entry.outcome.status === "lost";
       losses.set(branch, lost ? (losses.get(branch) ?? 0) + 1 : 0);
+      const again = lost && "by" in entry.outcome;
+      restarts.set(branch, again ? (restarts.get(branch) ?? 0) + 1 : 0);
     }
     if (entry.kind !== "planned") continue;
     const { run, from, because } = entry;
@@ -216,12 +230,21 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
     const wrong = (what: string) => problems.push(`${name} ${what}`);
     if (stopped) wrong("starts after the stop");
     if (before.has(name)) wrong("starts twice");
-    if (because === "another try") losses.set(branchOf(run), 0);
+    if ((restarts.get(branchOf(run)) ?? 0) > 2) wrong("ends the core");
+    if (because === "another try") {
+      losses.set(branchOf(run), 0);
+      restarts.set(branchOf(run), 0);
+    }
     if ((losses.get(branchOf(run)) ?? 0) > 2) wrong("was lost three times");
     if (!from.every((one) => before.has(one))) wrong("grew out of nothing");
     if (run.number > 1) {
       const last = nameOf({ ...run, number: run.number - 1 });
-      if (from.join() !== last) wrong("does not follow the one before");
+      const anew = because === "another try" || because === "stopped";
+      // A program that begins once more works with what is there now.
+      if (anew && flow.steps[stepOf(run.step)]?.by !== "agent") {
+        if (from.some((one) => one.startsWith(`${run.step}/`)))
+          wrong("works with what it said before");
+      } else if (from.join() !== last) wrong("does not follow the one before");
       if (because === "flow") wrong("has no reason");
     } else {
       if (because !== "flow") wrong("has a wrong reason");

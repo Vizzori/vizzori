@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Entry, Run } from "../../src/flow/journal.ts";
-import { workedMs, type Timed } from "../../src/flow/written.ts";
+import { workedMs, type Span, type Timed } from "../../src/flow/written.ts";
 
 const run = (item: string): Run => ({ step: "look", item, number: 1 });
 const planned = (item: string): Entry => ({
@@ -28,15 +28,27 @@ const JOURNAL: readonly Timed[] = [
   { at: 9_000, core: "2", entry: { kind: "too late", run: run("a") } },
 ];
 
+/** The first core was last seen at 1300. The second one began at 8900 and wrote at 9000. */
+const led = (now: number): readonly Span[] => [
+  { from: 0, to: 1_300 },
+  { from: 8_900, to: now },
+];
+
 test("ARCH-CORE-JOURNAL: neither the pause before another try nor the time without a core is time of the task", () => {
-  expect(workedMs(JOURNAL, { at: 9_007, core: "2" })).toBe(40 + 7);
-  expect(workedMs(JOURNAL, { at: 9_100, core: "3" })).toBe(40);
-  expect(workedMs(JOURNAL.slice(0, 5), { at: 900, core: "1" })).toBe(40);
+  expect(workedMs(JOURNAL, led(9_007))).toBe(40 + 300 + 107);
+  expect(workedMs(JOURNAL.slice(0, 5), [{ from: 0, to: 900 }])).toBe(40);
+});
+
+test("ARCH-CORE-JOURNAL: a core that led and wrote nothing counts, too", () => {
+  const between = { from: 2_000, to: 2_500 };
+  const [first, last] = led(9_007);
+  if (!first || !last) throw new Error("two cores");
+  expect(workedMs(JOURNAL, [first, between, last])).toBe(40 + 300 + 500 + 107);
 });
 
 test("ARCH-CORE-JOURNAL: a run has only its own time", () => {
-  const now = { at: 9_007, core: "2" };
-  expect(workedMs(JOURNAL, now, run("a"))).toBe(30);
-  expect(workedMs(JOURNAL, now, run("b"))).toBe(30);
-  expect(workedMs(JOURNAL, now, run("c"))).toBe(7);
+  const spans = led(9_007);
+  expect(workedMs(JOURNAL, spans, run("a"))).toBe(30);
+  expect(workedMs(JOURNAL, spans, run("b"))).toBe(30);
+  expect(workedMs(JOURNAL, spans, run("c"))).toBe(300 + 107);
 });

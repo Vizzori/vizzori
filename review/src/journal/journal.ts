@@ -1,13 +1,16 @@
-import { stopIn } from "../flow/engine/reading.ts";
+import { heldIn, stopIn } from "../flow/engine/reading.ts";
 import type { Entry, Origin, Stopped, Terms } from "../flow/journal.ts";
-import type { Stamp, Written } from "../flow/written.ts";
+import type { Span, Stamp, Written } from "../flow/written.ts";
 import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
 import {
   addEntries,
   checked,
   clockOf,
+  hasNewer,
+  ledSince,
   readEntries,
   spentToday,
+  withoutPrice,
 } from "./kept.ts";
 import type { Database } from "./postgres/database.ts";
 import type { Row, Shift } from "./postgres/shift.ts";
@@ -18,6 +21,8 @@ export interface Task {
   readonly name: string;
   /** As they were when the task was opened. */
   readonly entries: readonly Written[];
+  /** When a core led since it began, the oldest first. */
+  readonly led: readonly Span[];
   /** When they were read, by the same clock as their own times, and by which core. */
   readonly now: Stamp;
   /** Adds to its journal, and waits as long as the database does not answer. Gives the tag it has there. */
@@ -55,6 +60,8 @@ export type Found =
 
 export interface Open {
   readonly tasks: readonly Task[];
+  /** Those that are over, and of which it is not known yet what a run cost. Led, they only ask for that. */
+  readonly unpriced: readonly Task[];
   readonly aside: readonly SetAside[];
 }
 
@@ -67,7 +74,8 @@ export interface Journal {
   begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Found>;
   /**
    * The tasks that have not ended and that nobody here leads, the oldest first. One that was set aside
-   * and has a further one after it stays as it is: at most one is under way for the same work.
+   * and has a further one after it stays as it is: at most one is under way for the same work. One of
+   * an older commit is there to be ended: that it was stopped is in its journal already.
    */
   open(): Promise<Open>;
 }
@@ -75,17 +83,74 @@ export interface Journal {
 const TASK = objectOf({ number: WHOLE_NUMBER });
 const ATTEMPT = objectOf({ number: WHOLE_NUMBER, attempt: WHOLE_NUMBER });
 
+const isOver = (journal: readonly Entry[]): boolean =>
+  journal.some(({ kind }) => kind === "closed");
+
+/** Whether a newer commit is there and nothing has ended the task. */
+async function isOutdated(
+  database: Database,
+  number: number,
+  entries: readonly Written[],
+): Promise<boolean> {
+  const journal = entries.map(({ entry }) => entry);
+  if (isOver(journal) || stopIn(journal)) return false;
+  return hasNewer(database, number);
+}
+
 /** One for a shift: it remembers which tasks are led. */
 export function journalOf(shift: Shift): Journal {
   const led = new Set<string>();
-  const find = async (
+  /** Over, and led here until it is known what they cost. */
+  const priced = new Set<string>();
+  const taskOf = async (
     database: Database,
     number: number,
     { core }: Row,
+    entries: readonly Written[],
+  ): Promise<Task> => {
+    const name = `T${number}`;
+    const journal = entries.map(({ entry }) => entry);
+    return {
+      name,
+      entries,
+      led: await ledSince(database, number),
+      now: { at: await clockOf(database), core },
+      write: async (more) => {
+        const after = journal.length;
+        const tag = await shift.do((own, row) =>
+          addEntries(own, { task: number, after, shift: row }, more),
+        );
+        // Not before it is kept: after a refusal the next entry would leave a gap.
+        journal.push(...more);
+        if (!isOver(journal)) return tag;
+        led.delete(name);
+        if (heldIn(journal).length > 0) priced.add(name);
+        else priced.delete(name);
+        return tag;
+      },
+      leave: () => {
+        led.delete(name);
+        priced.delete(name);
+      },
+    };
+  };
+  const find = async (
+    database: Database,
+    number: number,
+    current: Row,
   ): Promise<Found> => {
     const name = `T${number}`;
     if (led.has(name)) return { is: "led already", name };
-    const kept = await readEntries(database, number);
+    let kept = await readEntries(database, number);
+    if (kept.ok && (await isOutdated(database, number, kept.entries))) {
+      // Whoever began the newer one could not end it: it was set aside, or the core was gone by then.
+      const place = { task: number, after: kept.entries.length };
+      const stopped = { by: "a newer task" } as const;
+      await addEntries(database, { ...place, shift: current }, [
+        { kind: "stopped", stopped },
+      ]);
+      kept = await readEntries(database, number);
+    }
     if (!kept.ok)
       return {
         is: "set aside",
@@ -94,25 +159,23 @@ export function journalOf(shift: Shift): Journal {
       };
     const { entries } = kept;
     const journal = entries.map(({ entry }) => entry);
-    if (journal.some(({ kind }) => kind === "closed"))
-      return { is: "over", name, stopped: stopIn(journal) };
-    let count = entries.length;
-    const task: Task = {
-      name,
-      entries,
-      now: { at: await clockOf(database), core },
-      write: async (more) => {
-        const tag = await shift.do((own, row) =>
-          addEntries(own, { task: number, after: count, shift: row }, more),
-        );
-        // Not before it is kept: after a refusal the next entry would leave a gap.
-        count += more.length;
-        if (more.some(({ kind }) => kind === "closed")) led.delete(name);
-        return tag;
-      },
-      leave: () => led.delete(name),
-    };
+    if (isOver(journal)) return { is: "over", name, stopped: stopIn(journal) };
+    const task = await taskOf(database, number, current, entries);
     return { is: "to lead", task };
+  };
+  const findUnpriced = async (
+    database: Database,
+    current: Row,
+  ): Promise<readonly Task[]> => {
+    const found: Task[] = [];
+    for (const number of await withoutPrice(database)) {
+      if (priced.has(`T${number}`)) continue;
+      const kept = await readEntries(database, number);
+      // One that nobody can read counts with all of its money, and is over all the same.
+      if (kept.ok && heldIn(kept.entries.map(({ entry }) => entry)).length > 0)
+        found.push(await taskOf(database, number, current, kept.entries));
+    }
+    return found;
   };
   /**
    * Two that lead one task would write the same entries, until they differ and one of them stops what
@@ -151,14 +214,15 @@ export function journalOf(shift: Shift): Journal {
             if (!again) return task;
             attempt = last.attempt + 1;
           }
-          const spent = await spentToday(database, origin, terms.microDollars);
+          const spent = await spentToday(database, origin);
           const most = terms.microDollarsADay;
           if (spent + terms.microDollars > most)
             return { is: "no money today", spent, most };
           const [made] = await database.ask(
-            `insert into core.tasks (host, repository, subject, version, attempt)
-           values ($1, $2, $3, $4, $5) returning number`,
-            [...same, attempt],
+            `insert into core.tasks
+             (host, repository, subject, version, attempt, micro_dollars)
+           values ($1, $2, $3, $4, $5, $6) returning number`,
+            [...same, attempt, terms.microDollars],
           );
           const { number } = checked(made, TASK);
           const full = { ...terms, task: `T${number}` };
@@ -173,7 +237,7 @@ export function journalOf(shift: Shift): Journal {
       return giveOut(found);
     },
     open: async () => {
-      const all = await shift.do(async (database, current) => {
+      const { all, unpriced } = await shift.do(async (database, current) => {
         const rows = await database.ask(
           `select number from core.tasks where not exists (
              select from core.entries where task = tasks.number and entry ->> 'kind' = 'closed'
@@ -187,10 +251,13 @@ export function journalOf(shift: Shift): Journal {
         const found: Found[] = [];
         for (const row of rows)
           found.push(await find(database, checked(row, TASK).number, current));
-        return found;
+        return { all: found, unpriced: await findUnpriced(database, current) };
       });
       const found = all.map(giveOut);
+      const mine = unpriced.filter(({ name }) => !priced.has(name));
+      for (const { name } of mine) priced.add(name);
       return {
+        unpriced: mine,
         tasks: found.flatMap((one) => (one.is === "to lead" ? [one.task] : [])),
         aside: found.flatMap((one) =>
           one.is === "set aside" ? [{ name: one.name, line: one.line }] : [],

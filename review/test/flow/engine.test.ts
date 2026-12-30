@@ -471,6 +471,64 @@ test("ARCH-CORE-RESTART: losses of earlier tries do not keep a run from the last
   expect(endIn(journal)).toBe("ok");
 });
 
+test("ARCH-CORE-ENGINE: after three losses the place in the list does not go back in the next try", () => {
+  const lost = { status: "lost", microDollars: 0 } as const;
+  const journal = counting({ "look.b": [lost, lost, lost, NO_ANSWER, ok()] });
+  expect(reactionsIn(journal)).toEqual([
+    "look.b/3 broke fail default",
+    "look.b/4 broke fail default",
+  ]);
+  expect(endIn(journal)).toBe("ok");
+});
+
+const RESTARTED = {
+  status: "lost",
+  by: "a restart",
+  microDollars: 0,
+} as const;
+const THREE_RESTARTS = [RESTARTED, RESTARTED, RESTARTED];
+
+test.each<[string, string, Readonly<Record<string, readonly Outcome[]>>]>([
+  [
+    "after another loss in the same try",
+    "look.b",
+    {
+      "look.b": [
+        { status: "lost", microDollars: 0 },
+        NO_ANSWER,
+        ...THREE_RESTARTS,
+        ok(),
+      ],
+      tell: [NO_ANSWER, NO_ANSWER, ok()],
+    },
+  ],
+  [
+    "a program that has new work in the next try",
+    "count",
+    {
+      "look.b": [NO_ANSWER, NO_ANSWER, ok()],
+      count: [...THREE_RESTARTS, ok({ microDollars: 0 })],
+    },
+  ],
+  [
+    "what is always done",
+    "tell",
+    {
+      "look.b": [NO_ANSWER, NO_ANSWER, ok()],
+      tell: [...THREE_RESTARTS, ok({ microDollars: 0 })],
+    },
+  ],
+])(
+  "ARCH-CORE-RESTART: three restarts in a row are final for a run: %s",
+  (_, branch, ends) => {
+    const journal = counting(ends);
+    expect(journal.some(({ kind }) => kind === "another try")).toBe(true);
+    const runs = runsIn(journal).filter((run) => run.startsWith(branch));
+    expect(runs.at(-1)).toBe(`${branch}/${(ends[branch]?.length ?? 0) - 1}`);
+    expect(endIn(journal)).toMatch(/partial|failed/);
+  },
+);
+
 test("CORE-TASK: a pause that somebody asked for is not answered with a repeat at once, but with another try", () => {
   const paused = { status: "failed", cause: "pause", microDollars: 0 } as const;
   const journal = counting({ "look.b": [paused, ok()] });
@@ -548,6 +606,26 @@ test("ARCH-CORE-MONEY: the next try waits for what the failed runs cost, also wh
   expect(drawGraph(journal)).not.toContain("held");
 });
 
+test("ARCH-CORE-MONEY: what a run cost is heard also after the task has closed, and nothing else is", () => {
+  const journal = [...counting({ "look.b": [UNANSWERED, ok()] })];
+  expect(journal.at(-1)).toEqual({ kind: "closed", end: "ok" });
+  expect(countedIn(journal, "look")).toBe(10 + 100 + 10);
+  const run = { step: "look", item: "b", number: 1 };
+  const priced = { kind: "priced", run, microDollars: 20 } as const;
+  expect(next(COUNTING, journal, priced)).toEqual([priced]);
+  journal.push(priced);
+  expect(countedIn(journal, "look")).toBe(10 + 20 + 10);
+  const stopped = { by: "a newer task" } as const;
+  for (const happened of [
+    priced,
+    { kind: "due" },
+    { kind: "out of time" },
+    { kind: "stop", stopped },
+    { kind: "late", run },
+  ] as const)
+    expect(next(COUNTING, journal, happened)).toEqual([]);
+});
+
 test("ARCH-CORE-MONEY: when nobody can ever say what the failed runs cost, the task fails for a reason that can pass", () => {
   const journal = counting(BOTH_AWAY, { microDollars: 280 });
   expect(runsIn(journal).filter((run) => run.startsWith("look"))).toEqual([
@@ -599,6 +677,36 @@ test("CORE-TASK: what finished in an earlier try is not done again, and programs
     "of-a",
     "of-b",
   ]);
+});
+
+test("ARCH-CORE-JOURNAL: a program that runs again gets what stands before it now, and what it said before is handed to nobody", () => {
+  const journal = counting({ "look.b": [NO_ANSWER, NO_ANSWER, ok()] });
+  const from = Object.fromEntries(
+    journal.flatMap((entry) =>
+      entry.kind === "planned" ? [[nameOf(entry.run), entry.from]] : [],
+    ),
+  );
+  expect(from).toMatchObject({
+    "count/1": ["look.a/1"],
+    "tell/1": ["check.of-a/1"],
+    // The work of an agent is the same as before, so it follows its own last run.
+    "look.b/3": ["look.b/2"],
+    "count/2": ["look.a/1", "look.b/3"],
+    "tell/2": ["check.of-a/1"],
+  });
+  const more = counting({
+    "look.b": [
+      NO_ANSWER,
+      NO_ANSWER,
+      ok({ handed: [{ item: "of-b", from: ["look.b/3"] }] }),
+    ],
+  });
+  expect(more).toContainEqual(
+    expect.objectContaining({
+      run: { step: "check", item: "of-b", number: 1 },
+      from: ["count/2"],
+    }),
+  );
 });
 
 test("CORE-TASK: a program that has nothing new does not run again", () => {

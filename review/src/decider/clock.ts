@@ -1,6 +1,7 @@
 import type { Entry, Run } from "../flow/journal.ts";
 import {
   workedMs,
+  type Span,
   type Stamp,
   type Timed,
   type Written,
@@ -9,6 +10,8 @@ import {
 /** A task as it was read: what is in its journal, and what time it was then by the same clock. */
 export interface Begun {
   readonly entries: readonly Written[];
+  /** When a core led since the first of them, one after another, until it was read. */
+  readonly led: readonly Span[];
   readonly now: Stamp;
 }
 
@@ -25,7 +28,7 @@ export interface Clock {
   workedMs(run?: Run): number;
 }
 
-export function clockFrom({ entries, now }: Begun): Clock {
+export function clockFrom({ entries, led, now }: Begun): Clock {
   const times: Timed[] = [...entries];
   const read = performance.now();
   const at = (): number => now.at + performance.now() - read;
@@ -38,7 +41,8 @@ export function clockFrom({ entries, now }: Begun): Clock {
       const last = times.findLast(({ entry }) => is(entry));
       return last === undefined ? 0 : at() - last.at;
     },
-    workedMs: (run) => workedMs(times, { at: at(), core: now.core }, run),
+    workedMs: (run) =>
+      workedMs(times, [...led, { from: now.at, to: at() }], run),
   };
 }
 

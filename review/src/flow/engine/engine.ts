@@ -66,7 +66,9 @@ function hear(
   journal: readonly Entry[],
   happened: Happened,
 ): Entry | undefined {
-  if (journal.some(({ kind }) => kind === "closed")) return undefined;
+  const closed = journal.some(({ kind }) => kind === "closed");
+  // What a run cost may be known only after the end of the task, and the money of the day follows it.
+  if (closed && happened.kind !== "priced") return undefined;
   const stopped = stopIn(journal);
   if (happened.kind === "stop")
     return stopped ? undefined : { kind: "stopped", stopped: happened.stopped };
@@ -229,7 +231,11 @@ function inStep(
     };
   }
   const { item, branch } = first;
-  const from = originOf(branch.after, before, journal);
+  // A program begins anew with all there is now, and not with what it said before.
+  const anew =
+    step.by !== "agent" &&
+    (branch.because === "another try" || branch.because === "stopped");
+  const from = originOf(anew ? undefined : branch.after, before, journal);
   if (why !== undefined) {
     const none = !journal.some(
       (entry) => entry.kind === "planned" && entry.run.step === step.id,

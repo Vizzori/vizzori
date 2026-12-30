@@ -86,7 +86,7 @@ export function standingOf(
   if (last === undefined || last.at > since) return stands;
   // It was to follow the run before it at once, and there was no money for it then.
   if (stands.state === "waits") return { ...stands, because: "another try" };
-  if (stands.state !== "over") return stands;
+  if (stands.state !== "over" || endsTheCore(tries)) return stands;
   const because = anew ?? (stands.passes ? "another try" : undefined);
   return because === undefined
     ? stands
@@ -144,8 +144,9 @@ function standingBy(
     if (lostInARow(tries) >= LOSSES) return rule.do.length - 1;
     const used = tries
       .flatMap((one) => one.reacted)
-      .filter((one) => ruleFor(step, one).rule === rule && one.do === "repeat");
-    return Math.min(used.length, rule.do.length - 1);
+      .filter((one) => ruleFor(step, one).rule === rule)
+      .map((one) => (one.do === "repeat" ? one.place + 1 : one.place));
+    return Math.min(Math.max(0, ...used), rule.do.length - 1);
   }
 }
 
@@ -186,16 +187,22 @@ const usable = (tries: readonly Tried[]): boolean =>
 
 /**
  * Nobody answered, or the run was lost again and again, and in this try nothing came of it. All else
- * stays the same however often it is tried. And a run that was there at each of three restarts may be
- * what ends the core, so it does not begin once more by itself.
+ * stays the same however often it is tried.
  */
 function mayPass(tries: readonly Tried[]): boolean {
   const own = inThisTry(tries);
-  const { outcome } = own.at(-1) ?? {};
-  if (usable(own) || !canPass(outcome)) return false;
+  return !usable(own) && canPass(own.at(-1)?.outcome) && !endsTheCore(tries);
+}
+
+/**
+ * Whether the last runs were each there when the core was started again, so many times that they may be
+ * what ends it. Then nothing begins one more: no rule, no later try, and not that its work is new.
+ */
+function endsTheCore(tries: readonly Tried[]): boolean {
+  const last = inThisTry(tries).slice(-LOSSES);
   return (
-    outcome?.status !== "lost" ||
-    own.some((one) => one.outcome?.status === "lost" && !one.outcome.by)
+    last.length === LOSSES &&
+    last.every(({ outcome }) => outcome?.status === "lost" && outcome.by)
   );
 }
 

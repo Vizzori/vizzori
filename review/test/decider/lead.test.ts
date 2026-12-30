@@ -36,14 +36,16 @@ const TERMS: Terms = { ...PLAYED_TERMS, pausesMs: [1, 1] };
 const asRead = (
   entries: readonly Entry[],
   ago: (entry: Entry) => number = () => 0,
-  core = "second",
+  /** So long ago the core before this one was seen for the last time. Without it, it was this one. */
+  died = 0,
 ): Begun => ({
   entries: entries.map((entry) => ({
     entry,
     at: 1e12 - ago(entry),
-    core,
+    core: died > 0 ? "first" : "second",
     tag: "tag",
   })),
+  led: [{ from: 1e12 - Math.max(...entries.map(ago)), to: 1e12 - died }],
   now: { at: 1e12, core: "second" },
 });
 
@@ -60,7 +62,7 @@ function reviewOf(
   {
     begun = begunBy(told, TERMS),
     at = () => 0,
-    core = "second",
+    died = 0,
     unlike = () => undefined,
     onWrite = () => {},
     outlived = false,
@@ -77,8 +79,8 @@ function reviewOf(
     begun?: readonly Entry[];
     /** How long ago each of them was written. */
     at?: (entry: Entry) => number;
-    /** In which they were written. This one is the second. */
-    core?: string;
+    /** How long ago the core that wrote them was gone, when it was not this one. */
+    died?: number;
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
     /** What the core calls in place of the door itself. */
@@ -127,7 +129,7 @@ function reviewOf(
       graceMs,
       answerMs: 20,
     },
-    asRead(begun, at, core),
+    asRead(begun, at, died),
   );
   return { led, door, calls, log, alive };
 }
@@ -218,18 +220,36 @@ test("ARCH-CORE-MONEY: the time of a task ends its agents, and the message tells
   expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
 });
 
+test("ARCH-CORE-MONEY: when the time of a task was used up before a restart, no agent starts after it", async () => {
+  const told = CASES["all-well"];
+  const whole = playCase(told, { terms: { ...TERMS, timeMs: 100 } }).journal;
+  const at = whole.findIndex(({ kind }) => kind === "ended");
+  const task = reviewOf(told, {
+    begun: whole.slice(0, at + 1),
+    at: (entry) => (entry.kind === "ended" ? 10 : 160),
+  });
+  const journal = await task.led.ended;
+  expect(task.log.slice(0, 2)).toEqual(["out of time", "not started"]);
+  expect(task.log.filter((line) => line.startsWith("start "))).toEqual([
+    "start message/1",
+  ]);
+  expect(contentsOf(journal)).toMatchObject({
+    end: "failed",
+    gaps: expect.arrayContaining([{ branch: "look", why: "no time" }]),
+  });
+});
+
 test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of its time, without the time nobody led", async () => {
   const told = CASES["all-well"];
-  // Of its ten minutes it worked nearly all. After that nothing led for a day.
+  // Of its ten minutes it worked nearly all, long after the last entry. After that nothing led for a day.
   const day = 86_400_000;
   const begunAt = (ms: number) =>
     reviewOf(told, {
       begun: halfway(),
       outlived: true,
       unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
-      at: (entry) =>
-        entry.kind === "ended" && entry.run.item ? day : day + ms,
-      core: "first",
+      at: (entry) => day + ms + (entry.kind === "planned" ? 0 : 5),
+      died: day,
     });
   const nearlyOver = begunAt(599_900);
   const journal = await nearlyOver.led.ended;
@@ -243,6 +263,32 @@ test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of i
   await hasTime.led.ended;
 });
 
+test("ARCH-CORE-MONEY: the time a task worked under a core that died counts, also when that one wrote nothing more", async () => {
+  const told = CASES["all-well"];
+  const hour = 3_600_000;
+  const look = { microDollars: 500_000, timeMs: 2 * hour };
+  const limits = { ...TERMS.limits, look };
+  const terms = { ...TERMS, timeMs: hour, limits };
+  const whole = playCase(told, { terms }).journal;
+  const at = whole.findIndex(
+    (entry) => entry.kind === "planned" && nameOf(entry.run) === "sort/1",
+  );
+  const task = reviewOf(told, {
+    // Both reviewers began, and only one has ended.
+    begun: whole.slice(0, at - 1),
+    outlived: true,
+    unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+    // Away for a day, after 50 milliseconds less than its hour.
+    at: () => 24 * hour + hour - 50,
+    died: 24 * hour,
+  });
+  await expect.poll(() => task.log).toContain("out of time");
+  expect(contentsOf(await task.led.ended).gaps).toContainEqual({
+    branch: "look.naming",
+    why: "limit: task-time",
+  });
+});
+
 test("CORE-TASK: the pause before another try goes on after a restart, and does not begin anew", async () => {
   const told = CASES["nobody-answers-for-a-while"];
   const whole = playCase(told).journal;
@@ -251,9 +297,16 @@ test("CORE-TASK: the pause before another try goes on after a restart, and does 
   // Ten minutes were planned, and the service was away for most of them.
   const ago = (ms: number) => (entry: Entry) =>
     entry.kind === "waits" ? ms : 700_000;
-  const late = reviewOf(told, { begun, at: ago(599_900) });
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  expect(late.log).toEqual([]);
+  // Measured from before it is led, so a computer that is busy only makes it longer.
+  const began = performance.now();
+  let goesOn: number | undefined;
+  const late = reviewOf(told, {
+    begun,
+    at: ago(599_900),
+    onWrite: () => (goesOn ??= performance.now()),
+  });
+  await late.led.ended;
+  expect((goesOn ?? 0) - began).toBeGreaterThanOrEqual(99);
   expect(contentsOf(await late.led.ended)).toMatchObject({
     end: "ok",
     shown: ["f1"],
@@ -269,7 +322,11 @@ test("CORE-TASK: the pause before another try goes on after a restart, and does 
 });
 
 /** Two reviewers with the sums of a release, and a gateway that goes away while both work. */
-function withoutGateway(begun?: readonly Entry[], askCostMs = 60_000) {
+function withoutGateway(
+  begun?: readonly Entry[],
+  askCostMs = 60_000,
+  leads = new AbortController().signal,
+) {
   const gateway = { away: true };
   const terms = {
     ...termsFor({ reviewers: [{ name: "bugs" }, { name: "naming" }] }),
@@ -278,6 +335,7 @@ function withoutGateway(begun?: readonly Entry[], askCostMs = 60_000) {
     askCostMs,
   };
   const task = reviewOf(CASES["all-well"], {
+    leads,
     begun: begun ?? [{ kind: "begun", terms }],
     unlike: ({ run }) =>
       run.step === "look" && run.number === 1
@@ -325,6 +383,50 @@ test("ARCH-CORE-MONEY: after a restart what the failed runs cost is asked for ag
   second.gateway.away = false;
   await second.task.led.ended;
   expect(second.task.log).toEqual(expect.arrayContaining(LOOKS_AGAIN));
+});
+
+test("ARCH-CORE-MONEY: what the runs of a task cost is asked for also after it was stopped and has closed, and then that is what counts", async () => {
+  const { task, gateway } = withoutGateway();
+  await expect.poll(() => task.log).toContain("ended message/1");
+  task.led.stop({ by: "a newer task" });
+  const ended = await task.led.ended;
+  expect(ended.at(-1)).toEqual({ kind: "closed", end: "stopped" });
+  expect(countedIn(ended, "look")).toBe(4_000_000);
+  gateway.away = false;
+  const priced = await task.led.priced;
+  expect(countedIn(priced, "look")).toBe(800_000);
+  expect(task.log.slice(-2).toSorted()).toEqual([
+    "priced look.bugs/1",
+    "priced look.naming/1",
+  ]);
+
+  // The core was started again before anybody answered.
+  const after = withoutGateway(ended);
+  expect(await after.task.led.ended).toEqual(ended);
+  expect(after.task.log).toEqual([]);
+  after.gateway.away = false;
+  expect(countedIn(await after.task.led.priced, "look")).toBe(800_000);
+  expect(after.task.calls).toEqual([]);
+});
+
+test("ARCH-CORE-MONEY: the asking after the end of a task has an end, too", async () => {
+  const { task } = withoutGateway(undefined, 150);
+  await expect.poll(() => task.log).toContain("ended message/1");
+  task.led.stop({ by: "a newer task" });
+  await task.led.ended;
+  expect(countedIn(await task.led.priced, "look")).toBe(4_000_000);
+  expect(task.log).toContain("priced look.bugs/1");
+});
+
+test("ARCH-CORE-DATABASE: a core that was replaced asks for no price any more", async () => {
+  const leads = new AbortController();
+  const { task } = withoutGateway(undefined, 60_000, leads.signal);
+  await expect.poll(() => task.log).toContain("ended message/1");
+  task.led.stop({ by: "a newer task" });
+  await task.led.ended;
+  const replaced = new Error("another core has led since");
+  leads.abort(replaced);
+  await expect(task.led.priced).rejects.toBe(replaced);
 });
 
 test("ARCH-CORE-MONEY: the wait for what a run cost has an end, and then its whole limit is spent", async () => {
