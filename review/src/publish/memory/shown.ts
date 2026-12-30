@@ -95,6 +95,22 @@ export interface Result {
   readonly most: number;
 }
 
+/** The name that a file of an earlier commit has now, when git says that it has another one. */
+export type WhereNow = (since: CommitSha, path: string) => string | undefined;
+
+/** The commits of which that has to be known, to tell what is new. */
+export const askedFor = (
+  shown: readonly Shown[],
+  { found }: Pick<Result, "found">,
+): ReadonlySet<CommitSha> =>
+  new Set(
+    shown
+      .filter((one) =>
+        found.some((now) => !isInSameFile(one, now) && hasSameLines(one, now)),
+      )
+      .map(({ last }) => last),
+  );
+
 /**
  * What the message remembers of who looked when. Nothing when it holds something later already: of the
  * same reviewer, or about another commit. Two reviewers of one commit take nothing from each other.
@@ -131,10 +147,11 @@ export function lookedAt(
 export function compareWithShown(
   shown: readonly Shown[],
   { reviewer, commit, beganAt, happened, found, most }: Result,
+  whereNow: WhereNow,
 ): { readonly news: News; readonly shown: readonly Shown[] } {
   // A record that was tampered with may hold one of them many times.
   const now = [...new Map(found.map((one) => [one.identity, one])).values()];
-  const known = whichIsWhich(shown, now);
+  const known = whichIsWhich(shown, now, whereNow);
   const me = reviewer === undefined ? [] : [reviewer];
   const after = shown.map((one): Earlier => {
     const same = known.get(one);
@@ -196,7 +213,14 @@ export function compareWithShown(
 function whichIsWhich(
   shown: readonly Shown[],
   now: readonly Identified[],
+  whereNow: WhereNow,
 ): ReadonlyMap<Shown, Identified> {
+  /** Somebody gave the file another name or another folder. The lines in it are what they were. */
+  const hasMoved = (one: Shown, other: Identified): boolean => {
+    const path = whereNow(one.last, one.finding.place.path);
+    // The same lines in another file are no proof of it: somebody may have made the same mistake twice.
+    return path === other.finding.place.path && hasSameLines(one, other);
+  };
   const free = new Set(now);
   const known = new Map<Shown, Identified>();
   // Those that are the same come first, so that none of them is given to one that is only near.
@@ -215,12 +239,14 @@ const isSame = (one: Shown, now: Identified): boolean =>
 
 const isNear = (one: Shown, now: Identified): boolean =>
   one.finding.kind === now.finding.kind &&
-  // What is kept has no key in it, not even in the name of a file.
-  one.finding.place.path === clean(now.finding.place.path) &&
+  isInSameFile(one, now) &&
   areNearlySame(one.marks, now.marks);
 
-/** Somebody gave the file another name or another folder. The lines in it are what they were. */
-const hasMoved = (one: Shown, now: Identified): boolean =>
+// What is kept has no key in it, not even in the name of a file.
+const isInSameFile = (one: Shown, now: Identified): boolean =>
+  one.finding.place.path === asKept(now.finding.place.path);
+
+const hasSameLines = (one: Shown, now: Identified): boolean =>
   one.finding.kind === now.finding.kind && areAllSame(one.marks, now.marks);
 
 /** Everybody who sees the pull request can read the record, so no key may lie in it. */
@@ -231,9 +257,9 @@ function keepable({ finding, ...one }: Identified): Identified {
 function withoutAnyKey(finding: Selected): Selected {
   const { place, alsoAt, problem, failure, consequence } = finding;
   const text = ({ untrusted }: UntrustedText): UntrustedText => ({
-    untrusted: clean(untrusted),
+    untrusted: asKept(untrusted),
   });
-  const at = (one: Place): Place => ({ ...one, path: clean(one.path) });
+  const at = (one: Place): Place => ({ ...one, path: asKept(one.path) });
   return {
     ...finding,
     place: at(place),
@@ -244,4 +270,5 @@ function withoutAnyKey(finding: Selected): Selected {
   };
 }
 
-const clean = (text: string): string => withoutKeys(showInvisible(text));
+export const asKept = (text: string): string =>
+  withoutKeys(showInvisible(text));

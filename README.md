@@ -177,6 +177,8 @@ What you see in the terminal is about this one review.
 A finding is known again by its file, its kind and the text of its lines without spaces. So it may move, come
 in other words, and point at a few lines more or less: at least half of the lines have to be the same. When its
 lines are written anew, it is a new one. So it is when it is about more than 60 lines and points at other ones.
+In a file with another name it is the old one only when git says that the file was renamed: the same mistake in
+one more file is a new finding.
 
 A code host tells nobody when a message changes. So a new finding of high severity gets a comment of one line that
 leads to the message, and so does the first result after a message that had none. Nothing else does. When such a

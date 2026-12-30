@@ -7,6 +7,7 @@ import type { PullRequestPlace } from "../../host/code-host.ts";
 import { checkAgain } from "../../publish/check.ts";
 import type { CodePlace } from "../../publish/fetched.ts";
 import { findMessage } from "../../publish/message.ts";
+import { renamedSince } from "../../publish/memory/moved.ts";
 import { readOwnCheck } from "../../publish/own-check/mark.ts";
 import { showInvisible } from "../../finding/untrusted.ts";
 import { readRecord } from "../../record/read.ts";
@@ -52,14 +53,13 @@ export async function publish(
         ? await fromRecord(source.file, { definitions, place }, surroundings)
         : fromElsewhere(source);
     if (!made.ok) return notWritten(made.problem);
-    const ownCheck = await readOwnCheck(
-      made.result.commit,
-      codeOf(place, surroundings),
-      cancel,
-    );
+    const { commit } = made.result;
+    const code = codeOf(place, surroundings);
+    const ownCheck = await readOwnCheck(commit, code, cancel);
     return await putMessage(
       {
         ...made,
+        renamedSince: (earlier) => renamedSince(earlier, commit, code, cancel),
         ownCheck,
         mistake: source.mistake,
       },
@@ -103,7 +103,7 @@ const RIGHTS_NOT_KNOWN =
   "The comments can be read. Whether the token may write one, the code host does not say.";
 
 type Made =
-  | (Outcome & { readonly ok: true })
+  | (Omit<Outcome, "renamedSince"> & { readonly ok: true })
   | { readonly ok: false; readonly problem: string };
 
 /** A review that did not happen, whatever the reason. */

@@ -26,7 +26,7 @@ export async function putMessage(
     const before = await findMessage(messages, patience);
     if (!before.ok) return notWritten(whyNot(before));
     const { value: seen } = before;
-    const next = join(toSay, seen, access, words);
+    const next = await join(toSay, seen, access, words);
     if (next === undefined)
       return notWritten(
         "it already holds the result of a review that began later.",

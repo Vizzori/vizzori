@@ -1,3 +1,4 @@
+import type { CommitSha } from "../../../git/commit.ts";
 import type { WriteAccess } from "../../../host/address.ts";
 import type { Found, Message } from "../../../publish/message.ts";
 import {
@@ -6,12 +7,14 @@ import {
   writeRecordLine,
 } from "../../../publish/memory/record-line.ts";
 import {
+  askedFor,
   compareWithShown,
   lookedAt,
   NOTHING_SHOWN,
   whenSeen,
   type Result,
   type Shown,
+  type WhereNow,
 } from "../../../publish/memory/shown.ts";
 import { nameFor } from "../../../publish/news.ts";
 import { bodyOf, type Telling } from "./body.ts";
@@ -22,6 +25,8 @@ export interface Outcome extends Pick<Telling, "settings" | "about"> {
   readonly result: Result;
   /** So many findings did not pass the last check. */
   readonly withheld: number;
+  /** Asks git what became of the files of earlier commits. */
+  readonly renamedSince: (earlier: ReadonlySet<CommitSha>) => Promise<WhereNow>;
 }
 
 export type ToSay = Outcome & Pick<Telling, "ownCheck" | "mistake">;
@@ -41,12 +46,12 @@ interface ToTell {
 }
 
 /** What the message says next, on top of what it says now. Nothing when it must stay as it is. */
-export function join(
-  { result, withheld, ...telling }: ToSay,
+export async function join(
+  { result, withheld, renamedSince, ...telling }: ToSay,
   seen: Found | undefined,
   { place, key, signs }: Pick<WriteAccess, "place" | "key" | "signs">,
   words: Words,
-): Next | undefined {
+): Promise<Next | undefined> {
   const sign = signerFor(signs, place);
   const known =
     seen === undefined
@@ -59,7 +64,11 @@ export function join(
   const memory = isLost ? NOTHING_SHOWN : whenSeen(known, seen?.news ?? []);
   const looked = lookedAt(memory, result);
   if (looked === undefined) return undefined;
-  const { news, shown: all } = compareWithShown(memory.shown, result);
+  const { news, shown: all } = compareWithShown(
+    memory.shown,
+    result,
+    await renamedSince(askedFor(memory.shown, result)),
+  );
   // The first message is a mail by itself. And when nobody knows what people have seen, nobody can say
   // what is new to them.
   const isTold = seen === undefined || isLost;
