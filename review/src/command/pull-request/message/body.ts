@@ -16,6 +16,8 @@ import {
   numbered,
   placesOf,
   tally,
+  whoWasLast,
+  type Agent,
 } from "../../report.ts";
 import { findingParts, fold } from "./findings.ts";
 import type { Words } from "./words.ts";
@@ -173,7 +175,12 @@ function told(record: Told, { commit, news }: Telling, words: Words): Headed {
       return {
         headline: words.didNotHappen,
         parts: [
-          { ours: words.why(reasonOf(outcome, record, words), commit) },
+          {
+            ours: words.why(
+              reasonOf(outcome, record, words, whoWasLast(record)),
+              commit,
+            ),
+          },
           ...listOf([
             ...(findings.length === 0
               ? []
@@ -195,9 +202,14 @@ const listOf = (lines: readonly string[]): readonly Part[] =>
     ? []
     : [{ ours: lines.map((line) => `- ${line}`).join("\n") }];
 
-function reasonOf(why: WhyNot, { settings }: Told, words: Words): string {
+function reasonOf(
+  why: WhyNot,
+  { settings }: Told,
+  words: Words,
+  who: Agent = "second agent",
+): string {
   return why.kind === "stopped"
-    ? words.stops(why.by, settings.limits)
+    ? words.stops(why.by, settings.limits) + words.onlyRead(why, who)
     : words.failures[why.reason];
 }
 

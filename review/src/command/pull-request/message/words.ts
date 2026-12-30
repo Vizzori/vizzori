@@ -6,7 +6,13 @@ import type { WhyNot } from "../../../record/record.ts";
 import type { Gone } from "../../../publish/memory/gone.ts";
 import type { RunLimits } from "../../../model/meter.ts";
 import { NEEDED } from "../../finding-text.ts";
-import { count, dollars, duration, onlyInDoubt } from "../../report.ts";
+import {
+  count,
+  dollars,
+  duration,
+  onlyInDoubt,
+  onlyRead,
+} from "../../report.ts";
 
 /** In small letters, as a part of a sentence. */
 type Failure = Extract<WhyNot, { readonly kind: "failed" }>["reason"];
@@ -222,6 +228,7 @@ const ENGLISH = {
     noLink: "no link",
   },
   failures: FAILURES,
+  onlyRead,
   stops: (by: Stop, limits: RunLimits): string => {
     switch (by) {
       case "cancelled":

@@ -345,11 +345,10 @@ describe("ARCH-RUN-LIMITS, REVIEW-LIMITS: a run stops at its limits", () => {
       () => Promise.resolve({ ok: true, text: "密".repeat(20_000) }),
     );
     const guessed: number[] = [];
-    const allows = (microDollars: number): boolean => {
+    const endedBy = (microDollars: number): undefined => {
       guessed.push(microDollars);
-      return true;
     };
-    const reading = { allows, refusal: { ok: false, text: "No." } } as const;
+    const reading = { endedBy, refusal: { ok: false, text: "No." } } as const;
 
     await converse(connection, { ...taskWith([look]), reading }, meterOf());
 

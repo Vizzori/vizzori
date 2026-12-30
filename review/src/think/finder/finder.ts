@@ -2,7 +2,7 @@ import type { KeyMask } from "../../finding/clean/keys.ts";
 import type { Change } from "../../git/change/change.ts";
 import type { Snapshot } from "../../git/snapshot.ts";
 import type { ModelConnection } from "../../model/ask.ts";
-import { keeping, type RunMeter } from "../../model/meter.ts";
+import { keeping, type Limit, type RunMeter } from "../../model/meter.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { converse, type ConversationEnd } from "../conversation.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
@@ -38,7 +38,6 @@ const FOR_VERIFYING = 1 / 3;
 
 const NO_MORE: ToolAnswer = {
   ok: false,
-  over: true,
   text: `This review has no room left for reading. Nothing more will be read. Answer now with the defects you
 have found so far. Report what you could not check, too, with a low confidence, and name the files you
 still wanted to read as missing.`,
@@ -92,8 +91,9 @@ export async function proposeFindings(
 ): Promise<FinderEnd> {
   const readings: Reading[] = [];
   const diffs = new Set<string>();
-  let stoppedEarly = false;
-  const own = keeping(meter, FOR_VERIFYING, () => stoppedEarly);
+  let endedBy: Limit | undefined;
+  const stoppedEarly = (): boolean => endedBy !== undefined;
+  const own = keeping(meter, FOR_VERIFYING, stoppedEarly);
   const { text, whole } = showChange(change, mask);
   const end = await converse(
     connection,
@@ -111,11 +111,11 @@ export async function proposeFindings(
         mask,
       }),
       reading: {
-        allows(microDollars) {
-          stoppedEarly ||=
-            !meter.leaves(FOR_VERIFYING) ||
-            microDollars > own.microDollarsLeft();
-          return !stoppedEarly;
+        endedBy(microDollars) {
+          endedBy ??=
+            meter.usedUpBut(FOR_VERIFYING) ??
+            (microDollars > own.microDollarsLeft() ? "money" : undefined);
+          return endedBy;
         },
         refusal: NO_MORE,
       },
@@ -127,6 +127,6 @@ export async function proposeFindings(
   return {
     end,
     read: filesRead(change, whole, { readings, diffs }),
-    stoppedEarly,
+    stoppedEarly: stoppedEarly(),
   };
 }

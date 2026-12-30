@@ -798,7 +798,7 @@ describe("REVIEW-LIMITS: the first agent leaves enough for the second one", () =
       meterOf({ turns: 9 }),
     );
 
-    expect(end).toMatchObject({ kind: "failed", reason: "answer unreadable" });
+    expect(end).toEqual({ kind: "stopped", by: "turns", onlyRead: true });
     expect(toldIn(run).filter((told) => told)).toHaveLength(2);
   });
 

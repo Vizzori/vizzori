@@ -305,6 +305,40 @@ describe("REVIEW-LIMITS: the second agent spends from the limits of the review",
     );
   });
 
+  test("a second agent that only reads used up its share, and the next finding is verified all the same", async () => {
+    const reads = (input: number): StubStep => ({
+      kind: "answer",
+      parts: [{ tool: "read_file", input: { path: "src/price.ts" } }],
+      tokens: { input, output: 10 },
+    });
+    const desk = await deskWith([
+      findings(DIVISION, OTHER),
+      reads(10),
+      // More than half of what is left for two findings.
+      reads(400_000),
+      reads(10),
+      reads(10),
+      verdict("confirmed"),
+    ]);
+
+    const ended = await desk.review();
+
+    expect(ended.code).toBe(0);
+    expect(ended.out).toContain(
+      "1 finding was not verified: the review reached its limit of $3.00. The second agent used its share of that for reading and never answered.\n",
+    );
+    expect(kindsIn(recordNamedIn(ended).record)).toMatchObject({
+      findings: [
+        {
+          kind: "not verified",
+          because: { kind: "stopped", by: "money", onlyRead: true },
+        },
+        { kind: "confirmed" },
+      ],
+    });
+    expect(desk.run.requests()).toHaveLength(6);
+  });
+
   test("the limit was reached before anything was verified", async () => {
     const costly = {
       ...findings(DIVISION),

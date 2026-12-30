@@ -34,7 +34,6 @@ const MAX_ANSWER_TOKENS = 16_000;
 
 const NO_MORE: ToolAnswer = {
   ok: false,
-  over: true,
   text: `This review has no room left for reading. Nothing more will be read. Answer now with what you have
 seen. When it does not settle the finding, the verdict is "unsure".`,
 };
@@ -108,10 +107,11 @@ export function verifyFinding(
         mask,
       }),
       reading: {
-        allows(microDollars) {
+        endedBy(microDollars) {
           const left = meter.microDollarsLeft();
           forOthers ??= left * (1 - 1 / waiting);
-          return meter.leaves(0) && left > forOthers && microDollars <= left;
+          const enough = left > forOthers && microDollars <= left;
+          return meter.usedUpBut(0) ?? (enough ? undefined : "money");
         },
         refusal: NO_MORE,
       },

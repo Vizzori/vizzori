@@ -283,7 +283,8 @@ reviewers:
 ```
 
 - **A third of the limits is kept for the second agent.** When the first one has used the rest, it may read
-  nothing more and has to answer with what it has found. The message says so. Findings that nobody verified
+  nothing more and has to answer with what it has found. The message says so. When it asks for files all the same
+  and never answers, the review did not happen, and the message names the limit. Findings that nobody verified
   are not shown, so without this a reviewer that reads for long would be paid for in vain.
 - **The file is read from the main branch,** from its newest commit. What a pull request writes into it
   counts after the merge.

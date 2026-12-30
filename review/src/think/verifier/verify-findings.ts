@@ -60,9 +60,11 @@ const notVerified = (because: WhyNot): Verification => ({
 /** Some reasons belong to one finding, and some would come again with the next one. */
 function endsAll(why: WhyNot): boolean {
   return (
-    why.kind === "stopped" ||
-    why.reason === "asked too often" ||
-    why.reason === "budget spent" ||
-    why.reason === "pass closed"
+    // One that only read has used up its own share, and not that of the others.
+    (why.kind === "stopped" && why.onlyRead !== true) ||
+    (why.kind === "failed" &&
+      (why.reason === "asked too often" ||
+        why.reason === "budget spent" ||
+        why.reason === "pass closed"))
   );
 }

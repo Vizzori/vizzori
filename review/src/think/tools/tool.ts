@@ -1,9 +1,11 @@
+import type { Limit } from "../../model/meter.ts";
+
 /** What the model gets back. With `ok: false` it is told what was wrong and may try again. */
 export interface ToolAnswer {
   readonly ok: boolean;
   readonly text: string;
-  /** No tool will give anything any more, so the model has to answer. */
-  readonly over?: true;
+  /** No tool will give anything any more because of this limit, so the model has to answer. */
+  readonly over?: Limit;
   /** Called when the model really gets it. */
   readonly onShown?: () => void;
 }

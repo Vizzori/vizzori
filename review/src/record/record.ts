@@ -130,9 +130,19 @@ export type Outcome =
   /** The review did not happen. */
   | WhyNot;
 
+export interface Stopped {
+  readonly kind: "stopped";
+  readonly by: Stop;
+  /**
+   * The agent used its share of this limit for reading and never answered. Records from before
+   * 2026-12-31 do not say it: there it was an answer that cannot be read.
+   */
+  readonly onlyRead?: boolean | undefined;
+}
+
 /** Why a review, or the verification of one finding, did not happen. */
 export type WhyNot =
-  | { readonly kind: "stopped"; readonly by: Stop }
+  | Stopped
   | {
       readonly kind: "failed";
       readonly reason:

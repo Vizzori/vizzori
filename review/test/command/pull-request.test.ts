@@ -17,6 +17,7 @@ import {
 } from "../host/fake-host.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
 import { TOKEN } from "../model/names.ts";
+import type { StubStep } from "../model/stub.ts";
 import {
   branchOf,
   DIVISION,
@@ -26,7 +27,7 @@ import {
   start,
   verdict,
 } from "./command.ts";
-import { boxesOf, outsideOf } from "./message.ts";
+import { boxesOf, outsideOf, unbroken } from "./message.ts";
 import { WINDOWS } from "../windows.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
@@ -340,6 +341,26 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     expect(lines.join("\n")).toContain("It logs [looks like a key].");
     // A command counts at the start of a line. Whether a quotation protects from it, no host says.
     expect(lines.filter((line) => /^\s*\//.test(line))).toEqual([]);
+  });
+
+  test("REVIEW-LIMITS: the message names the limit when the reviewer reads without end", async () => {
+    const reads: StubStep = {
+      kind: "answer",
+      parts: [{ tool: "read_file", input: { path: "src/price.ts" } }],
+    };
+    const desk = await pullRequestDesk(
+      name,
+      Array.from({ length: 50 }, () => reads),
+    );
+
+    expect((await desk.review()).code).toBe(1);
+
+    const message = unbroken(desk.message());
+    expect(message).toContain("**vizzori: the review did not happen.**");
+    expect(message).toContain(
+      "it reached its limit of 40 answers of the model. The reviewer used its share of that for reading and never answered.",
+    );
+    expect(message).not.toContain("cannot be read");
   });
 
   test("REVIEW-FAIL-LOUD: a review that did not happen says so in the message", async () => {

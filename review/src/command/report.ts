@@ -1,10 +1,9 @@
 import { NEVER_SILENT, type Dropped } from "../finding/finding.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import { SETTINGS_FILE } from "../collect/settings/file.ts";
-import type { Stop } from "../model/meter.ts";
 import type { Pause } from "../pause/pause.ts";
 import type { Told } from "../record/read.ts";
-import { whyNotVerified, type WhyNot } from "../record/record.ts";
+import { whyNotVerified, type Stopped, type WhyNot } from "../record/record.ts";
 import {
   indent,
   showFinding,
@@ -332,18 +331,30 @@ export function priceOf({
 
 function reasonOf(why: WhyNot, record: Told): string {
   return why.kind === "stopped"
-    ? `it ${stopped(why.by, record)}`
+    ? `it ${stopped(why, record)}${onlyRead(why, whoWasLast(record))}`
     : whyFailed(why);
 }
 
 /** On one line, beside other reasons. The record has the rest. */
 function reasonWithoutDetail(why: WhyNot, record: Told): string {
   return why.kind === "stopped"
-    ? `the review ${stopped(why.by, record)}`
+    ? `the review ${stopped(why, record)}${onlyRead(why, "second agent")}`
     : REASONS[why.reason];
 }
 
-function stopped(by: Stop, { settings: { limits } }: Told): string {
+/** The second agent begins only when there is something to verify. */
+export const whoWasLast = ({ findings }: Told): Agent =>
+  findings.length === 0 ? "reviewer" : "second agent";
+
+export type Agent = "reviewer" | "second agent";
+
+/** For whoever could raise the limit. */
+export const onlyRead = (why: Stopped, who: Agent): string =>
+  why.onlyRead === true
+    ? ` The ${who} used its share of that for reading and never answered.`
+    : "";
+
+function stopped({ by }: Stopped, { settings: { limits } }: Told): string {
   switch (by) {
     case "cancelled":
       return "was stopped.";

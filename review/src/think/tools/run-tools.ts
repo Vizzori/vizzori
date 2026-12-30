@@ -1,10 +1,11 @@
+import type { Limit } from "../../model/meter.ts";
 import type { ToolCall, ToolResult } from "../../model/question.ts";
 import type { Tool, ToolAnswer } from "./tool.ts";
 
 /** So many tools work at the same time. Each may be a process of git. */
 const AT_ONCE = 4;
 
-interface Limit {
+interface Room {
   /** How the model sees a text. */
   readonly show: (text: string) => string;
   /** What to say instead, when the texts of this turn may not get this long. */
@@ -13,8 +14,8 @@ interface Limit {
 
 export interface ToolResults {
   readonly results: readonly ToolResult[];
-  /** The model was told that nothing more comes. */
-  readonly over: boolean;
+  /** The limit because of which the model was told that nothing more comes. */
+  readonly over: Limit | undefined;
 }
 
 /**
@@ -24,18 +25,18 @@ export interface ToolResults {
 export async function runTools(
   tools: readonly Tool[],
   calls: readonly ToolCall[],
-  { show, refusal }: Limit,
+  { show, refusal }: Room,
   signal: AbortSignal,
 ): Promise<ToolResults | "stopped"> {
   const results: ToolResult[] = [];
   let texts = "";
-  let over = false;
+  let over: Limit | undefined;
   const take = (id: string, answer: ToolAnswer): void => {
     const text = show(answer.text);
     const instead = refusal(texts + text);
     const { ok, text: given } = instead ?? { ...answer, text };
     if (instead === undefined) answer.onShown?.();
-    if (instead?.over === true) over = true;
+    over ??= instead?.over;
     texts += given;
     results.push({ callId: id, ok, text: given });
   };
@@ -49,7 +50,7 @@ export async function runTools(
               together.map((call) => runTool(tools, call, signal)),
             )
           : together.map(() => before);
-      if (before?.over === true) over = true;
+      over ??= before?.over;
       answers.forEach((answer, at) => {
         take(together[at]?.id ?? "", answer);
       });

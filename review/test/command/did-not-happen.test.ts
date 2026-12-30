@@ -90,10 +90,33 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
     const ended = await desk.review();
 
     // It was told twice that nothing more comes, and nothing on the way to it forbids the next call.
-    expect(whyNot(ended)).toMatch(/cannot be read\.\s+it calls tools, and/);
+    expect(whyNot(ended)).toMatch(
+      /^it reached its limit of 40 answers of the model\. The reviewer used its share of that for reading and never answered\.\n/,
+    );
+    expect(ended.err).not.toContain("cannot be read");
+    expect(recordNamedIn(ended).record).toMatchObject({
+      outcome: { kind: "stopped", by: "turns", onlyRead: true },
+      files: { stoppedEarly: true },
+    });
     expect(desk.run.requests()).toHaveLength(27);
     for (const { body } of desk.run.requests())
       expect(body).not.toHaveProperty("tool_choice");
+  });
+
+  test("REVIEW-LIMITS: it is the money that such a model uses up for reading", async () => {
+    const dear = reads({ input: 520_000, output: 0 });
+    const cheap = reads({ input: 10, output: 10 });
+    const desk = await deskWith([dear, cheap, cheap, cheap]);
+
+    const ended = await desk.review();
+
+    expect(whyNot(ended)).toMatch(
+      /^it reached its limit of \$3\.00\. The reviewer used its share of that for reading and never answered\.\n/,
+    );
+    expect(recordNamedIn(ended).record).toMatchObject({
+      outcome: { kind: "stopped", by: "money", onlyRead: true },
+    });
+    expect(desk.run.requests()).toHaveLength(3);
   });
 
   test("REVIEW-LIMITS: no answer comes before the last one it may give", async () => {

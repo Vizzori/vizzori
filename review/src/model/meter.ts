@@ -9,7 +9,8 @@ export interface RunLimits {
 }
 
 /** What ended a run from our side. */
-export type Stop = "cancelled" | "turns" | "time" | "money";
+export type Stop = "cancelled" | Limit;
+export type Limit = "turns" | "time" | "money";
 
 /** One request to a model, for the run record. */
 export interface Attempt {
@@ -46,8 +47,8 @@ export interface RunMeter {
   timeLeftMs(): number;
   /** By the worst that may have been spent. */
   microDollarsLeft(): number;
-  /** Whether an agent may still go on, and leave this share of every limit to the one after it. */
-  leaves(share: number): boolean;
+  /** The limit an agent has used up, all but this share, which is for the one after it. */
+  usedUpBut(share: number): Limit | undefined;
   readonly limits: RunLimits;
   record(attempt: Attempt): void;
   attempts(): readonly Attempt[];
@@ -95,13 +96,14 @@ export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
     limits,
     timeLeftMs: () => deadline - performance.now(),
     microDollarsLeft: () => limits.microDollars - atMost,
-    leaves(share) {
+    usedUpBut(share) {
       const own = 1 - share;
-      return (
-        turns + ANSWERS_TO_END <= limits.turns * own &&
-        atMost < limits.microDollars * own &&
-        deadline - performance.now() > limits.timeMs * share
-      );
+      // Turned round like in `stop`, for something that is not a number.
+      if (!(turns + ANSWERS_TO_END <= limits.turns * own)) return "turns";
+      if (!(atMost < limits.microDollars * own)) return "money";
+      if (!(deadline - performance.now() > limits.timeMs * share))
+        return "time";
+      return undefined;
     },
     record(attempt) {
       attempts.push(attempt);

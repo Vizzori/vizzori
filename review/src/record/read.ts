@@ -26,7 +26,7 @@ import {
   type Check,
   type Shape,
 } from "../shape/shape.ts";
-import type { RunRecord, Verification, WhyNot } from "./record.ts";
+import type { RunRecord, Stopped, Verification, WhyNot } from "./record.ts";
 
 /** What a program does with a stored record: it counts, or tells somebody. The rest is for a person. */
 export type Told = Pick<
@@ -140,9 +140,10 @@ const MISSING = objectOf<Missing>({
   why: UNTRUSTED,
 });
 
-const STOPPED = atLeast<Extract<WhyNot, { readonly kind: "stopped" }>>({
+const STOPPED = atLeast<Stopped>({
   kind: oneOf(["stopped"]),
   by: nameIn<Stop>({ cancelled: true, turns: true, time: true, money: true }),
+  onlyRead: maybe(YES_OR_NO),
 });
 
 type Failed = Extract<WhyNot, { readonly kind: "failed" }>;

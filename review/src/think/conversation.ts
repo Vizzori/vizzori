@@ -6,7 +6,7 @@ import {
   type ModelConnection,
   type Reply,
 } from "../model/ask.ts";
-import type { RunMeter, Stop } from "../model/meter.ts";
+import type { Limit, RunMeter } from "../model/meter.ts";
 import {
   failed,
   type Message,
@@ -20,7 +20,7 @@ import {
   sumOf,
   tokensIn,
 } from "../model/prices.ts";
-import type { WhyNot } from "../record/record.ts";
+import type { Stopped, WhyNot } from "../record/record.ts";
 import type { AnswerForm } from "./answer-form.ts";
 import { runTools } from "./tools/run-tools.ts";
 import type { Tool, ToolAnswer } from "./tools/tool.ts";
@@ -40,8 +40,11 @@ export interface Task<T> extends Omit<
 
 /** How long an agent may go on reading. */
 export interface ReadingLimit {
-  /** Asked with what it would cost to show what was read, and to hear the end after that. */
-  readonly allows: (microDollars: number) => boolean;
+  /**
+   * The limit that ends it, if one does. Asked with what it would cost to show what was read, and to hear
+   * the end after that.
+   */
+  readonly endedBy: (microDollars: number) => Limit | undefined;
   /** What the agent hears from then on. */
   readonly refusal: ToolAnswer;
 }
@@ -66,7 +69,7 @@ const TOLD_AT_MOST = 2;
 
 export type ConversationEnd<T> =
   | { readonly kind: "answered"; readonly model: string; readonly value: T }
-  | { readonly kind: "stopped"; readonly by: Stop }
+  | Stopped
   | ModelFailure;
 
 /**
@@ -86,24 +89,24 @@ export async function converse<T>(
   const messages: Message[] = [{ kind: "task", texts: texts.map(show) }];
   let unreadable = 0;
   let toldItIsOver = 0;
+  let readingEndedBy: Limit | undefined;
   for (;;) {
     const question = { ...task, answerSchema: form.schema, messages };
     const reply = await askModel(connection, question, meter);
     if (reply.kind === "answered" && reply.answer.toolCalls.length > 0) {
-      if (toldItIsOver >= TOLD_AT_MOST)
-        return failed(
-          "answer unreadable",
-          "it calls tools, and there is nothing left to read",
-        );
+      // The limit ended it, and not an answer that cannot be read: a higher one may help.
+      if (readingEndedBy !== undefined && toldItIsOver >= TOLD_AT_MOST)
+        return { kind: "stopped", by: readingEndedBy, onlyRead: true };
       const { answer } = reply;
       messages.push({ kind: "answer", answer });
       const soFar = tokensOf(question);
       const refusal = (added: string): ToolAnswer | undefined => {
         if (added.length > MAX_TOGETHER) return TOO_MUCH;
         const tokens = soFar + tokensIn(added);
-        return reading?.allows(costToGoOn(connection, task, tokens)) === false
-          ? reading.refusal
-          : undefined;
+        const over = reading?.endedBy(costToGoOn(connection, task, tokens));
+        return reading === undefined || over === undefined
+          ? undefined
+          : { ...reading.refusal, over };
       };
       const ran = await runTools(
         task.tools,
@@ -113,10 +116,20 @@ export async function converse<T>(
       );
       if (ran === "stopped")
         return { kind: "stopped", by: meter.stop() ?? "cancelled" };
-      if (ran.over) toldItIsOver += 1;
+      if (ran.over !== undefined) {
+        toldItIsOver += 1;
+        readingEndedBy ??= ran.over;
+      }
       messages.push({ kind: "tool results", results: ran.results });
       continue;
     }
+    if (
+      reply.kind === "stopped" &&
+      reply.by !== "cancelled" &&
+      readingEndedBy !== undefined &&
+      unreadable === 0
+    )
+      return { ...reply, onlyRead: true };
     const read = readWith(form, reply);
     if (!read.again) return read.end;
     // The same question again. What could not be read does not become a part of the conversation.
