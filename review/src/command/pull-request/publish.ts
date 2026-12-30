@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { keptCode } from "../../code/kept.ts";
 import { CEILINGS } from "../../collect/settings/merge.ts";
 import { readHostAccess, type HostAccess } from "../../host/address.ts";
@@ -20,7 +20,6 @@ import {
 import {
   compareWithShown,
   NOTHING_SHOWN,
-  type News,
   type Result,
 } from "../../publish/memory/shown.ts";
 import { readRecord } from "../../record/read.ts";
@@ -33,9 +32,10 @@ import {
   type Answer,
   type Surroundings,
 } from "../answer.ts";
-import { indent, showEarlier, type Paragraph } from "../finding-text.ts";
-import { count, noReview, publicReportOf } from "../report.ts";
+import { indent } from "../finding-text.ts";
 import { readRelease, stateFolder } from "../review/conduct.ts";
+import { bodyOf, type About, type Telling } from "./message/body.ts";
+import { WORDS } from "./message/words.ts";
 import type { MessageSource } from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
 
@@ -51,6 +51,7 @@ export async function publish(
 ): Promise<Answer> {
   const { environment, cancel } = surroundings;
   const patience = patienceOf(surroundings);
+  const words = WORDS.en;
   try {
     const release = await readRelease();
     if (!release.ok) return release.answer;
@@ -63,7 +64,7 @@ export async function publish(
         ? await fromRecord(source.file, { definition, place }, surroundings)
         : fromReason(source);
     if (!made.ok) return notWritten(made.problem);
-    const { result, settings, warning, beganAt } = made;
+    const { result, settings, withheld, beganAt } = made;
     const ownCheck = await readOwnCheck(
       result.commit,
       codeOf(place, surroundings),
@@ -78,40 +79,44 @@ export async function publish(
       before.value === undefined
         ? NOTHING_SHOWN
         : readRecordLine(before.value.record, sign);
-    const memory = known ?? NOTHING_SHOWN;
+    const memory =
+      known === undefined || known === "of another version"
+        ? NOTHING_SHOWN
+        : known;
     if (beganAt !== undefined && beganAt < memory.beganAt)
       return notWritten(
         "it already holds the result of a review that began later.",
       );
     const { news, shown } = compareWithShown(memory.shown, result);
-    const record = writeRecordLine(
+    const { line: record, forgotten } = writeRecordLine(
       { beganAt: beganAt ?? memory.beganAt, shown },
       sign,
     );
-    if (record === undefined)
-      return notWritten("there are too many findings to remember.");
 
     const notices = [
-      ...(known === undefined ? [NOT_KNOWN] : []),
-      ...(warning === undefined ? [] : [warning]),
+      ...(known === undefined ? [words.notRemembered] : []),
+      ...(known === "of another version" ? [words.otherVersion] : []),
+      ...(forgotten === 0 ? [] : [words.forgotten(forgotten)]),
+      ...(withheld === 0 ? [] : [words.withheld(withheld)]),
     ];
-    const message: Message = {
-      reviewer: definition.id,
-      commit: result.commit,
-      settings,
-      changedCheck: ownCheck.changed,
-      record,
-      linked: [...news.fresh, ...news.earlier],
-      report: [
-        ...notices.map((notice) => [notice]),
-        ...(ownCheck.words === undefined ? [] : [[ownCheck.words]]),
-        ...made.report(news),
-      ].map((texts) => texts.map((untrusted) => ({ untrusted }))),
-    };
+    const parts = bodyOf(
+      {
+        reviewer: definition.id,
+        commit: result.commit,
+        settings,
+        about: made.about,
+        news,
+        ownCheck,
+        notices,
+      },
+      words,
+    );
+    const message: Message = { parts, record };
     const written = await writeMessage(messages, message, patience);
     if (!written.ok) return notWritten(whyNot(written));
     return {
-      code: warning === undefined ? 0 : 1,
+      // It passed the same check once before, so something is wrong with us.
+      code: withheld === 0 ? 0 : 1,
       out: `Message: ${written.value}\n`,
       err: notices.map((notice) => `${notice}\n`).join(""),
     };
@@ -119,10 +124,6 @@ export async function publish(
     return notWritten(cancel.aborted ? "it was stopped." : messageOf(error));
   }
 }
-
-/** Nobody can tell who it was, and a new key makes every old signature worthless. */
-const NOT_KNOWN =
-  "What this message showed before is not known: its record was changed or removed, or the key that writes is a new one. So a finding may come as new again.";
 
 /** `vizzori review publish --check`: a review nobody could be told of would cost as much as any other. */
 export async function checkAccess(
@@ -143,12 +144,12 @@ type Made =
   | {
       readonly ok: true;
       readonly result: Result;
-      readonly settings: Message["settings"];
+      readonly settings: Telling["settings"];
       /** In milliseconds. Not known when there is no record of the review. */
       readonly beganAt: number | undefined;
-      /** For whoever runs vizzori: something is wrong with it. */
-      readonly warning: string | undefined;
-      readonly report: (news: News) => readonly Paragraph[];
+      /** So many findings did not pass the last check. */
+      readonly withheld: number;
+      readonly about: About;
     }
   | { readonly ok: false; readonly problem: string };
 
@@ -164,8 +165,8 @@ function fromReason({
     settings,
     // A time in the future would keep every later review out.
     beganAt: beganAt === undefined ? undefined : Math.min(beganAt, Date.now()),
-    warning: undefined,
-    report: ({ earlier }) => [[noReview(reason)], ...showEarlier(earlier)],
+    withheld: 0,
+    about: { kind: "reason", reason },
   };
 }
 
@@ -211,12 +212,16 @@ async function fromRecord(
     settings: sources.file ?? "the release",
     // A time in the future would keep every later review out.
     beganAt: Math.min(Date.parse(startedAt), Date.now()),
-    warning:
-      withheld === 0
-        ? undefined
-        : `${count(withheld, "finding")} did not pass the last check. ${withheld === 1 ? "It is" : "They are"} only in the record.`,
-    report: (news) => publicReportOf(record, news),
+    withheld,
+    about: { kind: "record", record, run: runNamed(file) },
   };
+}
+
+/** Only a name we gave: one that a person chose can say anything. */
+function runNamed(file: string): string | undefined {
+  const [, name] =
+    /^(\d{4}-\d\d-\d\dT[\d-]+Z-[0-9a-f]{8})\.json$/.exec(basename(file)) ?? [];
+  return name;
 }
 
 const codeOf = (

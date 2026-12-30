@@ -4,15 +4,21 @@ import type { UntrustedText } from "../../finding/untrusted.ts";
 import { COMMIT, type PullRequestPlace } from "../../host/code-host.ts";
 import { COUNT, SELECTED } from "../../record/read.ts";
 import {
+  atLeast,
   listOf,
   objectOf,
   orNull,
   parseJson,
   TEXT,
+  WHOLE_NUMBER,
   type Check,
+  type Shape,
 } from "../../shape/shape.ts";
 import { LINK } from "../links.ts";
 import type { Memory, Shown } from "./shown.ts";
+
+/** By this a line of ours is found. */
+export const BEGIN = "<!-- vizzori: shown ";
 
 /** Nobody sees it on the page. There is no `-` in it, so nothing ends it too early. */
 const LINE = /^<!-- vizzori: shown ([\w+/=]+) ([\w+/=]+) -->$/;
@@ -37,37 +43,81 @@ export function signerFor(key: Key, { code, number }: PullRequestPlace): Sign {
   return (text) => key.sign(JSON.stringify([code.url, number, text]));
 }
 
-/** Nothing when there is too much to remember, although all words were left out. */
-export function writeRecordLine(
-  memory: Memory,
-  sign: Sign,
-): string | undefined {
-  for (const most of MAX_TEXT) {
-    const shown = memory.shown.map((one) => shortened(one, most));
-    const text = deflateRawSync(
-      JSON.stringify({ format: 3, ...memory, shown }),
-    ).toString("base64");
-    if (text.length <= MAX_LENGTH)
-      return `<!-- vizzori: shown ${text} ${sign(text)} -->`;
-  }
-  return undefined;
+export interface RecordLine {
+  readonly line: string;
+  /** Findings for which there was no room, although all words were left out. */
+  readonly forgotten: number;
 }
 
-/** Nothing when the line is not ours, or not as we wrote it. */
-export function readRecordLine(line: string, sign: Sign): Memory | undefined {
+/** With too much to remember, words go first, and then findings: those nobody finds any more. */
+export function writeRecordLine(memory: Memory, sign: Sign): RecordLine {
+  for (const most of MAX_TEXT) {
+    const line = lineOf(memory, most, sign);
+    if (line !== undefined) return { line, forgotten: 0 };
+  }
+  const { shown } = memory;
+  // Of each sort the oldest first, as they stand.
+  const lessNeeded = [
+    ...shown.filter(({ missed }) => missed),
+    ...shown.filter(({ missed }) => !missed),
+  ];
+  let [forgotten, tooFew] = [shown.length, 0];
+  let line = lineOf({ ...memory, shown: [] }, 0, sign) ?? "";
+  while (forgotten - tooFew > 1) {
+    const middle = Math.floor((forgotten + tooFew) / 2);
+    const gone = new Set(lessNeeded.slice(0, middle));
+    const rest = shown.filter((one) => !gone.has(one));
+    const shorter = lineOf({ ...memory, shown: rest }, 0, sign);
+    if (shorter === undefined) tooFew = middle;
+    else [forgotten, line] = [middle, shorter];
+  }
+  return { line, forgotten };
+}
+
+/** Nothing when it is too long. */
+function lineOf(memory: Memory, most: number, sign: Sign): string | undefined {
+  const shown = memory.shown.map((one) => shortened(one, most));
+  const text = deflateRawSync(
+    JSON.stringify({ format: 4, ...memory, shown }),
+  ).toString("base64");
+  return text.length <= MAX_LENGTH
+    ? `${BEGIN}${text} ${sign(text)} -->`
+    : undefined;
+}
+
+/**
+ * Nothing when the line is not ours, or not as we wrote it. A program that is updated finds lines of
+ * the version before in every open pull request, so it reads that one, too.
+ */
+export function readRecordLine(
+  line: string,
+  sign: Sign,
+): Memory | "of another version" | undefined {
   const [, text = "", signature] = LINE.exec(line) ?? [];
   // First of all: what a stranger wrote is not even unpacked.
   if (signature !== sign(text)) return undefined;
-  const memory = parseJson(
+  const written = parseJson(
     inflateRawSync(Buffer.from(text, "base64")).toString("utf8"),
   );
-  if (!MEMORY.holds(memory)) return undefined;
-  const { beganAt, shown } = memory;
-  return { beganAt, shown };
+  if (NOW.holds(written)) {
+    const { beganAt, shown } = written;
+    return { beganAt, shown };
+  }
+  if (BEFORE.holds(written)) {
+    const { beganAt, shown } = written;
+    return {
+      beganAt,
+      shown: shown.map((one) => ({ ...one, missed: false })),
+    };
+  }
+  const { format } = FORMAT.holds(written) ? written : { format: 4 };
+  return format === 3 || format === 4 ? undefined : "of another version";
 }
 
-function shortened(shown: Shown, most: number): Shown {
+/** Of one that is not found any more only its place is shown, so its words take no room. */
+function shortened(shown: Shown, room: number): Shown {
   const { finding } = shown;
+  const most = shown.missed ? 0 : room;
   const text = ({ untrusted }: UntrustedText): UntrustedText => ({
     untrusted:
       untrusted.length <= most
@@ -76,8 +126,8 @@ function shortened(shown: Shown, most: number): Shown {
   });
   return {
     ...shown,
-    links: most === 0 ? [] : shown.links,
-    marks: most === 0 ? [] : shown.marks,
+    links: room === 0 ? [] : shown.links,
+    marks: room === 0 ? [] : shown.marks,
     finding: {
       ...finding,
       problem: text(finding.problem),
@@ -87,17 +137,44 @@ function shortened(shown: Shown, most: number): Shown {
   };
 }
 
-const MEMORY: Check<Memory> = objectOf<Memory & { readonly format: 3 }>({
-  format: { called: "3", holds: (value): value is 3 => value === 3 },
-  beganAt: COUNT,
-  shown: listOf(
-    objectOf<Shown>({
-      identity: TEXT,
-      marks: listOf(TEXT),
-      first: COMMIT,
-      last: COMMIT,
-      finding: SELECTED,
-      links: listOf(orNull(LINK)),
-    }),
-  ),
+const FORMAT = atLeast({ format: WHOLE_NUMBER });
+
+type ShownBefore = Omit<Shown, "missed">;
+
+const SHOWN_BEFORE: Shape<ShownBefore> = {
+  identity: TEXT,
+  marks: listOf(TEXT),
+  first: COMMIT,
+  last: COMMIT,
+  finding: SELECTED,
+  links: listOf(orNull(LINK)),
+};
+
+function memoryOf<const Format extends number, T>(
+  format: Format,
+  shown: Shape<T>,
+): Check<{
+  readonly format: Format;
+  readonly beganAt: number;
+  readonly shown: readonly T[];
+}> {
+  return objectOf({
+    format: {
+      called: String(format),
+      holds: (value): value is Format => value === format,
+    },
+    beganAt: COUNT,
+    shown: listOf(objectOf(shown)),
+  });
+}
+
+const NOW = memoryOf<4, Shown>(4, {
+  ...SHOWN_BEFORE,
+  missed: {
+    called: "true or false",
+    holds: (value): value is boolean => typeof value === "boolean",
+  },
 });
+
+/** It did not say which of them were missed. */
+const BEFORE = memoryOf<3, ShownBefore>(3, SHOWN_BEFORE);

@@ -197,9 +197,9 @@ describe("ARCH-PAUSE-PASSED-ON: whoever starts reviews hears of a pause while it
     const { code, err } = await ended;
 
     expect(code).toBe(1);
-    const why = "The review did not happen: the model gets too many requests.";
-    expect(err).toContain(why);
-    expect(desk.message()).toContain(why);
+    const why = "the model gets too many requests.";
+    expect(err).toContain(`The review did not happen: ${why}`);
+    expect(desk.message()).toContain(`was not reviewed: ${why}`);
     expect(heard).toEqual([
       { kind: "pause", asks: "the model", until: expect.any(Number) },
     ]);

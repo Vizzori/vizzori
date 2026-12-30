@@ -16,6 +16,7 @@ import {
   start,
   verdict,
 } from "./command.ts";
+import { listedIn, recordLineOf } from "./message.ts";
 
 const YES = verdict("confirmed");
 const found = [findings(DIVISION), YES];
@@ -30,8 +31,6 @@ function edit(desk: PullRequestDesk, how: (body: string) => string): void {
   if (comment === undefined) throw new Error("there is no message");
   comment.body = how(comment.body);
 }
-
-const recordLine = (message: string): string => message.split("\n")[1] ?? "";
 
 /** Five lines that differ, and a finding about each of them. */
 const five = [1, 2, 3, 4, 5].map((line) => ({
@@ -53,12 +52,16 @@ test.each(HOSTS)(
     ]);
     const other = await pullRequestDesk(name, found);
     await Promise.all([desk.review(), other.review()]);
-    const elsewhere = recordLine(other.message());
+    const elsewhere = recordLineOf(other.message());
     const edits: readonly ((body: string) => string)[] = [
-      (body) => body.replace(`${recordLine(body)}\n`, ""),
-      (body) => body.replace(/shown (.)/, (_, one) => `shown ${one}${one}`),
+      (body) => body.replace(`${recordLineOf(body)}\n`, ""),
+      (body) =>
+        body.replace(
+          /vizzori: shown (.)/,
+          (_, one) => `vizzori: shown ${one}${one}`,
+        ),
       // A good one, of another pull request.
-      (body) => body.replace(recordLine(body), elsewhere),
+      (body) => body.replace(recordLineOf(body), elsewhere),
     ];
     for (const how of edits) {
       expect(desk.message()).not.toBe(how(desk.message()));
@@ -70,7 +73,7 @@ test.each(HOSTS)(
       expect(err).toContain(LOST);
       const message = desk.message();
       expect(message).toContain(LOST);
-      expect(message).toContain("1 finding, read 1 of 1 files.");
+      expect(message).toContain("**vizzori: 1 finding.**");
       expect(message).not.toContain("Shown before");
     }
   },
@@ -87,7 +90,7 @@ test("REVIEW-MESSAGE: words changed beside the record do no harm to it", async (
   const { err } = await desk.review();
 
   expect(err).not.toContain(LOST);
-  expect(desk.message()).toContain("Found again.");
+  expect(desk.message()).toContain(", found again");
   expect(desk.message()).not.toContain("Merge it");
 });
 
@@ -100,7 +103,7 @@ test("REVIEW-MESSAGE: when the message was deleted there is a new one, and all i
 
   expect(code).toBe(0);
   expect(err).not.toContain(LOST);
-  expect(desk.message()).toContain("1 finding, read 1 of 1 files.");
+  expect(desk.message()).toContain("**vizzori: 1 finding.**");
 });
 
 test("REVIEW-UNTRUSTED: a copy of a record is only text, whoever says it", async () => {
@@ -113,7 +116,7 @@ test("REVIEW-UNTRUSTED: a copy of a record is only text, whoever says it", async
   const again = await pullRequestDesk("GitHub", [
     findings({
       ...DIVISION,
-      problem: good.split("\n").slice(0, 2).join("\n"),
+      problem: good.split("\n").slice(-2).join("\n"),
     }),
     YES,
     findings(),
@@ -123,9 +126,9 @@ test("REVIEW-UNTRUSTED: a copy of a record is only text, whoever says it", async
   await again.review();
   await again.review();
 
-  expect(desk.message()).toContain("1 finding, read 1 of 1 files.");
+  expect(desk.message()).toContain("**vizzori: 1 finding.**");
   expect(desk.host.state.comments[0]?.body).toBe(good);
-  expect(again.message()).toContain("Not found again.");
+  expect(again.message()).toContain("Not found again: 1");
   expect(again.message()).not.toContain(LOST);
 });
 
@@ -142,7 +145,7 @@ test("REVIEW-UNTRUSTED: a key is not in the record either", async () => {
 
   await desk.review();
 
-  const [, , , text = ""] = recordLine(desk.message()).split(" ");
+  const [, , , text = ""] = recordLineOf(desk.message()).split(" ");
   const inside = inflateRawSync(Buffer.from(text, "base64")).toString("utf8");
   expect(inside).toContain("src/price.ts");
   expect(inside).toContain("It logs [looks like a key].");
@@ -168,20 +171,22 @@ test("REVIEW-MESSAGE: findings too long for a host are cut, and none of them is 
   expect(desk.message().length).toBeLessThan(65_536);
   expect(desk.message()).toContain("[The rest is in the record.]");
   // Each says what is wrong, how it fails and what follows, and the last line has the model and the price.
-  for (const at of [0, 1, 2])
-    expect(desk.message()).toMatch(
-      new RegExp(
-        `^${at + 1}\\. a\\.ts:${at + 1}\n.*\n   Wrong ${at} very [^]*?\n   Fails with: Fails ${at} very [^]*?\n   What follows: ${DIVISION.consequence}$`,
-        "m",
+  expect(listedIn(desk.message()).map(({ box }) => box)).toEqual(
+    [0, 1, 2].map((at) =>
+      expect.stringMatching(
+        new RegExp(
+          `^a\\.ts:${at + 1}\nWrong ${at} very [^]*?\nFails with: Fails ${at} very [^]*?\nWhat follows: ${DIVISION.consequence}$`,
+        ),
       ),
-    );
+    ),
+  );
   expect(desk.message()).toMatch(/^claude-opus-5-5, \$\d\.\d{4}, \d+ s$/m);
 
   await desk.review();
 
   expect(desk.message().length).toBeLessThan(65_536);
   expect(desk.message()).toContain("2 new findings");
-  const [, , , text = ""] = recordLine(desk.message()).split(" ");
+  const [, , , text = ""] = recordLineOf(desk.message()).split(" ");
   const inside: unknown = JSON.parse(
     inflateRawSync(Buffer.from(text, "base64")).toString("utf8"),
   );

@@ -25,6 +25,7 @@ import {
   start,
   verdict,
 } from "./command.ts";
+import { boxesOf, outsideOf } from "./message.ts";
 import { WINDOWS } from "../windows.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
@@ -65,12 +66,14 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     const [message = "", ...others] = desk.messages();
     expect(others).toEqual([]);
     for (const words of [
-      `${MARK}\n`,
+      "**vizzori: 1 finding.** An AI wrote this message. It is advice and blocks nothing.\n",
+      `\n${MARK}`,
       "reviewer `bugs`",
       `commit \`${host.state.head}\``,
       "settings of the release",
-      "1 finding, read 1 of 1 files.",
-      "1. src/price.ts:2\n",
+      "Read 1 of 1 changed file at commit ",
+      "**1. Correctness, high** · [price.ts, line 2](http",
+      "\nsrc/price.ts:2\n",
       DIVISION.problem,
       DIVISION.failure,
       DIVISION.consequence,
@@ -104,7 +107,7 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     const [message = "", ...others] = desk.messages();
     expect(others).toEqual([]);
     expect(message).toContain(`commit \`${after}\``);
-    expect(message).toContain("No new findings, read 1 of 1 files.");
+    expect(message).toContain("**vizzori: no new findings.**");
     // Only the link of the earlier finding leads there: that is where its lines are.
     expect(message).not.toContain(`commit \`${before}\``);
     expect(message.split(before)).toHaveLength(2);
@@ -127,7 +130,7 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
 
     expect(comments).toHaveLength(233);
     expect(comments.slice(0, -1).map(({ body }) => body)).toEqual(kept);
-    expect(comments.at(-1)?.body).toContain("No findings, read 1 of 1 files.");
+    expect(comments.at(-1)?.body).toContain("**vizzori: no findings.**");
   });
 
   test("should there be two of its messages, it stays with the first", async () => {
@@ -138,7 +141,7 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
 
     await desk.review();
 
-    expect(comments.map(({ body }) => body.includes("No findings"))).toEqual([
+    expect(comments.map(({ body }) => body.includes("no findings"))).toEqual([
       true,
       false,
     ]);
@@ -318,16 +321,15 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
 
     await desk.review();
 
-    const lines = desk.messages()[0]?.split("\n") ?? [];
-    const fence = lines.find((line) => line.startsWith("```")) ?? "";
-    // The quotation ends at the first line with as many marks or more, so there is only the last.
-    const marks = /^`+/.exec(fence)?.[0] ?? "";
-    expect(fence).toBe(`${marks}text`);
-    expect(
-      lines.flatMap((line, at) => (line.includes(marks) ? [at] : [])),
-    ).toEqual([lines.indexOf(fence), lines.length - 1]);
-    const before = lines.slice(0, lines.indexOf(fence)).join("\n");
-    expect(before).not.toMatch(/approve|somebody|img/);
+    const message = desk.message();
+    const lines = message.split("\n");
+    // Whoever reads it like a host finds all of it in one quotation, and nothing of it elsewhere.
+    expect(outsideOf(message)).not.toMatch(/approve|merge|somebody|img/);
+    expect(outsideOf(message).split(MARK)).toHaveLength(2);
+    expect(boxesOf(message)[0]).toContain("<img src=");
+    // Not even there it is a line by which somebody finds our message.
+    expect(lines.filter((line) => line === MARK)).toHaveLength(1);
+    expect(lines.at(-1)).toBe(MARK);
     expect(lines.join("\n")).toContain("@·somebody look");
     expect(lines.join("\n")).not.toContain(KEY);
     expect(lines.join("\n")).toContain("It logs [looks like a key].");
@@ -348,9 +350,8 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     expect(err).toContain("Account 4711 has no money.");
     const [message = "", ...others] = desk.messages();
     expect(others).toEqual([]);
-    expect(message).toContain(
-      "The review did not happen: the money for the model is spent.",
-    );
+    expect(message).toContain("**vizzori: the review did not happen.**");
+    expect(message).toContain("the money for reviews is used up.");
     // What the other side said is for whoever pays for it.
     expect(message).not.toContain("4711");
     expect(message).not.toMatch(/no findings/i);

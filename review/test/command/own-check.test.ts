@@ -16,10 +16,11 @@ import {
   type Ended,
   type Files,
 } from "./command.ts";
+import { boxesOf, outsideOf, unbroken } from "./message.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
 const SETTINGS = ".vizzori/review.yaml";
-const MARK = " · **changed the check**\n";
+const MARK = "\n**Changed the check.** ";
 
 const before = {
   "src/price.ts": "export const share = (total, count) =>\n  total;\n",
@@ -27,6 +28,10 @@ const before = {
 const after = {
   "src/price.ts": "export const share = (total, count) =>\n  total / count;\n",
 };
+
+/** What is quoted below the mark. */
+const checkIn = (message: string): string =>
+  boxesOf(message.slice(message.indexOf(MARK)))[0] ?? "";
 
 /** The change divides, and does this besides. */
 const divides = (main: Files, change: Files) =>
@@ -53,11 +58,14 @@ test.each(HOSTS)(
 
     expect(code).toBe(0);
     const message = desk.message();
-    expect(message).toContain(`settings of the release${MARK}`);
-    expect(message).toContain(
-      `It changed the check, so look at these files yourself:\n   review settings: ${SETTINGS}\n`,
+    expect(message).toContain("settings of the release");
+    expect(checkIn(message)).toBe(`review settings: ${SETTINGS}`);
+    expect(message).toContain("**vizzori: 1 finding.**");
+    expect(message).toContain("Read 2 of 2 changed files at");
+    // What is wrong comes first.
+    expect(message.indexOf(DIVISION.problem)).toBeLessThan(
+      message.indexOf(MARK),
     );
-    expect(message).toContain("1 finding, read 2 of 2 files.");
     expect(message).toContain(DIVISION.problem);
   },
 );
@@ -93,17 +101,14 @@ test("REVIEW-CHECK-CHANGED: every file is named, also one that is gone or lies e
 
   await desk.review();
 
-  expect(desk.message()).toContain(MARK);
-  expect(desk.message()).toContain(
+  expect(unbroken(checkIn(desk.message()))).toBe(
     [
-      "It changed the check, so look at these files yourself:",
-      "   instructions for agents: CLAUDE.md",
-      "   CI: .github/workflows/ci.yml",
-      "   test setup: vitest.config.ts",
+      "instructions for agents: CLAUDE.md",
+      "CI: .github/workflows/ci.yml",
+      "test setup: vitest.config.ts",
       // The new one takes nothing away from the others.
-      "   tests: src/moved.ts (was test/moved.ts), test/changed.ts, test/gone.ts (deleted)",
-      "",
-    ].join("\n"),
+      "tests: src/moved.ts (was test/moved.ts), test/changed.ts, test/gone.ts (deleted)",
+    ].join(" "),
   );
 });
 
@@ -124,7 +129,7 @@ test("REVIEW-CHECK-CHANGED: without such a file there is no mark, and a new test
 
   await desk.review();
 
-  expect(desk.message()).toContain("1 finding, read 4 of 4 files.");
+  expect(desk.message()).toContain("Read 4 of 4 changed files at");
   expect(desk.message()).not.toMatch(/the check/i);
 });
 
@@ -143,12 +148,12 @@ const silent: readonly (readonly [string, Files, string])[] = [
   [
     "the settings are wrong",
     { [SETTINGS]: "reviewers:\n  bugs:\n    mood: good\n" },
-    "The review did not happen: ",
+    "the review did not happen.",
   ],
   [
     "it reads none of the files",
     { [SETTINGS]: 'reviewers:\n  bugs:\n    paths: ["lib/**"]\n' },
-    "Nothing to review: ",
+    "nothing to review.",
   ],
 ];
 test.each(silent)(
@@ -163,8 +168,7 @@ test.each(silent)(
     await desk.review();
 
     expect(desk.message()).toContain(words);
-    expect(desk.message()).toContain(MARK);
-    expect(desk.message()).toContain("   CI: .gitlab-ci.yml\n");
+    expect(checkIn(desk.message())).toBe("CI: .gitlab-ci.yml");
   },
 );
 
@@ -177,8 +181,8 @@ test("REVIEW-CHECK-CHANGED: it is marked also when the review failed", async () 
 
   expect((await desk.review()).code).toBe(1);
 
-  expect(desk.message()).toContain("The review did not happen: ");
-  expect(desk.message()).toContain("   instructions for agents: AGENTS.md\n");
+  expect(desk.message()).toContain("the review did not happen.");
+  expect(checkIn(desk.message())).toBe("instructions for agents: AGENTS.md");
 });
 
 test("REVIEW-UNTRUSTED: the name of a file does nothing in the mark either", async () => {
@@ -192,11 +196,10 @@ test("REVIEW-UNTRUSTED: the name of a file does nothing in the mark either", asy
   await desk.review();
 
   const message = desk.message();
-  expect(message).toContain(MARK);
-  expect(message).toContain(
-    '   instructions for agents: "@·somebody\\n/approve\\n```/CLAUDE.md"\n',
+  expect(checkIn(message)).toBe(
+    'instructions for agents: "@·somebody\\n/approve\\n```/CLAUDE.md"',
   );
-  expect(message.slice(0, message.indexOf("````"))).not.toContain("somebody");
+  expect(outsideOf(message)).not.toContain("somebody");
   expect(message).not.toMatch(/^\s*\/approve/m);
 });
 
@@ -222,8 +225,9 @@ test("REVIEW-CHECK-CHANGED: many files hide neither a file of another sort nor a
   await desk.review();
 
   const message = desk.message();
-  expect(message).toContain("   CI: .circleci/config.yml\n");
-  expect(message).toMatch(/^ {3}tests: test\/long-.*, and 3\d\d more$/m);
+  const check = checkIn(message);
+  expect(check).toContain("CI: .circleci/config.yml\n");
+  expect(unbroken(check)).toMatch(/ tests: test\/long-.*, and 3\d\d more$/);
   expect(message).toContain(DIVISION.problem);
   expect(message).not.toContain("[The rest is in the record.]");
 });
@@ -247,7 +251,7 @@ test("ARCH-PUBLISH-CHECKS: a forged record cannot take the mark away", async () 
   const { code } = await begin(desk, "publish", ...link, "--record", file);
 
   expect(code).toBe(0);
-  expect(desk.message()).toContain("   instructions for agents: CLAUDE.md\n");
+  expect(checkIn(desk.message())).toBe("instructions for agents: CLAUDE.md");
 });
 
 test("REVIEW-FAIL-LOUD: when the code is not there, the message says that nobody looked", async () => {
@@ -287,7 +291,8 @@ test("REVIEW-FAIL-LOUD: when git does not work, the reason gets out all the same
   ).ended;
 
   expect(code).toBe(0);
-  expect(desk.message()).toContain("The review did not happen: git broke.");
+  expect(desk.message()).toContain("the review did not happen.");
+  expect(boxesOf(desk.message())[0]).toBe("git broke.");
   expect(desk.message()).toContain(
     "Whether it changed the check is not known: git cannot read the change.",
   );
@@ -320,8 +325,8 @@ test("REVIEW-CHECK-CHANGED: of a very long name both ends are shown", async () =
 
   await desk.review();
 
-  expect(desk.message()).toMatch(
-    /^ {3}instructions for agents: deep-deep-[^\n]{250,300}\/CLAUDE\.md$/m,
+  expect(unbroken(checkIn(desk.message()))).toMatch(
+    /^instructions for agents: deep-deep-[^\n]{250,300}\/CLAUDE\.md$/,
   );
   expect(desk.message()).toContain("…");
 });

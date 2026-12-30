@@ -12,6 +12,7 @@ import {
   verdict,
   type Files,
 } from "./command.ts";
+import { unbroken } from "./message.ts";
 
 const SETTINGS = ".vizzori/review.yaml";
 const found = [findings(DIVISION), verdict("confirmed")];
@@ -89,11 +90,10 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     });
     const [message] = desk.messages();
     expect(message).toContain(`settings of commit \`${main}\``);
-    expect(message).toContain("1 finding, read 1 of 2 files.");
+    expect(message).toContain("**vizzori: 1 finding.**");
+    expect(message).toContain("Read 1 of 1 changed file at");
     expect(message).toContain("1 more was left out");
-    expect(message).toContain(
-      "Left out by the settings of bugs: docs/price.md",
-    );
+    expect(message).toContain("Left out by the settings: docs/price.md");
     const file = { from: "settings file" };
     expect(recordNamedIn(ended).record).toMatchObject({
       format: 4,
@@ -119,9 +119,9 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     // The team wanted it this way, so nothing went wrong.
     expect(ended.code).toBe(0);
     const message = onlySaid(desk);
-    expect(message).toContain(`bugs is off in ${SETTINGS}.`);
+    expect(message).toContain(`\`bugs\` is off in \`${SETTINGS}\`.`);
     expect(message).toContain("Nothing was reviewed.");
-    expect(message).not.toContain("No findings");
+    expect(message).not.toContain("no findings");
     expect(recordNamedIn(ended).record).toMatchObject({
       outcome: { kind: "off" },
       microDollars: 0,
@@ -140,11 +140,11 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
 
     expect(code).toBe(1);
     const message = onlySaid(desk);
+    expect(message).toContain("the review did not happen.");
     for (const words of [
-      "The review did not happen:",
       `${SETTINGS}, line 4: there is no field reviewers.bugs.maxFinding`,
     ]) {
-      expect(message).toContain(words);
+      expect(unbroken(message)).toContain(words);
       expect(err).toContain(words);
     }
     expect(message).toContain(`settings of commit \`${main}\``);
@@ -163,9 +163,8 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
 
     expect(code).toBe(1);
     const message = onlySaid(desk);
-    expect(message).toContain(
-      "The review did not happen: it does not go to the main branch",
-    );
+    expect(message).toContain("the review did not happen.");
+    expect(message).toContain("it does not go to the main branch");
     expect(message).not.toContain("is off");
     expect(message).not.toContain("settings of");
   });
@@ -201,6 +200,6 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     });
 
     expect((await desk.review()).code).toBe(0);
-    expect(onlySaid(desk)).toContain("bugs is off");
+    expect(onlySaid(desk)).toContain("`bugs` is off");
   });
 });

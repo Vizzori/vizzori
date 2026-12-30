@@ -69,9 +69,8 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
 
     expect((await ended).code).toBe(1);
     const [message = ""] = desk.messages();
-    expect(message).toContain(
-      "The review did not happen: its record cannot be stored.",
-    );
+    expect(message).toContain("the review did not happen.");
+    expect(message).toContain("its record cannot be stored.");
     expect(message).not.toMatch(/no findings|ENOENT|vizzori-command-/i);
   });
 

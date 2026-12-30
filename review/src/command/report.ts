@@ -3,13 +3,12 @@ import { showInvisible } from "../finding/untrusted.ts";
 import { SETTINGS_FILE } from "../collect/settings/file.ts";
 import type { Stop } from "../model/meter.ts";
 import type { Pause } from "../pause/pause.ts";
-import type { Earlier, News } from "../publish/memory/shown.ts";
 import type { Told } from "../record/read.ts";
 import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
 import {
   indent,
-  showEarlier,
   showFinding,
+  showPlaces,
   showMissing,
   type Paragraph,
 } from "./finding-text.ts";
@@ -25,63 +24,35 @@ export function reportOf(record: Told): {
   const { kind } = record.outcome;
   return {
     failed: kind === "stopped" || kind === "failed",
-    text: paragraphsOf(record, [])
+    text: paragraphsOf(record)
       .map((texts) => texts.join("\n"))
       .join("\n\n"),
   };
 }
 
-/**
- * What everybody who sees the pull request may read. What the other side said, or git, can name an
- * account or a folder of this computer, so it is only in the record.
- */
-export function publicReportOf(
-  record: Told,
-  { fresh, leftOut, earlier }: News,
-): readonly Paragraph[] {
-  const { outcome } = record;
-  return paragraphsOf(
-    {
-      ...record,
-      outcome: outcome.kind === "failed" ? { ...outcome, detail: "" } : outcome,
-      selection: { shown: fresh.map(({ finding }) => finding), leftOut },
-    },
-    earlier,
-  );
-}
-
 /** Each finding has one of its own. */
-function paragraphsOf(
-  record: Told,
-  earlier: readonly Earlier[],
-): readonly Paragraph[] {
+function paragraphsOf(record: Told): readonly Paragraph[] {
   const { outcome } = record;
   switch (outcome.kind) {
     case "done":
       return written(
-        headline(record, earlier.length > 0),
+        headline(record),
         ...record.selection.shown.map((finding, at) =>
           showFinding(finding, at + 1),
         ),
-        ...showEarlier(earlier, record.selection.shown.length),
         showMissing(record.missing ?? []),
         notes(record),
         costs(record, modelsIn(record, outcome.answeredBy)),
       );
     case "nothing to review":
-      return written(
-        nothingToReview(record),
-        ...showEarlier(earlier),
-        notes(record),
-      );
+      return written(nothingToReview(record), notes(record));
     case "off":
-      return written(isOff(record), ...showEarlier(earlier));
+      return written(isOff(record));
     case "stopped":
     case "failed":
       return written(
         noReview(reasonOf(outcome, record)),
         [whatWasProposed(record), ...whatIsNotSilent(record)].join("\n"),
-        ...showEarlier(earlier),
         costs(record, record.settings.model),
       );
   }
@@ -116,18 +87,16 @@ export function noReview(reason: string): string {
   return `The review did not happen: ${indent(reason).trimStart()}`;
 }
 
-/** With others below that people know already, it says that these are new. */
-function headline(record: Told, others: boolean): string {
+function headline(record: Told): string {
   const { findings, selection, files, missing = [] } = record;
   const shown = selection.shown.length;
   const all = files.changed.length + files.leftOut.length;
-  const what = others ? "new finding" : "finding";
   const read = `read ${files.read.length} of ${all} files.`;
   return [
     ...(shown === 0
-      ? [`No ${what}s, ${read}`]
+      ? [`No findings, ${read}`]
       : [
-          `${count(shown, what)}, ${read}`,
+          `${count(shown, "finding")}, ${read}`,
           `A second agent read the code and confirmed ${shown === 1 ? "it" : "each of them"}.`,
         ]),
     ...(files.stoppedEarly === true ? [STOPPED_EARLY] : []),
@@ -158,6 +127,14 @@ function whatWasLeftOut({
   if (length === 0) return [];
   return [
     `${length} more ${were(length)} left out, because a review shows at most ${maxFindings}. ${inTheRecord(length)}`,
+    // One of these must not vanish in a number.
+    ...leftOut
+      .filter(({ kind }) => NEVER_SILENT.includes(kind))
+      .slice(0, MAX_NAMES)
+      .map(
+        (finding) =>
+          `Confirmed, and left out: ${finding.kind.replace("-", " ")}, severity ${finding.severity}, at ${showPlaces(finding)}`,
+      ),
   ];
 }
 
@@ -249,7 +226,7 @@ const WHY: Readonly<Record<Dropped["why"], string>> = {
 };
 
 /** How often each of them is there, in the order they first appear. */
-function tally(words: readonly string[]): readonly [string, number][] {
+export function tally(words: readonly string[]): readonly [string, number][] {
   const times = new Map<string, number>();
   for (const word of words) times.set(word, (times.get(word) ?? 0) + 1);
   return [...times];
@@ -264,7 +241,7 @@ export function numbered(words: readonly string[]): string {
 
 const MAX_NAMES = 10;
 
-function named(what: string, paths: readonly string[]): string {
+export function named(what: string, paths: readonly string[]): string {
   if (paths.length === 0) return "";
   const more = paths.length - MAX_NAMES;
   const names = paths.slice(0, MAX_NAMES).map(oneLine).join(", ");
@@ -272,14 +249,14 @@ function named(what: string, paths: readonly string[]): string {
 }
 
 /** The second agent may have a model of its own. */
-function modelsIn({ findings }: Told, first: string): string {
+export function modelsIn({ findings }: Told, first: string): string {
   const others = findings.flatMap(({ verification }) =>
     verification.kind === "not verified" ? [] : [verification.answeredBy],
   );
   return [...new Set([first, ...others])].join(" and ");
 }
 
-function costs(record: Told, model: string): string {
+export function costs(record: Told, model: string): string {
   return `${oneLine(model)}, ${priceOf(record)}, ${duration(record.tookMs)}`;
 }
 

@@ -1,31 +1,24 @@
-import { SafeText } from "../finding/clean/safe.ts";
-import type { UntrustedText } from "../finding/untrusted.ts";
-import type { CommitSha } from "../git/commit.ts";
+import { SafeText, type Part } from "../finding/clean/safe.ts";
 import type { Messages } from "../host/code-host.ts";
 import { patiently, type HostAnswer, type Patience } from "../host/request.ts";
-import { linkLine, type Linked } from "./links.ts";
+import { BEGIN } from "./memory/record-line.ts";
 
 /** By this we know our message again. Nobody sees it on the page. */
 const MARK = "<!-- vizzori: review -->";
 
 const MAX_PAGES = 100;
 
-/** GitHub takes 65,536 characters. The rest is for the marks around the quotation. */
-const MAX_LENGTH = 64_000;
+/** GitHub takes 65,536 characters. The rest is for the marks around quotations, and for broken lines. */
+const MAX_LENGTH = 62_000;
+
+/** About as much as fits into a line on the page of a pull request. */
+const WIDTH = 90;
 
 export interface Message {
-  readonly reviewer: string;
-  readonly commit: CommitSha;
-  /** Where they came from. Nothing when none were read. */
-  readonly settings: CommitSha | "the release" | undefined;
-  /** Whether the pull request changes what would have caught a mistake in it. */
-  readonly changedCheck: boolean;
+  /** What people read, from the top to the bottom. */
+  readonly parts: readonly Part[];
   /** What the message remembers, as a line of its own. */
   readonly record: string;
-  /** In the order in which the report numbers them. */
-  readonly linked: readonly Linked[];
-  /** Paragraphs. Each may hold words of a model, so each is cleaned for itself. */
-  readonly report: readonly (readonly UntrustedText[])[];
 }
 
 export interface Found {
@@ -56,12 +49,15 @@ async function lookFor(
     if (!page.ok) return page;
     const { comments, more } = page.value;
     const ours = comments.find(
-      ({ author, body }) => author === account.value && body.startsWith(MARK),
+      ({ author, body }) =>
+        author === account.value && linesOf(body).includes(MARK),
     );
     if (ours !== undefined) {
-      // Only there: further below somebody else may have written one.
-      const [, record = ""] = ours.body.split(/\r?\n/, 2);
-      return { ok: true, value: { id: ours.id, record } };
+      // The last one: whoever added something above ours added no better one.
+      const record = linesOf(ours.body).findLast((line) =>
+        line.startsWith(BEGIN),
+      );
+      return { ok: true, value: { id: ours.id, record: record ?? "" } };
     }
     if (!more) return { ok: true, value: undefined };
   }
@@ -93,33 +89,17 @@ export async function writeMessage(
     : written;
 }
 
-/** Outside the quotation stands only what we know ourselves: no word of a model or a stranger. */
-function textOf({
-  reviewer,
-  commit,
-  settings,
-  changedCheck,
-  record,
-  linked,
-  report,
-}: Message): SafeText {
-  const heading = [
-    "**vizzori**",
-    `reviewer \`${reviewer}\``,
-    `commit \`${commit}\``,
-    ...(settings === undefined ? [] : [`settings of ${whose(settings)}`]),
-    ...(changedCheck ? ["**changed the check**"] : []),
-  ].join(" · ");
-  const links = linkLine(linked);
-  const above = [
-    MARK,
-    record,
-    heading,
-    ...(links === undefined ? [] : ["", links]),
-  ].join("\n");
-  return SafeText.quoting(report, { above, most: MAX_LENGTH - above.length });
+const linesOf = (body: string): readonly string[] => body.split(/\r?\n/);
+
+/** What a program needs stands at the end: a mail about the message shows its beginning. */
+function textOf({ parts, record }: Message): SafeText {
+  const all: readonly Part[] = [...parts, { ours: `${record}\n${MARK}` }];
+  const taken = all.reduce(
+    (sum, part) => sum + ("ours" in part ? part.ours.length : MARKS),
+    0,
+  );
+  return SafeText.composing(all, { most: MAX_LENGTH - taken, width: WIDTH });
 }
 
-function whose(settings: CommitSha | "the release"): string {
-  return settings === "the release" ? settings : `commit \`${settings}\``;
-}
+/** What the marks around one quotation take, with the lines between it and the next. */
+const MARKS = 40;
