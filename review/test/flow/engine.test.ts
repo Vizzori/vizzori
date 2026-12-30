@@ -430,6 +430,24 @@ test("CORE-TASK: when nobody answered, all of it is tried again after ten minute
   ]);
 });
 
+test("ARCH-CORE-RESTART: a run that was lost three times in a row may start again in the next try, and is counted anew", () => {
+  const lost = { status: "lost", microDollars: 0 } as const;
+  const journal = counting({ "look.b": [lost, lost, lost, lost, ok()] });
+  expect(
+    kindsIn(journal).filter((one) => !/look\.a|count|check/.test(one)),
+  ).toEqual([
+    "look.b/1",
+    "look.b/2",
+    "look.b/3",
+    "waits 600000",
+    "tell/1",
+    "look.b/4",
+    "look.b/5",
+    "tell/2",
+    "ok",
+  ]);
+});
+
 test("CORE-TASK: what finished in an earlier try is not done again, and programs count what is new", () => {
   const journal = counting({
     "look.b": [
@@ -504,8 +522,8 @@ test.each<
   ["it was refused", { "look.a": [failed("refused")] }, {}],
   ["it reached its limit", { "look.a": [failed("limit")] }, {}],
   [
-    "it was lost three times in a row",
-    { "look.a": [{ status: "lost", microDollars: 0 }] },
+    "restarts interrupted it three times in a row",
+    { "look.a": [{ status: "lost", by: "a restart", microDollars: 0 }] },
     {},
   ],
   [

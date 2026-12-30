@@ -65,7 +65,9 @@ export async function endOfRun(
     if (state.came ? state.value === "unknown" : !halt.aborted)
       // Told all the same: it may be there after all.
       return ours(
-        (await isStopped()) ? { status: "lost", microDollars } : OUT_OF_REACH,
+        (await isStopped())
+          ? { status: "lost", by: "a restart", microDollars }
+          : OUT_OF_REACH,
       );
   }
   const ends = AbortSignal.any([halt, AbortSignal.timeout(waitable(timeMs))]);

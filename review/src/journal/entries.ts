@@ -193,7 +193,11 @@ function formsWith(objectOf: ObjectOf): Forms {
       stop: maybe(oneOf(["not confirmed"])),
       ...SPENT,
     }),
-    lost: objectOf<Ended<"lost">>({ status: oneOf(["lost"]), ...SPENT }),
+    lost: objectOf<Ended<"lost">>({
+      status: oneOf(["lost"]),
+      by: maybe(oneOf(["a restart"])),
+      ...SPENT,
+    }),
   };
 
   const outcome = variantOf<Outcome>("status", OUTCOMES);

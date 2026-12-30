@@ -2,7 +2,7 @@ import type { Fact, Item, Step } from "../flow.ts";
 import type { Because, Entry, Outcome, Run } from "../journal.ts";
 import { factsOf, ruleFor, type Standing } from "../rules.ts";
 
-/** So often in a row a run may be lost. Then it counts as failed, and nothing starts it once more. */
+/** So often in a row a run may be lost in one try of the task. Then it counts as failed there. */
 const LOSSES = 3;
 
 /** Where one of the equal parts of a step stands, by the journal alone. */
@@ -177,22 +177,31 @@ const usable = (tries: readonly Tried[]): boolean =>
   );
 
 /**
- * Nobody answered, and in this try nothing came of it. Everything else stays the same however often it
- * is tried, and a run that was lost again and again does not begin once more by itself.
+ * Nobody answered, or the run was lost again and again, and in this try nothing came of it. All else
+ * stays the same however often it is tried. And a run that was there at each of three restarts may be
+ * what ends the core, so it does not begin once more by itself.
  */
 function canPass(tries: readonly Tried[]): boolean {
-  const begins = tries.findLastIndex(
-    ({ because }) => because === "another try",
-  );
-  const { outcome } = tries.at(-1) ?? {};
+  const own = inThisTry(tries);
+  const { outcome } = own.at(-1) ?? {};
+  if (usable(own)) return false;
+  if (outcome?.status === "failed") return outcome.cause === "broke";
   return (
-    outcome?.status === "failed" &&
-    outcome.cause === "broke" &&
-    !usable(tries.slice(Math.max(0, begins)))
+    outcome?.status === "lost" &&
+    own.some((one) => one.outcome?.status === "lost" && !one.outcome.by)
   );
 }
 
+/** Counted anew in each try of the task. */
 function lostInARow(tries: readonly Tried[]): number {
-  const kept = tries.findLastIndex(({ outcome }) => outcome?.status !== "lost");
-  return tries.length - 1 - kept;
+  const own = inThisTry(tries);
+  const kept = own.findLastIndex(({ outcome }) => outcome?.status !== "lost");
+  return own.length - 1 - kept;
+}
+
+function inThisTry(tries: readonly Tried[]): readonly Tried[] {
+  const begins = tries.findLastIndex(
+    ({ because }) => because === "another try",
+  );
+  return tries.slice(Math.max(0, begins));
 }

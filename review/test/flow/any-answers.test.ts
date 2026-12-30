@@ -96,7 +96,10 @@ function anyEnd(dice: Dice, run: Run, { limits }: Terms): Outcome {
   const microDollars = dice(4) === 0 ? undefined : dice(most + 1);
   const cause = oneOf(dice, CAUSES);
   const status = dice(8);
-  if (status === 0) return { status: "lost", microDollars };
+  if (status === 0)
+    return dice(2) === 0
+      ? { status: "lost", microDollars }
+      : { status: "lost", by: "a restart", microDollars };
   if (status === 1) return { status: "cancelled", microDollars };
   if (status < 4) return { status: "failed", cause, microDollars };
   const came = {
@@ -198,6 +201,7 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
     const wrong = (what: string) => problems.push(`${name} ${what}`);
     if (stopped) wrong("starts after the stop");
     if (before.has(name)) wrong("starts twice");
+    if (because === "another try") losses.set(branchOf(run), 0);
     if ((losses.get(branchOf(run)) ?? 0) > 2) wrong("was lost three times");
     if (!from.every((one) => before.has(one))) wrong("grew out of nothing");
     if (run.number > 1) {

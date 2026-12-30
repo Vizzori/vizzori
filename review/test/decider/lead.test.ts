@@ -544,7 +544,7 @@ test("ARCH-CORE-RESTART: a run that was cancelled by nobody here was interrupted
   );
 });
 
-test("ARCH-CORE-RESTART: a run that was interrupted three times in a row has failed, and the message says why", async () => {
+test("ARCH-CORE-RESTART: a run that was interrupted three times in a row in each try has failed, and the message says why", async () => {
   const task = reviewOf(CASES["all-well"], {
     unlike: ({ run }) =>
       run.item === "naming"
@@ -552,16 +552,14 @@ test("ARCH-CORE-RESTART: a run that was interrupted three times in a row has fai
         : undefined,
   });
   const journal = await task.led.ended;
-  expect(task.log.filter((line) => line.startsWith("start look.n"))).toEqual([
-    "start look.naming/1",
-    "start look.naming/2",
-    "start look.naming/3",
-  ]);
+  expect(task.log.filter((line) => line.startsWith("start look.n"))).toEqual(
+    Array.from({ length: 9 }, (_, at) => `start look.naming/${at + 1}`),
+  );
   expect(contentsOf(journal)).toMatchObject({
     end: "partial",
     shown: ["f1"],
     gaps: [{ branch: "look.naming", why: "interrupted 3 times in a row" }],
-    tries: { number: 1 },
+    tries: { number: 3 },
   });
 });
 

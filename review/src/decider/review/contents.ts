@@ -103,7 +103,9 @@ function gapsIn(journal: readonly Entry[]): Contents["gaps"] {
     if (entry.kind === "planned") {
       const branch = branchOf(entry.run);
       const lost = endOf(entry.run, journal)?.status === "lost";
-      losses.set(branch, lost ? (losses.get(branch) ?? 0) + 1 : 0);
+      const before =
+        entry.because === "another try" ? 0 : (losses.get(branch) ?? 0);
+      losses.set(branch, lost ? before + 1 : 0);
       // In an earlier try the whole step may not have started.
       if (entry.run.item !== undefined) last.delete(entry.run.step);
       last.set(branchOf(entry.run), gapIn(endOf(entry.run, journal)));

@@ -81,7 +81,11 @@ export type Outcome =
       readonly stop?: "not confirmed";
     })
   /** Nobody can say any more what became of it, for example after a restart. */
-  | (Spent & { readonly status: "lost" });
+  | (Spent & {
+      readonly status: "lost";
+      /** The core itself was started again, and whoever did the work was gone with the old one. */
+      readonly by?: "a restart";
+    });
 
 /**
  * Its turn in the flow, a restart, another try of the whole task, a stop that has to be told, or the
