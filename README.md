@@ -275,6 +275,10 @@ when two runs of three found it. Every other finding goes to `marks.yaml` in the
 if many runs repeat it. Write `worth fixing`, `not worth fixing` or `bug 1` after its `verdict:` and call
 the same command again: it asks nothing new and counts what you wrote.
 
+[`review/reviewers/measured.txt`](review/reviewers/measured.txt) names the version of each reviewer that was
+accepted. A test fails when a task, a setting, a form or a tool is another than that. So measure both
+versions, and then run `npm run reviewers:accept` in `review/`.
+
 A set made from private code stays private: keep its folder out of every public repository.
 
 ## License

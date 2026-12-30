@@ -1,0 +1,5 @@
+# The version of each reviewer that somebody has accepted: its settings, its task, the forms of its
+# answers and its tools. A test fails when one is another than here. A word in a task can cost bugs
+# that it found before, so first compare both with `vizzori review replay`. Then call
+# `npm run reviewers:accept`, which writes this file, and say in the commit what the replay showed.
+bugs 5d80425774f20dbfcb3293ba1f5607481bc42d9a1e26ca1787533eabea6e3f4c
