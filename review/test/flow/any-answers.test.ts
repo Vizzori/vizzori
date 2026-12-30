@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
-import { next, underWay } from "../../src/flow/engine/engine.ts";
+import { next } from "../../src/flow/engine/engine.ts";
+import { underWay } from "../../src/flow/engine/reading.ts";
 import {
   CAUSES,
   MISSING,

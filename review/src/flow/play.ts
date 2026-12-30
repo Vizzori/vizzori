@@ -1,4 +1,6 @@
-import { haltedBy, next, stopIn, underWay } from "./engine/engine.ts";
+import { next } from "./engine/engine.ts";
+import { stopIn, underWay } from "./engine/reading.ts";
+import { haltedBy } from "./engine/why-not.ts";
 import type { Flow } from "./flow.ts";
 import {
   nameOf,

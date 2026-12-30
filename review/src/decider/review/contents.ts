@@ -1,5 +1,5 @@
 import { NEVER_SILENT } from "../../finding/finding.ts";
-import { endOf, handedBy, stopIn } from "../../flow/engine/engine.ts";
+import { endOf, handedBy, stopIn } from "../../flow/engine/reading.ts";
 import {
   branchOf,
   type Entry,

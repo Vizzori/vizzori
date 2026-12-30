@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { next, underWay } from "../../src/flow/engine/engine.ts";
+import { next } from "../../src/flow/engine/engine.ts";
+import { underWay } from "../../src/flow/engine/reading.ts";
 import type { Flow, Rule } from "../../src/flow/flow.ts";
 import {
   nameOf,

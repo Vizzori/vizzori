@@ -12,7 +12,7 @@ import {
 } from "../../src/decider/review/cases.ts";
 import { contentsOf } from "../../src/decider/review/contents.ts";
 import { REVIEW } from "../../src/decider/review/flow.ts";
-import { underWay } from "../../src/flow/engine/engine.ts";
+import { underWay } from "../../src/flow/engine/reading.ts";
 import {
   nameOf,
   type Entry,
