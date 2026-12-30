@@ -246,7 +246,7 @@ function detailsOf(
     ...(settings === undefined ? [] : [words.settings(settings)]),
     ...(run === undefined ? [] : [words.run(run)]),
   ].join(" · ");
-  if (about.kind !== "record") return [{ ours }];
+  if (about.kind !== "record") return [{ ours }, { ours: words.noAnswers }];
   const { record } = about;
   const { outcome, files, findings, dropped } = record;
   const others = findings
@@ -282,6 +282,7 @@ function detailsOf(
   ].filter((line) => line !== "");
   return [
     { ours },
+    { ours: words.noAnswers },
     ...listOf([
       ...ruledOut,
       ...(others.length === 0 ? [] : [words.notShown(numbered(others))]),

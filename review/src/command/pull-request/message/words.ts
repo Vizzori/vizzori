@@ -120,6 +120,8 @@ const ENGLISH = {
     `What the agent could not judge: ${number}`,
   needs: NEEDED,
 
+  /** Somebody would wait for an answer. */
+  noAnswers: "Nobody reads answers to this message yet, so tell a person.",
   details: "How this was reviewed",
   reviewer: (name: string): string => `reviewer \`${name}\``,
   commit: (commit: CommitSha): string => `commit \`${commit}\``,

@@ -19,10 +19,11 @@ import { ask, askForId, WITH_ID, type Api } from "./request.ts";
 
 const PULL_REQUEST = atLeast({
   state: TEXT,
-  head: atLeast({ sha: COMMIT }),
+  // Nothing when the fork is gone.
+  head: atLeast({ sha: COMMIT, repo: orNull(WITH_ID) }),
   base: atLeast({
     ref: BRANCH,
-    repo: atLeast({ default_branch: BRANCH }),
+    repo: atLeast({ id: WHOLE_NUMBER, default_branch: BRANCH }),
   }),
   labels: listOf(atLeast({ name: TEXT })),
 });
@@ -67,6 +68,7 @@ export const onGitHub: FindPullRequest = (host, path) => {
         baseBranch: base.ref,
         mainBranch: base.repo.default_branch,
         labels: labels.map(({ name }) => name),
+        fromFork: head.repo?.id !== base.repo.id,
       };
       return { ok: true, value };
     },

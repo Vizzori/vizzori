@@ -16,6 +16,8 @@ export interface PullRequest {
   /** The branch the host calls the default one. */
   readonly mainBranch: string;
   readonly labels: readonly string[];
+  /** Whoever wrote it may have no rights in this repository. */
+  readonly fromFork: boolean;
 }
 
 export interface Comment {

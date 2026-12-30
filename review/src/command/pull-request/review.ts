@@ -89,6 +89,8 @@ export function reviewWithoutMessage(
       const { mistake, wishes } = settings;
       from = { language: wishes.language, mistake };
       if (mistake !== undefined) tell(olderSettings(mistake));
+      if (collected.fromFork)
+        tell("It comes from a fork: its author may have no rights here.\n");
       if (skipped) {
         const { skipLabel: label } = wishes;
         handOn({

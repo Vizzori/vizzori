@@ -31,6 +31,7 @@ export interface State {
   baseBranch: string;
   mainBranch: string;
   labels: readonly string[];
+  fromFork: boolean | "gone";
   archived: boolean;
   /** What the token that writes may do, or nothing when the host does not say. */
   scopes: readonly string[] | undefined;
@@ -98,6 +99,7 @@ export async function startHost(
     baseBranch: "main",
     mainBranch: "main",
     labels: [],
+    fromFork: false,
     archived: false,
     scopes: undefined,
     writeToken: WRITE_TOKEN,

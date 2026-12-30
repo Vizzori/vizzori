@@ -21,6 +21,7 @@ export type Collected =
       readonly settings: SettingsInUse;
       /** Somebody asked for no review, with the label of the settings. */
       readonly skipped: boolean;
+      readonly fromFork: boolean;
     }
   | { readonly ok: false; readonly why: NotCollected };
 
@@ -56,7 +57,7 @@ export async function collect(
   for (let time = 1; time <= MOST_READS; time++) {
     const read = await patiently(() => place.read(key, signal), patience);
     if (!read.ok) return missing({ kind: "not read", problem: read });
-    const { open, head, baseBranch, mainBranch, labels } = read.value;
+    const { open, head, baseBranch, mainBranch, labels, fromFork } = read.value;
     if (!open) return missing({ kind: "not open" });
     // Elsewhere the settings say whether anybody wants a word about it, and they are not here yet.
     if (baseBranch === mainBranch) onHead(head);
@@ -93,7 +94,7 @@ export async function collect(
       return missing({ kind: "other branch", branch: baseBranch });
     onHead(head);
     const skipped = hasLabel(labels, wishes);
-    return { ok: true, head: snapshot, base, settings, skipped };
+    return { ok: true, head: snapshot, base, settings, skipped, fromFork };
   }
   return missing({ kind: "head gone" });
 }

@@ -2,6 +2,7 @@ import type { Key } from "../access/access.ts";
 import {
   atLeast,
   listOf,
+  orNull,
   TEXT,
   WHOLE_NUMBER,
   YES_OR_NO,
@@ -20,6 +21,9 @@ const MERGE_REQUEST = atLeast({
   sha: COMMIT,
   target_branch: BRANCH,
   labels: listOf(TEXT),
+  // Nothing when the fork is gone.
+  source_project_id: orNull(WHOLE_NUMBER),
+  target_project_id: WHOLE_NUMBER,
 });
 const TOKEN = atLeast({ scopes: listOf(TEXT) });
 const ARCHIVED = atLeast({ archived: YES_OR_NO });
@@ -63,6 +67,7 @@ export const onGitLab: FindPullRequest = (host, path) => {
       ]);
       if (!answer.ok) return answer;
       if (!about.ok) return about;
+      const { source_project_id, target_project_id } = answer.value.said;
       const { state, sha, target_branch, labels } = answer.value.said;
       const value = {
         open: state === "opened",
@@ -70,6 +75,7 @@ export const onGitLab: FindPullRequest = (host, path) => {
         baseBranch: target_branch,
         mainBranch: about.value.said.default_branch,
         labels,
+        fromFork: source_project_id !== target_project_id,
       };
       return { ok: true, value };
     },

@@ -235,6 +235,19 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(desk.message()).toContain("**vizzori: 1 finding.**");
   });
 
+  test("REVIEW-ROUND: whoever starts the review hears that it comes from a fork", async () => {
+    const desk = await pullRequestDesk(name, []);
+    desk.host.state.labels = ["vizzori-skip"];
+    const heard = async (): Promise<boolean> =>
+      (await desk.review()).err.includes("It comes from a fork");
+
+    expect(await heard()).toBe(false);
+    desk.host.state.fromFork = true;
+    expect(await heard()).toBe(true);
+    desk.host.state.fromFork = "gone";
+    expect(await heard()).toBe(true);
+  });
+
   test("REVIEW-SKIP: the main branch says which label it is", async () => {
     const desk = await pullRequestDesk(
       name,

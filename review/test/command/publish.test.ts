@@ -279,6 +279,10 @@ test("REVIEW-FAIL-LOUD: a file that is no record is refused, and writes nothing"
     expect(err).toMatch(/^The message was not written: /);
     expect(err).toContain(file);
   }
+  // Whoever updated in between made no mistake.
+  expect(ends.find(({ file }) => file === "old.json")?.err).toContain(
+    "has the format 3, and this version of vizzori cannot read it.",
+  );
   expect(desk.messages()).toEqual([]);
 });
 

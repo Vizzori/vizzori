@@ -43,12 +43,23 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
     },
     tokenOf: ({ authorization = "" }) => authorization.replace(/^Bearer /, ""),
     scopesIn: (scopes) => ({ "x-oauth-scopes": scopes.join(", ") }),
-    showPullRequest: ({ open, head, baseBranch, mainBranch, labels }) => ({
+    showPullRequest: ({
+      open,
+      head,
+      baseBranch,
+      mainBranch,
+      labels,
+      fromFork,
+    }) => ({
       number: 12,
       state: open ? "open" : "closed",
       title: "Divide",
       labels: labels.map((name, at) => ({ id: at, name, color: "ededed" })),
-      head: { ref: "my-branch", sha: head },
+      head: {
+        ref: "my-branch",
+        sha: head,
+        repo: fromFork === "gone" ? null : { id: fromFork ? 4 : 3 },
+      },
       base: {
         ref: baseBranch,
         sha: "0".repeat(40),
@@ -78,13 +89,15 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
     },
     tokenOf: (headers) => String(headers["private-token"] ?? ""),
     scopesIn: () => ({}),
-    showPullRequest: ({ open, head, baseBranch, labels }) => ({
+    showPullRequest: ({ open, head, baseBranch, labels, fromFork }) => ({
       iid: 12,
       state: open ? "opened" : "merged",
       title: "Divide",
       sha: head,
       source_branch: "my-branch",
       target_branch: baseBranch,
+      source_project_id: fromFork === "gone" ? null : fromFork ? 4 : 3,
+      target_project_id: 3,
       labels,
     }),
     showComment: ({ id, author, body }) => ({

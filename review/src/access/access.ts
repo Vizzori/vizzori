@@ -50,11 +50,19 @@ export type ReadVariable<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problem: string };
 
+const notSet = (
+  name: string,
+): { readonly ok: false; readonly problem: string } => ({
+  ok: false,
+  problem: `${name} is not set.`,
+});
+
 export function readWebAddress(
   environment: Environment,
   name: string,
 ): ReadVariable<string> {
   const value = environment[name] ?? "";
+  if (value === "") return notSet(name);
   return isPlainWebAddress(value)
     ? { ok: true, value }
     : {
@@ -68,12 +76,13 @@ export function readKey(
   name: string,
 ): ReadVariable<Key> {
   const value = environment[name] ?? "";
+  if (value === "") return notSet(name);
   // A line break at the end is a common slip, and the error about a bad header would show the value.
   return /^[\x21-\x7e]+$/.test(value)
     ? { ok: true, value: new Key(value) }
     : {
         ok: false,
-        problem: `${name} must be set, with no spaces and no line breaks.`,
+        problem: `${name} must have no spaces and no line breaks.`,
       };
 }
 

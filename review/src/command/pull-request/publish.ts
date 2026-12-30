@@ -11,6 +11,7 @@ import { readOwnCheck } from "../../publish/own-check/mark.ts";
 import { showInvisible } from "../../finding/untrusted.ts";
 import { readRecord } from "../../record/read.ts";
 import { happened } from "../../record/record.ts";
+import { atLeast, parseJson, WHOLE_NUMBER } from "../../shape/shape.ts";
 import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import {
   gitOf,
@@ -120,6 +121,8 @@ function fromElsewhere(
   };
 }
 
+const HAS_FORMAT = atLeast({ format: WHOLE_NUMBER });
+
 async function fromRecord(
   name: string,
   {
@@ -129,9 +132,15 @@ async function fromRecord(
   surroundings: Surroundings,
 ): Promise<Made> {
   const file = resolve(surroundings.folder, name);
-  const stored = readRecord(await readFile(file, "utf8"));
-  if (stored === undefined)
-    return { ok: false, problem: `${file} is no record that can be read.` };
+  const text = await readFile(file, "utf8");
+  const stored = readRecord(text);
+  if (stored === undefined) {
+    const other = parseJson(text);
+    const what = HAS_FORMAT.holds(other)
+      ? `has the format ${other.format}, and this version of vizzori cannot read it.`
+      : "is no record that can be read.";
+    return { ok: false, problem: `${file} ${what}` };
+  }
   // The record may say what it likes, so what it could do harm with has a limit here.
   const most = Math.min(stored.settings.maxFindings, CEILINGS.maxFindings);
   const record = {
