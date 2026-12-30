@@ -583,6 +583,45 @@ describe("REVIEW-LIMITS: the first agent leaves enough for the second one", () =
     expect(end).toMatchObject({ read: [], stoppedEarly: true });
   });
 
+  test("a reviewer that goes on calling tools has to answer without them, and what it found is not lost", async () => {
+    const { run, connection } = await fakeModel([
+      read("src/price.ts"),
+      read("src/price.ts"),
+      read("src/price.ts"),
+      read("src/price.ts"),
+      answer(DIVISION),
+    ]);
+
+    const { end } = await proposeFindings(
+      connection,
+      await divides(),
+      meterOf({ turns: 6 }),
+    );
+
+    expect(end).toMatchObject({ kind: "answered", value: { proposals: [{}] } });
+    const bodies = run.requests().map(({ body }) => body);
+    expect(bodies.at(-1)).toMatchObject({ tool_choice: { type: "none" } });
+    for (const body of bodies.slice(0, -1))
+      expect(body).not.toHaveProperty("tool_choice");
+    // The provider refuses a conversation in which the tools are not the same any more.
+    expect(bodies.at(-1)).toHaveProperty("tools.length", 4);
+  });
+
+  test("a model that calls tools even then is asked no more", async () => {
+    const { run, connection } = await fakeModel(
+      Array.from({ length: 9 }, () => read("src/price.ts")),
+    );
+
+    const { end } = await proposeFindings(
+      connection,
+      await divides(),
+      meterOf({ turns: 9 }),
+    );
+
+    expect(end).toMatchObject({ kind: "failed", reason: "answer unreadable" });
+    expect(toldIn(run).filter((told) => told)).toHaveLength(2);
+  });
+
   test("with enough left nobody is told anything", async () => {
     const { run, connection } = await fakeModel([
       read("src/price.ts"),

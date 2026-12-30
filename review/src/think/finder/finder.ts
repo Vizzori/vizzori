@@ -38,6 +38,7 @@ const FOR_VERIFYING = 1 / 3;
 
 const NO_MORE: ToolAnswer = {
   ok: false,
+  over: true,
   text: `This review has no room left for reading. Nothing more will be read. Answer now with the defects you
 have found so far. Report what you could not check, too, with a low confidence, and name the files you
 still wanted to read as missing.`,
