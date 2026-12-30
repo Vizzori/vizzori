@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+  cutPrivateKeys,
+  hidePrivateKeys,
+  type Cut,
+} from "./secret/private-key.ts";
 
 /** What stands in its place. */
 export const CUT = "[looks like a key]";
@@ -29,13 +34,13 @@ const KNOWN: readonly RegExp[] = [
   /(?<![A-Za-z0-9])AGE-SECRET-KEY-1[A-Z0-9]{20,}/g,
   /(?<![A-Za-z0-9])\d{8,10}:AA[\w-]{30,}/g,
   /(?<=hooks\.slack\.com\/services\/)[\w/]{20,}/g,
-  // A JSON Web Token: three parts, and the first two are JSON.
-  /(?<![A-Za-z0-9])eyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]+)?/g,
 ];
 
-/** With its end, or as far as it still looks like one: somebody may have shortened it. */
-const PRIVATE_KEY =
-  /-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]{0,20000}?-----END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----|(?:(?:\\[nr]|\s)*[A-Za-z0-9+/=]{20,})*)/g;
+/**
+ * A JSON Web Token: three parts, and the first two are JSON. The second one may be missing here, and
+ * then it is no token. So every letter is read once, however often such a word begins again in it.
+ */
+const JSON_TOKEN = /(?<![A-Za-z0-9])eyJ[\w-]{8,}(\.[\w-]{8,}(?:\.[\w-]+)?)?/g;
 
 /** The name of a secret, and what stands between it and the value. */
 const NAMED = String.raw`(?:pass(?:word|wd|phrase)|pwd|secret|token|credential|(?:api|access|account|private|signing|encryption|auth)[_-]?key)[\w-]{0,30}["'\`]?\s{0,3}(?:=>|:=|:|!?={1,3})\s{0,3}`;
@@ -62,10 +67,10 @@ const LONG_WORD = /[A-Za-z0-9]{20,}/g;
 
 /** A line from the middle of a key, of which nobody sees the beginning. */
 const LINE_OF_KEY =
-  /(?<=^[\s"'`+]{0,40})[A-Za-z0-9+/]{60,}={0,2}(?=[\s"'`+,;\\n]{0,8}$)/gm;
+  /(?<=^[\s"'`+]{0,40})[A-Za-z0-9/][A-Za-z0-9+/]{59,}={0,2}(?=[\s"'`+,;\\n]{0,8}$)/gm;
 
 /**
- * Cuts out what looks like a key. It is a net and no proof: a password of plain words, with no name
+ * Cuts out what looks like a key, for a message. It is a net and no proof: a password of plain words, with no name
  * beside it, looks like any other text.
  *
  * It rather cuts too much. A person can look up what is missing here in the record, and nobody can
@@ -73,13 +78,16 @@ const LINE_OF_KEY =
  */
 export const withoutKeys = (text: string): string =>
   words(
-    named(text, () => CUT),
+    named(
+      cutPrivateKeys(text, () => CUT),
+      () => CUT,
+    ),
     () => CUT,
   );
 
 /** Hides what looks like a key from a model, and counts it. It keeps nothing of it. */
 export interface KeyMask {
-  /** For code. As many lines come out as went in, so every line keeps its number. */
+  /** For code. As many lines come out as went in, so every line keeps its number, and none goes in silence. */
   hide(text: string): string;
   /**
    * For whole texts of ours, with names of files in them. It leaves words alone that only look like
@@ -94,26 +102,26 @@ export function startMask(): KeyMask {
   const seen = new Set<string>();
   const cut = (key: string): string => {
     seen.add(createHash("sha256").update(key).digest("base64"));
-    return CUT + "\n".repeat(key.split("\n").length - 1);
+    return CUT;
   };
+  const known = (text: string): string =>
+    named(hidePrivateKeys(text, cut), cut);
   return {
-    hide: (text) => words(named(text, cut), cut),
-    hideNamed: (text) => named(text, cut),
+    hide: (text) => words(known(text), cut),
+    hideNamed: known,
     count: () => seen.size,
   };
 }
-
-type Cut = (key: string) => string;
 
 /** What its form, or the name beside it, gives away. */
 function named(text: string, cut: Cut): string {
   /** The part that is no secret stays. */
   const after = (whole: string, name: string): string =>
     name + cut(whole.slice(name.length));
-  return KNOWN.reduce(
-    (rest, shape) => rest.replace(shape, cut),
-    text.replace(PRIVATE_KEY, cut),
-  )
+  return KNOWN.reduce((rest, shape) => rest.replace(shape, cut), text)
+    .replace(JSON_TOKEN, (token, second?: string) =>
+      second === undefined ? token : cut(token),
+    )
     .replace(
       NAMED_QUOTED,
       (whole: string, name: string, quote: string) =>

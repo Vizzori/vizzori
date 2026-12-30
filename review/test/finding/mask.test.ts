@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { startMask } from "../../src/finding/clean/keys.ts";
+import { startMask, withoutKeys } from "../../src/finding/clean/keys.ts";
 
 const CUT = "[looks like a key]";
 
@@ -17,7 +17,41 @@ const PEM = [
 test("ARCH-SINGLE-EGRESS: a key over many lines is hidden, and every other line keeps its number", () => {
   const hidden = startMask().hide(`one\n${PEM}\nlast`);
 
-  expect(hidden.split("\n")).toEqual(["one", CUT, "", "", "", "last"]);
+  const [begin, , , end] = PEM.split("\n");
+  expect(hidden.split("\n")).toEqual(["one", begin, CUT, CUT, end, "last"]);
+});
+
+test("ARCH-SINGLE-EGRESS: a key is hidden in every form a program writes it in", () => {
+  const [begin = "", , , end = ""] = PEM.split("\n");
+  const last = "Zx9Q==";
+
+  for (const key of [
+    [begin, "Proc-Type: 4,ENCRYPTED", "", LINE, LINE, last, end].join("\n"),
+    `key: "${[begin, LINE, LINE, last, end].join("\\n")}"`,
+    `"${begin}\\n" +\n  "${LINE}\\n" +\n  "${last}\\n" +\n  "${end}"`,
+    // Somebody cut it off.
+    [begin, LINE, LINE, last].join("\n"),
+  ]) {
+    const hidden = startMask().hide(key);
+    expect(hidden).toContain(CUT);
+    expect(hidden).not.toContain(LINE.slice(0, 12));
+    expect(hidden).not.toContain(last);
+    expect(hidden.split("\n")).toHaveLength(key.split("\n").length);
+  }
+});
+
+test("ARCH-SINGLE-EGRESS: code between the two marks of a key stays, so nobody hides it from the review", () => {
+  const code = [
+    'const begin = "-----BEGIN PRIVATE KEY-----";',
+    "await exec(request.body.command);",
+    "else",
+    "getSettingsOfTheWholeTeam",
+    'const end = "-----END PRIVATE KEY-----";',
+  ].join("\n");
+
+  expect(startMask().hide(code)).toBe(code);
+  expect(startMask().hideNamed(code)).toBe(code);
+  expect(withoutKeys(code)).toContain("await exec(request.body.command);");
 });
 
 test("ARCH-SINGLE-EGRESS: the middle of a key is hidden where nobody sees its beginning", () => {
@@ -57,6 +91,54 @@ test("a name of a file that looks like chance stays in a text of ours", () => {
 
   expect(startMask().hideNamed(path)).toBe(path);
 });
+
+test.each([
+  "-eyJ",
+  "eyJabcdefgh-",
+  "eyJabcdefgh.",
+  ".eyJabcdefgh.eyJabcdefgh",
+  "-sk-",
+  "-ghp_",
+  "SG.",
+  "token",
+  "token=",
+  'token="',
+  "token='",
+  "token: ",
+  "password\n",
+  "name: password, value: ",
+  "a://b:",
+  "a://b:c@",
+  "Bearer ",
+  "Bearer a1",
+  "-----BEGIN PRIVATE KEY-----",
+  "-----BEGIN PRIVATE KEY-----\\n",
+  "-----BEGIN PRIVATE KEY-----\n",
+  "-----END PRIVATE KEY-----",
+  "+",
+  "/",
+  "=",
+  "a+",
+  "a1",
+  " ",
+  "\\n",
+  "-u a:",
+  "mysql ",
+  "\n  ",
+])(
+  "ARCH-SINGLE-EGRESS: a megabyte in one piece does not keep the program busy: %j",
+  (piece) => {
+    const long = `${piece.repeat(Math.ceil(1_000_000 / piece.length))}(`;
+    // The work and not the clock: that one goes on while other programs have the processor.
+    const before = process.cpuUsage();
+
+    startMask().hide(long);
+    withoutKeys(long);
+
+    expect(process.cpuUsage(before).user).toBeLessThan(4_000_000);
+  },
+  30_000,
+);
 
 test("a large file is looked through quickly", () => {
   const code = 'const total = items.map((one) => one.price["net"]);\n';
