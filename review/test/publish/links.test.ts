@@ -63,6 +63,7 @@ test("REVIEW-UNTRUSTED: a name that would lead elsewhere gets no link", () => {
               path,
               status: "added",
               binary: false,
+
               hunks: [[{ kind: "added", new: 1, text: "one();" }]],
             },
           ],

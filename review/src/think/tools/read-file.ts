@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { ROOT, shownPath, toRepoPath } from "../../git/path.ts";
 import { findEntry, readObject, type Snapshot } from "../../git/snapshot.ts";
 import {
@@ -76,7 +77,10 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
           const text = reach.mask.hide(content.toString("utf8"));
-          const shown = showLines(name, text, { from, to });
+          const known = isUtf8(content)
+            ? name
+            : `${name}, which is not UTF-8: where \uFFFD stands, a character cannot be read`;
+          const shown = showLines(known, text, { from, to });
           if (shown.lines !== undefined) reach.onRead({ path, ...shown.lines });
           return shown.answer;
         }

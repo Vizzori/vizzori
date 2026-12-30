@@ -1,6 +1,6 @@
 import type { Change, ChangedFile } from "../../git/change/change.ts";
 import type { Reading } from "../tools/answers.ts";
-import { isShownWhole } from "./change-text.ts";
+import { canBeReadWhole } from "./change-text.ts";
 
 /**
  * The changed files the reviewer has read. A file counts when every line the change added or removed
@@ -23,8 +23,8 @@ export function filesRead(
     .filter(
       (file) =>
         shownWhole.includes(file.path) ||
-        (diffs.has(file.path) && file.hunks.flat().every(isShownWhole)) ||
-        isReadByTool(file, readings),
+        (canBeReadWhole(file) &&
+          (diffs.has(file.path) || isReadByTool(file, readings))),
     )
     .map(({ path }) => path);
 }
@@ -40,10 +40,8 @@ function isReadByTool(
     added.length > 0 &&
     // The file is read at the commit under review. What the change removed is not there.
     lines.every((line) => line.kind !== "removed") &&
-    added.every(
-      (line) =>
-        isShownWhole(line) &&
-        own.some(({ from, to }) => from <= line.new && line.new <= to),
+    added.every((line) =>
+      own.some(({ from, to }) => from <= line.new && line.new <= to),
     )
   );
 }

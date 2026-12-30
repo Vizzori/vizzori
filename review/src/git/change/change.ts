@@ -24,6 +24,8 @@ export interface ListedFile {
 
 export interface ChangedFile extends ListedFile {
   readonly binary: boolean;
+  /** It is not UTF-8, so in place of some characters there is a mark, and nobody knows which they were. */
+  readonly damaged?: true;
   /** Pieces of the file in which something changed. Within one, no line is missing. */
   readonly hunks: readonly (readonly DiffLine[])[];
 }
@@ -93,7 +95,7 @@ export async function readChange(
   ]);
   if (diff === undefined || names === undefined)
     return { ok: false, reason: "too large" };
-  const all = parseList(names);
+  const all = parseList(names.toString("utf8"));
   // A file that was moved into a closed place, or out of one, held the same before and after.
   const changed = all.filter((file) =>
     namesOf(file).some((name) => before.has(name) || after.has(name)),
@@ -131,7 +133,7 @@ export async function listChanged(
   const names = await compare(head, base, NAMES_OF_ALL, signal);
   return names === undefined
     ? { ok: false, reason: "too large" }
-    : { ok: true, files: parseList(names) };
+    : { ok: true, files: parseList(names.toString("utf8")) };
 }
 
 async function commonCommit(
@@ -160,7 +162,7 @@ async function compare(
   base: CommitSha,
   { options, paths }: Asked,
   signal: AbortSignal,
-): Promise<string | undefined> {
+): Promise<Buffer | undefined> {
   const { out, cut } = outputOf(
     await askGit(
       head,
@@ -182,7 +184,7 @@ async function compare(
       MAX_DIFF_BYTES,
     ),
   );
-  return cut ? undefined : out.toString("utf8");
+  return cut ? undefined : out;
 }
 
 function pathspec(pattern: string): string {

@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { GitFailure } from "../process.ts";
 import type { ChangedFile, DiffLine, ListedFile } from "./change.ts";
 
@@ -6,15 +7,22 @@ import type { ChangedFile, DiffLine, ListedFile } from "./change.ts";
  * their diffs in the same order. The names come only from the list, and a line of code is counted,
  * not recognised, so a file that contains a diff cannot pass for one.
  */
-export function parseDiff(out: string): readonly ChangedFile[] {
-  const { files, patch } = readList(out);
+export function parseDiff(out: Buffer): readonly ChangedFile[] {
+  const { files, patch } = readList(out.toString("utf8"));
+  const fine = isUtf8(out);
   const diffs = readPatch(patch);
   const result = files.map(({ diffs: own, ...file }) => {
     const taken = diffs.splice(0, own);
     if (taken.length !== own) throw unreadable();
+    const damaged =
+      !fine &&
+      taken.some(({ hunks }) =>
+        hunks.flat().some(({ text }) => text.includes("\uFFFD")),
+      );
     return {
       ...file,
       binary: taken.some(({ binary }) => binary),
+      ...(damaged ? { damaged } : {}),
       hunks: taken.flatMap(({ hunks }) => hunks),
     };
   });

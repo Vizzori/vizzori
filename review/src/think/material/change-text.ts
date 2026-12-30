@@ -52,8 +52,7 @@ export function showChange(
       return `${heading(file)}\n\nNot shown here: the diff is too long. read_diff shows it in ${length === 1 ? "one part" : `${length} parts`}.`;
     }
     left -= lines.length;
-    if (!file.binary && file.hunks.flat().every(isShownWhole))
-      whole.push(file.path);
+    if (canBeReadWhole(file)) whole.push(file.path);
     return `${heading(file)}\n\n${lines}`;
   });
   const shut = closed.changed.map(
@@ -84,10 +83,16 @@ export function heading({ path, status, before }: ListedFile): string {
   return `## ${shownPath(path)} (${status}${from})`;
 }
 
-function showLines({ hunks, binary }: ChangedFile, mask: KeyMask): string {
+function showLines(
+  { hunks, binary, damaged }: ChangedFile,
+  mask: KeyMask,
+): string {
   if (binary) return "A binary file.";
   if (hunks.length === 0) return "No line of it changed.";
-  return hunks
+  const lost = damaged
+    ? "It is not UTF-8. Where \uFFFD stands, a character cannot be read.\n\n"
+    : "";
+  const lines = hunks
     .map((hunk) => {
       // Together: a key can go over many lines, and no line of it looks like one.
       const texts = mask.hide(hunk.map(({ text }) => text).join("\n"));
@@ -97,6 +102,7 @@ function showLines({ hunks, binary }: ChangedFile, mask: KeyMask): string {
         .join("\n");
     })
     .join("\n\n[lines that did not change]\n\n");
+  return lost + lines;
 }
 
 function showLine(line: DiffLine): string {
@@ -111,6 +117,14 @@ function showLine(line: DiffLine): string {
   }
 }
 
-export function isShownWhole({ text }: DiffLine): boolean {
+/** Nobody has read a file of which some characters are lost, or a line is cut. */
+export const canBeReadWhole = ({
+  binary,
+  damaged,
+  hunks,
+}: ChangedFile): boolean =>
+  !binary && !damaged && hunks.flat().every(isShownWhole);
+
+function isShownWhole({ text }: DiffLine): boolean {
   return text.length <= MAX_LINE_LENGTH;
 }
