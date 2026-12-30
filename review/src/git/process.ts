@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { Outside } from "./remote/outside.ts";
 
 /**
  * "No file", for a setting that names a file git opens. It is not for one that names a folder: on
@@ -25,6 +26,7 @@ export interface GitProgram {
   readonly searchPath: string;
   /** One call that takes longer is stopped. */
   readonly timeLimitMs: number;
+  readonly outside: Outside;
 }
 
 export interface GitCall {
@@ -36,6 +38,8 @@ export interface GitCall {
   readonly maxBytes: number;
   /** Settings nobody else may see. Arguments are visible to everybody on this computer. */
   readonly secretSettings?: Readonly<Record<string, string>>;
+  /** Hosts it reaches without a proxy. Git has no setting for them, only a variable. */
+  readonly noProxy?: string;
 }
 
 export type GitAnswer =
@@ -70,6 +74,7 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
       GIT_NO_REPLACE_OBJECTS: "1",
       GIT_OPTIONAL_LOCKS: "0",
       GIT_TERMINAL_PROMPT: "0",
+      ...(call.noProxy === undefined ? {} : { no_proxy: call.noProxy }),
       ...asVariables(call.secretSettings ?? {}),
     },
     killSignal: "SIGKILL",

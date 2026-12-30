@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Key } from "../../access/access.ts";
 import { runGit, type GitProgram } from "../process.ts";
 import { endedOf } from "../snapshot.ts";
+import { wayTo } from "./outside.ts";
 
 /** The first time, a whole repository comes. */
 const TIME_LIMIT_MS = 10 * 60_000;
@@ -58,11 +59,22 @@ export async function fetchInto(
     ],
   ];
   const slow = { ...program, timeLimitMs: TIME_LIMIT_MS };
-  const secretSettings = { [`http.${url}.extraHeader`]: headerFor(key) };
+  const secretSettings = {
+    [`http.${url}.extraHeader`]: headerFor(key),
+    ...(await wayTo(url, program.outside, folder)),
+  };
+  const { noProxy } = program.outside;
   for (const args of calls) {
     const { exit, err } = endedOf(
       await runGit(
-        { program: slow, folder, args, maxBytes: 100_000, secretSettings },
+        {
+          program: slow,
+          folder,
+          args,
+          maxBytes: 100_000,
+          secretSettings,
+          noProxy,
+        },
         signal,
       ),
     );

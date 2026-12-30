@@ -244,6 +244,7 @@ test.skipIf(WINDOWS)(
     const repository = makeRepository();
     const commit = repository.commit();
     const program = {
+      ...GIT,
       searchPath: stuckGit(repository.folder),
       timeLimitMs: 300,
     };

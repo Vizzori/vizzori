@@ -1,4 +1,5 @@
 import type { GitProgram } from "../git/process.ts";
+import { readOutside } from "../git/remote/outside.ts";
 import type { Patience } from "../host/request.ts";
 import { readModelAddress } from "../model/address.ts";
 import type { ModelConnection } from "../model/ask.ts";
@@ -43,6 +44,7 @@ export function gitOf({ environment }: Surroundings): GitProgram {
   return {
     searchPath: environment["PATH"] ?? "",
     timeLimitMs: GIT_TIME_LIMIT_MS,
+    outside: readOutside(environment),
   };
 }
 

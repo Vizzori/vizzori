@@ -86,6 +86,16 @@ node <this repository>/review/src/cli.ts review --pull-request <link>
 The link is to a pull request on GitHub or a merge request on GitLab. Both tokens go to the address in
 `VIZZORI_HOST_URL` and nowhere else: a link to another host is refused.
 
+**In the network of a company** three variables of Node.js show the way out, and git goes the same way when it
+fetches the code. It reads no settings of its own, so `http.proxy` of git has no say.
+
+```bash
+export NODE_USE_ENV_PROXY=1                     # without it the next two are passed over
+export HTTPS_PROXY=http://proxy.example.com:3128
+export NO_PROXY=gitlab.example.com              # names of hosts, without ports
+export NODE_EXTRA_CA_CERTS=/etc/company-ca.pem  # beside the certificates everybody knows
+```
+
 **The keys are apart.** The command starts two processes. One reads the code and asks the model, and does not
 get the key that writes. The other one writes the message, and gets neither the key that reads nor the one for
 the model. It takes no result on trust: it checks each finding against the code again. This keeps apart what
