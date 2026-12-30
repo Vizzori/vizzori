@@ -7,6 +7,7 @@ import {
   visit,
   type Document,
 } from "yaml";
+import { nearest } from "../../shape/near.ts";
 import {
   describe,
   fits,
@@ -60,7 +61,19 @@ export function readYaml<T>(
       path: [],
       called: undefined,
     };
-  return refused(startOf(document, mistake.path), describe(mistake));
+  return refused(
+    startOf(document, mistake.path),
+    `${describe(mistake)}${whatThereIs(mistake)}`,
+  );
+}
+
+/** For whoever slipped, or has a field of another release. */
+function whatThereIs({ path, known }: Mistake): string {
+  if (known === undefined) return "";
+  const meant = nearest(path.at(-1) ?? "", known);
+  return meant === undefined
+    ? `. There are only ${known.join(", ")}`
+    : `. Did you mean ${meant}?`;
 }
 
 /** In YAML an unquoted `!src/**` is a type, and `**` is a reference to something named `*`. */

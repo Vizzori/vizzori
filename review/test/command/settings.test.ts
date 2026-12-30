@@ -213,6 +213,9 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(unbroken(message)).toContain(
       "which files are closed cannot be read, in line 2 of the settings",
     );
+    expect(unbroken(message)).toContain(
+      "Correct it or remove it on the main branch. The review happens again with the next push, or when a person starts vizzori review again.",
+    );
     expect(message).toContain("**Changed the check.**");
   });
 

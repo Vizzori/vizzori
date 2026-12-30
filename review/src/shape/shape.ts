@@ -10,6 +10,8 @@ export interface Check<T> {
 export interface Mistake {
   readonly path: readonly string[];
   readonly called: string | undefined;
+  /** The fields there are in that place, when this is none of them. */
+  readonly known?: readonly string[];
 }
 
 /** Every field of an object from outside. A field that is not here is a mistake. */
@@ -44,7 +46,8 @@ export function mistakeIn<T>(
     return { path: [], called: undefined };
   const given = new Map<string, unknown>(Object.entries(value));
   for (const name of given.keys()) {
-    if (!Object.hasOwn(shape, name)) return { path: [name], called: undefined };
+    if (!Object.hasOwn(shape, name))
+      return { path: [name], called: undefined, known: Object.keys(shape) };
   }
   for (const [name, check] of Object.entries<Check<unknown>>(shape)) {
     if (check.holds(given.get(name))) continue;

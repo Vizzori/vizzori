@@ -392,6 +392,27 @@ test("config --explain says what is wrong with the settings, and shows none when
   expect(err).toContain(`${SETTINGS}, line 3: there is no field`);
 });
 
+test.each([
+  ["maxFinding: 3", "bugs.maxFinding. Did you mean maxFindings?"],
+  ["limits: { usdPerRnu: 3 }", "limits.usdPerRnu. Did you mean usdPerRun?"],
+  ["notify: true", "bugs.notify. There are only uses, mode, model, paths, "],
+])(
+  "RULES-REVIEWERS: with a field nobody knows, %s, the result says what there is and what to do",
+  async (field, said) => {
+    const desk = await deskWith([], divides(bugs(field)));
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toContain(`${SETTINGS}, line 3: there is no field reviewers.`);
+    expect(err).toContain(said);
+    expect(err).toContain("Correct it or remove it on the main branch.");
+    expect(err).toContain("The review happens again with the next push");
+    expect(err).toContain("vizzori review");
+    expect(desk.run.requests()).toEqual([]);
+  },
+);
+
 test("config is only understood where there are settings to explain", async () => {
   const { folder } = divides({});
   const run = (where: string, ...args: string[]) =>

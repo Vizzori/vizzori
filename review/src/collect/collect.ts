@@ -9,6 +9,7 @@ import { ACCOUNT, type PullRequestPlace } from "../host/code-host.ts";
 import { patiently, type HostProblem, type Patience } from "../host/request.ts";
 import type { Release } from "../reviewer/release.ts";
 import {
+  HOW_TO_MEND,
   lastGoodSettings,
   type Usable,
 } from "./settings/repository/last-good.ts";
@@ -117,7 +118,10 @@ export async function collect(
     const settings = await lastGoodSettings(from, release, signal);
     if (!settings.ok) {
       onHead(head);
-      return missing({ kind: "no settings", problem: settings.problem });
+      return missing({
+        kind: "no settings",
+        problem: `${settings.problem}\n${HOW_TO_MEND}`,
+      });
     }
     onHead(head);
     const { wishes, mistake } = settings;

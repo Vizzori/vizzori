@@ -56,6 +56,10 @@ export async function lastGoodSettings(
   return used({ reviewers: release.reviewers, wishes: NO_WISHES });
 }
 
+/** What to do when there are no settings, for whoever waits for a review. */
+export const HOW_TO_MEND =
+  "Correct it or remove it on the main branch. The review happens again with the next push, or when a person starts vizzori review again.";
+
 const notKnown = (line: number | undefined, mistake: string): string =>
   `which files are closed cannot be read${line === undefined ? "" : `, in line ${line} of the settings`}. So nothing goes to a model.\n${mistake}`;
 

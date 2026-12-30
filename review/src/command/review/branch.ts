@@ -1,4 +1,7 @@
-import { lastGoodSettings } from "../../collect/settings/repository/last-good.ts";
+import {
+  HOW_TO_MEND,
+  lastGoodSettings,
+} from "../../collect/settings/repository/last-good.ts";
 import {
   findCommit,
   findRepository,
@@ -38,7 +41,8 @@ export function reviewBranch(
     const { head, base } = sides;
     const from = { ...repository, commit: base };
     const settings = await lastGoodSettings(from, release, cancel);
-    if (!settings.ok) return didNotHappen(settings.problem);
+    if (!settings.ok)
+      return didNotHappen(`${settings.problem}\n${HOW_TO_MEND}`);
     if (settings.mistake !== undefined)
       surroundings.tell(olderSettings(settings.mistake));
     const picked = pick(settings.reviewers, options);
