@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, rmSync, statSync } from "node:fs";
 import {
   readdir,
   readFile,
@@ -23,18 +24,21 @@ export type Alone<T> =
   { readonly held: true; readonly value: T } | { readonly held: false };
 
 /**
+ * Whether the folder is still ours. It is not after this process stood still for so long that another
+ * one took it for dead, such as while the computer slept. Ask before anything that others see.
+ */
+export type IsOurs = () => Promise<boolean>;
+
+/**
  * Does the work when no other process of ours works in this folder, and waits for that. The file that
  * says so lies beside the folder, because the folder may go.
- *
- * Two that wait could take over from a dead one in the same moment. Then both work, and git, which
- * has locks of its own, refuses one of them.
  */
 export async function alone<T>(
   folder: string,
   /** So long it waits. With 0 it asks once. */
   limitMs: number,
   signal: AbortSignal,
-  work: () => Promise<T>,
+  work: (isOurs: IsOurs) => Promise<T>,
 ): Promise<Alone<T>> {
   const file = `${folder}.lock`;
   const mine = randomUUID();
@@ -43,56 +47,92 @@ export async function alone<T>(
   for (;;) {
     signal.throwIfAborted();
     const taken = await take(file, mine);
-    if (taken === "taken") break;
-    if (taken === "refused" && ++refused > REFUSED_AT_MOST)
+    if (taken.kind === "taken") break;
+    if (taken.kind === "refused" && ++refused > REFUSED_AT_MOST)
       throw new Error(`${file} cannot be written`);
-    if (taken === "dead") {
-      await rm(file, { force: true });
+    if (taken.kind === "dead" && (await remove(file, taken.owner, isDead)))
       continue;
-    }
     if (performance.now() >= until) return { held: false };
     await wait(ASK_AGAIN_MS, undefined, { signal });
   }
-  const signs = setInterval(() => {
+  const isOurs: IsOurs = () =>
+    readFile(file, "utf8").then(
+      (owner) => owner === mine,
+      () => false,
+    );
+  const sign = async (): Promise<void> => {
     const now = new Date();
-    utimes(file, now, now).catch(() => {
-      // Somebody took it for dead and removed it, such as after this computer slept.
+    if (await isOurs()) await utimes(file, now, now);
+  };
+  const signs = setInterval(() => {
+    sign().catch(() => {
+      // It was taken from us in this moment.
     });
   }, SIGN_MS);
   try {
-    return { held: true, value: await work() };
+    return { held: true, value: await work(isOurs) };
   } finally {
     clearInterval(signs);
-    await release(file, mine);
+    // If it cannot be removed, it counts as dead after a minute.
+    await remove(file, mine, () => true);
   }
 }
 
-async function take(
-  file: string,
-  mine: string,
-): Promise<"taken" | "busy" | "dead" | "refused"> {
+type Taken =
+  | { readonly kind: "taken" | "busy" | "refused" }
+  | { readonly kind: "dead"; readonly owner: string };
+
+async function take(file: string, mine: string): Promise<Taken> {
   try {
     await writeFile(file, mine, { flag: "wx", mode: 0o600 });
-    return "taken";
+    return { kind: "taken" };
   } catch (error) {
     const code = codeOf(error);
     if (code !== "EEXIST" && code !== "EPERM" && code !== "EBUSY") throw error;
-    const last = await stat(file).then(
-      ({ mtimeMs }) => mtimeMs,
-      () => undefined,
-    );
-    if (last === undefined) return code === "EEXIST" ? "busy" : "refused";
-    return Date.now() - last > DEAD_MS ? "dead" : "busy";
+    try {
+      const owner = await readFile(file, "utf8");
+      const { mtimeMs } = await stat(file);
+      return isOld(mtimeMs) ? { kind: "dead", owner } : { kind: "busy" };
+    } catch {
+      // It went in between, or Windows is still removing it.
+      return { kind: code === "EEXIST" ? "busy" : "refused" };
+    }
   }
 }
 
-async function release(file: string, mine: string): Promise<void> {
+/**
+ * Removes the lock of this owner, and never one that somebody took after it. Two that found the same
+ * dead one would else remove it one after the other, and the second one would remove the lock the first
+ * has just taken. So whoever removes a lock first takes another one, which is named after its owner.
+ * A lock of one owner goes only this way, so what is read here is still there a line later.
+ */
+async function remove(
+  file: string,
+  owner: string,
+  mayGo: (file: string) => boolean,
+): Promise<boolean> {
+  const name = createHash("sha256").update(owner).digest("hex").slice(0, 16);
+  const right = `${file}.${name}`;
+  const taken = await take(right, randomUUID());
+  // Somebody died in the middle of this very function.
+  if (taken.kind === "dead") await remove(right, taken.owner, isDead);
+  if (taken.kind !== "taken") return false;
   try {
-    if ((await readFile(file, "utf8")) === mine) await rm(file);
+    // At once, so that this process cannot be busy with something else in between.
+    if (readFileSync(file, "utf8") !== owner || !mayGo(file)) return false;
+    rmSync(file);
+    return true;
   } catch {
-    // It is gone. If it only cannot be removed, it counts as dead after a minute.
+    // Gone already, or Windows does not let it go now. The caller looks again.
+    return false;
+  } finally {
+    rmSync(right, { force: true, maxRetries: 5 });
   }
 }
+
+const isDead = (file: string): boolean => isOld(statSync(file).mtimeMs);
+
+const isOld = (signedAt: number): boolean => Date.now() - signedAt > DEAD_MS;
 
 /**
  * What a git that was killed left locked. Only for whoever is alone in the folder: then nobody else
