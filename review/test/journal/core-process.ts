@@ -1,5 +1,5 @@
 import { appendFileSync } from "node:fs";
-import { env, kill, pid, stdout } from "node:process";
+import { env, exit, kill, pid, stdout } from "node:process";
 import { Key } from "../../src/access/access.ts";
 import { lead } from "../../src/decider/lead.ts";
 import {
@@ -36,6 +36,12 @@ const found = await journalOf(shift).begin(
   },
   PLAYED_TERMS,
 );
+if (found.is === "over") {
+  // Killed after its last write. There is nothing left to do.
+  await shift.end();
+  stdout.write("0");
+  exit(0);
+}
 if (found.is !== "to lead") throw new Error(`it is ${found.is}`);
 const { task } = found;
 const begun = task.entries.map(({ entry }) => entry);

@@ -72,8 +72,9 @@ async function coreOn(address: Key, pauseMs = 20): Promise<Core> {
         throw new Error(`${found.name} is ${found.is}`);
       return found.task;
     },
+    // As after a restart, where nobody leads anything yet.
     open: async () => {
-      const { tasks, aside } = await whole.open();
+      const { tasks, aside } = await journalOf(shift).open();
       expect(aside).toEqual([]);
       return tasks;
     },
@@ -102,17 +103,29 @@ const ended = (outcome: Outcome): Entry => ({
 });
 
 describe.skipIf(NO_POSTGRES)("the journal", () => {
-  test("CORE-TASK: asked twice for the same work, there is one task", async () => {
+  test("CORE-TASK: asked twice for the same work, there is one task, and one who leads it", async () => {
     const { core } = await makeDatabase();
-    const { journal } = await coreOn(core);
+    const { whole, journal } = await coreOn(core);
     const asked = await Promise.all(
-      [WORK, WORK, OTHER].map((work) => journal.begin(work, PLAYED_TERMS)),
+      [WORK, WORK, OTHER].map((work) => whole.begin(work, PLAYED_TERMS)),
     );
-    expect(asked.map(({ name }) => name)).toEqual(["T1", "T1", "T2"]);
+    const [first, second, third] = asked;
+    if (first?.is !== "to lead") throw new Error("the first one leads");
+    expect(second).toEqual({ is: "led already", name: "T1" });
+    expect(third?.is).toBe("to lead");
+    expect((await whole.open()).tasks).toEqual([]);
     expect((await journal.open()).map(({ name }) => name)).toEqual([
       "T1",
       "T2",
     ]);
+    first.task.leave();
+    const [again] = (await whole.open()).tasks;
+    expect(again?.name).toBe("T1");
+    await again?.write([{ kind: "closed", end: "failed" }]);
+    expect(await whole.begin(WORK, PLAYED_TERMS)).toEqual({
+      is: "over",
+      name: "T1",
+    });
   });
 
   test.each(Object.entries(CASES))(
@@ -139,11 +152,11 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     const { journal } = await coreOn(core);
     const [one, other] = [
       await journal.begin(WORK, PLAYED_TERMS),
-      await journal.begin(WORK, PLAYED_TERMS),
+      (await journal.open())[0],
     ];
     await one.write([PLANNED]);
     await expect(
-      other.write([{ kind: "closed", end: "failed" }]),
+      other?.write([{ kind: "closed", end: "failed" }]),
     ).rejects.toThrow("the journal of T1 goes on in another way");
     const [open] = await journal.open();
     expect(entriesOf(open).slice(1)).toEqual([PLANNED]);
@@ -257,7 +270,7 @@ describe.skipIf(NO_POSTGRES)("an entry from a later release", () => {
     "ARCH-CORE-DATABASE: with %s in it, the other tasks go on",
     async (_, entry, form, line) => {
       const { core } = await makeDatabase();
-      const { shift, whole, journal } = await coreOn(core);
+      const { shift, journal } = await coreOn(core);
       await journal.begin(WORK, PLAYED_TERMS);
       const other = await journal.begin(OTHER, PLAYED_TERMS);
       await shift.do((database, number) =>
@@ -266,7 +279,7 @@ describe.skipIf(NO_POSTGRES)("an entry from a later release", () => {
           [entry, form, number],
         ),
       );
-      const { tasks, aside } = await whole.open();
+      const { tasks, aside } = await journalOf(shift).open();
       expect(tasks.map(({ name }) => name)).toEqual(
         line === undefined ? ["T1", "T2"] : ["T2"],
       );
@@ -275,7 +288,7 @@ describe.skipIf(NO_POSTGRES)("an entry from a later release", () => {
       );
       expect(aside[0]?.line ?? "").toMatch(line ?? /^$/);
       expect(aside[0]?.line ?? "").not.toMatch(/moon|m1|\n/);
-      expect((await whole.begin(WORK, PLAYED_TERMS)).is).toBe(
+      expect((await journalOf(shift).begin(WORK, PLAYED_TERMS)).is).toBe(
         line === undefined ? "to lead" : "set aside",
       );
       await other.write([PLANNED]);

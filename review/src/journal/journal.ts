@@ -15,6 +15,8 @@ export interface Task {
   readonly now: Stamp;
   /** Adds to its journal, and waits as long as the database does not answer. */
   write(entries: readonly Entry[]): Promise<void>;
+  /** Says that nobody here leads it any more although it has not ended, so it may be found again. */
+  leave(): void;
 }
 
 /** A task whose journal this release cannot read. Nobody leads it until a release comes that can. */
@@ -25,7 +27,10 @@ export interface SetAside {
 }
 
 export type Found =
-  | ({ readonly is: "to lead" } & { readonly task: Task })
+  /** By whoever gets this, and by nobody else until they leave it. */
+  | { readonly is: "to lead"; readonly task: Task }
+  | { readonly is: "led already"; readonly name: string }
+  | { readonly is: "over"; readonly name: string }
   | ({ readonly is: "set aside" } & SetAside);
 
 export interface Open {
@@ -36,20 +41,23 @@ export interface Open {
 export interface Journal {
   /** The task for this work: a new one, or the one that is there already. */
   begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Found>;
-  /** The tasks that have not ended, the oldest first. */
+  /** The tasks that have not ended and that nobody here leads, the oldest first. */
   open(): Promise<Open>;
 }
 
 const TASK = objectOf({ number: WHOLE_NUMBER });
 
+/** One for a shift: it remembers which tasks are led. */
 export function journalOf(shift: Shift): Journal {
+  const led = new Set<string>();
   const find = async (
     database: Database,
     number: number,
     current: number,
   ): Promise<Found> => {
-    const kept = await readEntries(database, number);
     const name = `T${number}`;
+    if (led.has(name)) return { is: "led already", name };
+    const kept = await readEntries(database, number);
     if (!kept.ok)
       return {
         is: "set aside",
@@ -57,6 +65,8 @@ export function journalOf(shift: Shift): Journal {
         line: `${name} is set aside, this release cannot read it: ${kept.problem}`,
       };
     const { entries } = kept;
+    if (entries.some(({ entry }) => entry.kind === "closed"))
+      return { is: "over", name };
     let count = entries.length;
     const task: Task = {
       name,
@@ -68,15 +78,28 @@ export function journalOf(shift: Shift): Journal {
         );
         // Not before it is kept: after a refusal the next entry would leave a gap.
         count += more.length;
+        if (more.some(({ kind }) => kind === "closed")) led.delete(name);
       },
+      leave: () => led.delete(name),
     };
     return { is: "to lead", task };
   };
+  /**
+   * Two that lead one task would write the same entries, until they differ and one of them stops what
+   * the other one waits for. So it is given out once, and only when what was asked for is kept.
+   */
+  const giveOut = (found: Found): Found => {
+    if (found.is !== "to lead") return found;
+    const { name } = found.task;
+    if (led.has(name)) return { is: "led already", name };
+    led.add(name);
+    return found;
+  };
   return {
-    begin: (origin, terms) => {
+    begin: async (origin, terms) => {
       const { host, repository, subject, version } = origin;
       const same = [host, repository, subject, version];
-      return shift.do(async (database, current) => {
+      const found = await shift.do(async (database, current) => {
         // Looked for first: the round asks for the same work again and again, and a number is used up
         // even by a row that is not added.
         const [there] = await database.ask(
@@ -97,23 +120,27 @@ export function journalOf(shift: Shift): Journal {
         ]);
         return find(database, number, current);
       });
+      return giveOut(found);
     },
-    open: () =>
-      shift.do(async (database, current) => {
+    open: async () => {
+      const all = await shift.do(async (database, current) => {
         const rows = await database.ask(
           `select number from core.tasks where not exists (
              select from core.entries where task = tasks.number and entry ->> 'kind' = 'closed'
            ) order by number`,
         );
-        const tasks: Task[] = [];
-        const aside: SetAside[] = [];
-        for (const row of rows) {
-          const { number } = checked(row, TASK);
-          const found = await find(database, number, current);
-          if (found.is === "to lead") tasks.push(found.task);
-          else aside.push({ name: found.name, line: found.line });
-        }
-        return { tasks, aside };
-      }),
+        const found: Found[] = [];
+        for (const row of rows)
+          found.push(await find(database, checked(row, TASK).number, current));
+        return found;
+      });
+      const found = all.map(giveOut);
+      return {
+        tasks: found.flatMap((one) => (one.is === "to lead" ? [one.task] : [])),
+        aside: found.flatMap((one) =>
+          one.is === "set aside" ? [{ name: one.name, line: one.line }] : [],
+        ),
+      };
+    },
   };
 }
