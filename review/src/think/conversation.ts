@@ -26,8 +26,12 @@ export interface Task<T> extends Omit<
   readonly mask: KeyMask;
 }
 
-/** A model that calls a tool this often after it was told that nothing more comes may not choose any more. */
-const TOLD_TWICE = 2;
+/**
+ * So often a model is told that nothing more comes. When it then calls a tool once more, the conversation
+ * ends. We do not send `tool_choice` to forbid it: a gateway may drop a field it does not know, so this has
+ * to hold without it, and with it the provider would read the whole conversation anew, at the full price.
+ */
+const TOLD_AT_MOST = 2;
 
 export type ConversationEnd<T> =
   | { readonly kind: "answered"; readonly model: string; readonly value: T }
@@ -52,12 +56,14 @@ export async function converse<T>(
   let unreadable = 0;
   let toldItIsOver = 0;
   for (;;) {
-    const noTools = toldItIsOver >= TOLD_TWICE;
-    const question = { ...task, answerSchema: form.schema, messages, noTools };
+    const question = { ...task, answerSchema: form.schema, messages };
     const reply = await askModel(connection, question, meter);
     if (reply.kind === "answered" && reply.answer.toolCalls.length > 0) {
-      if (noTools)
-        return failed("answer unreadable", "it calls tools and may not");
+      if (toldItIsOver >= TOLD_AT_MOST)
+        return failed(
+          "answer unreadable",
+          "it calls tools, and there is nothing left to read",
+        );
       const { answer } = reply;
       const results = await runTools(
         task.tools,
