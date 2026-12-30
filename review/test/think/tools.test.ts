@@ -3,7 +3,7 @@ import { openSnapshot } from "../../src/git/snapshot.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
 import { EVERYTHING, GIT, makeRepository, toolsAt } from "./repository.ts";
 
-test("the model is offered three tools, and none takes a repository or a commit", async () => {
+test("the model is offered four tools, and none takes a repository or a commit", async () => {
   const repository = makeRepository();
   const commit = repository.commit();
   const { signal } = new AbortController();
@@ -14,7 +14,7 @@ test("the model is offered three tools, and none takes a repository or a commit"
   );
   if (!opened.ok) throw new Error(opened.reason);
 
-  const tools = readOnlyTools(opened.snapshot, EVERYTHING);
+  const tools = readOnlyTools(opened.snapshot, [], EVERYTHING);
 
   expect(
     tools.map(({ name, inputSchema }) => [
@@ -25,6 +25,7 @@ test("the model is offered three tools, and none takes a repository or a commit"
     ["read_file", ["path", "from_line", "to_line"]],
     ["search", ["pattern", "regex", "path"]],
     ["list_files", ["path", "recursive"]],
+    ["read_diff", ["path", "part"]],
   ]);
   expect(tools[0]?.inputSchema).toMatchObject({
     type: "object",

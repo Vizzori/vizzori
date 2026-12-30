@@ -72,7 +72,7 @@ to a second agent. That agent reads the code itself and decides whether the find
 
 ${HOW_TO_READ}
 
-Point each finding at lines you see in the diff. A finding about any other line is thrown away. When
+Point each finding at lines you see in the diff, here or through read_diff. A finding about any other line is thrown away. When
 the failure shows somewhere else, point at the changed lines that cause it, and name the other place
 in the problem.
 
@@ -102,6 +102,7 @@ export async function proposeFindings(
   meter: RunMeter,
 ): Promise<FinderEnd> {
   const readings: Reading[] = [];
+  const diffs = new Set<string>();
   let stoppedEarly = false;
   const { text, whole } = showChange(change, mask);
   const end = await converse(
@@ -113,9 +114,10 @@ export async function proposeFindings(
       system: systemText(definition),
       texts: [`The change under review:\n\n${text}`],
       tools: whileEnoughIsLeft(
-        readOnlyTools(head, {
+        readOnlyTools(head, change.files, {
           closed: change.closed,
           onRead: (reading) => readings.push(reading),
+          onDiffRead: (path) => diffs.add(path),
           onClosed,
           mask,
         }),
@@ -127,5 +129,9 @@ export async function proposeFindings(
     },
     meter,
   );
-  return { end, read: filesRead(change, whole, readings), stoppedEarly };
+  return {
+    end,
+    read: filesRead(change, whole, { readings, diffs }),
+    stoppedEarly,
+  };
 }

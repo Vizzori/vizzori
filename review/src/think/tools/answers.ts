@@ -14,6 +14,8 @@ export interface Reading {
 export interface Reach {
   readonly closed: Pick<ClosedFiles, "patterns" | "files">;
   readonly onRead: (reading: Reading) => void;
+  /** All that the change did to this file has been shown. */
+  readonly onDiffRead: (path: string) => void;
   readonly onClosed: (path: string) => void;
   /** For every line of a file, before anything of it is cut off. */
   readonly mask: KeyMask;

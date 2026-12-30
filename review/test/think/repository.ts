@@ -132,6 +132,7 @@ export function makeRepository(): TestRepository {
 export const EVERYTHING: Reach = {
   closed: { patterns: [], files: new Set() },
   onRead: () => {},
+  onDiffRead: () => {},
   onClosed: () => {},
   mask: startMask(),
 };
@@ -146,7 +147,7 @@ export async function toolsAt(
   const { signal } = new AbortController();
   const opened = await openSnapshot({ folder, program: GIT }, commit, signal);
   if (!opened.ok) throw new Error(opened.reason);
-  const tools = readOnlyTools(opened.snapshot, EVERYTHING);
+  const tools = readOnlyTools(opened.snapshot, [], EVERYTHING);
   return async (name, input) => {
     const tool = tools.find((one) => one.name === name);
     if (tool === undefined) throw new Error(`no tool ${name}`);

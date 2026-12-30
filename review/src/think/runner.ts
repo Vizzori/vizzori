@@ -89,9 +89,10 @@ export function instructionsHash(
   definition: ReviewerDefinition,
   head: Snapshot,
 ): string {
-  const tools = readOnlyTools(head, {
+  const tools = readOnlyTools(head, [], {
     closed: { patterns: [], files: new Set() },
     onRead: () => {},
+    onDiffRead: () => {},
     onClosed: () => {},
     mask: startMask(),
   }).map(({ name, description, inputSchema }) => [

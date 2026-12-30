@@ -289,7 +289,9 @@ describe("what the model gets", () => {
     );
 
     expect(read).toEqual(["b.ts"]);
-    expect(task).toContain("## a-long.ts (added)\n\nNot shown");
+    expect(task).toContain(
+      "## a-long.ts (added)\n\nNot shown here: the diff is too long. read_diff shows it in 3 parts.",
+    );
     expect(task).toContain("+ 1 | short();");
     expect(task.length).toBeLessThan(2_000);
   });
@@ -376,6 +378,49 @@ describe("what the model gets", () => {
     const { read } = await proposeFindings(connection, input, meterOf());
 
     expect(read).toEqual(["whole.ts"]);
+  });
+
+  test("REVIEW-COMMAND: a long diff is read in parts, with what it removed, and counts as read after the last one", async () => {
+    const line = (word: string, at: number): string => `${word}(${at});\n`;
+    const many = (word: string): string =>
+      Array.from({ length: 3_000 }, (_, at) => line(word, at)).join("");
+    const input = await reviewOf(
+      { "all.ts": many("before"), "part.ts": many("before") },
+      { "all.ts": many("after"), "part.ts": many("after") },
+    );
+    const { run, connection } = await fakeModel([
+      {
+        kind: "answer",
+        parts: [
+          { tool: "read_diff", input: { path: "all.ts" } },
+          { tool: "read_diff", input: { path: "all.ts", part: 2 } },
+          { tool: "read_diff", input: { path: "all.ts", part: 3 } },
+          { tool: "read_diff", input: { path: "all.ts", part: 4 } },
+          { tool: "read_diff", input: { path: "part.ts" } },
+          // It has every line the change added, and none of those it removed.
+          ...[1, 1_001, 2_001].map((from_line) => ({
+            tool: "read_file",
+            input: { path: "part.ts", from_line },
+          })),
+        ],
+      },
+      answer({ ...DIVISION, path: "all.ts", from_line: 2_999, to_line: 2_999 }),
+    ]);
+
+    const { end, read } = await proposeFindings(connection, input, meterOf());
+
+    const second = textIn(run.requests()[1]?.body);
+    expect(second).toContain("## all.ts (changed), part 1 of 3");
+    expect(second).toContain("- 3000 | before(2999);");
+    expect(second).toContain("+ 3000 | after(2999);");
+    expect(second).toContain("all.ts has 3 parts. Part 4 is not there.");
+    expect(read).toEqual(["all.ts"]);
+    if (end.kind !== "answered") throw new Error(end.kind);
+    const { kinds } = input.definition;
+    const { change } = input;
+    expect(
+      checkProposals(end.value.proposals, { kinds, change }).kept,
+    ).toHaveLength(1);
   });
 });
 

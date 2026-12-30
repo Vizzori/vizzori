@@ -88,9 +88,10 @@ export function verifyFinding(
         `The change under review:\n\n${showChange(change, mask).text}`,
         `The finding:\n\n${claimOf(finding)}`,
       ],
-      tools: readOnlyTools(head, {
+      tools: readOnlyTools(head, change.files, {
         closed: change.closed,
         onRead: () => {},
+        onDiffRead: () => {},
         onClosed,
         mask,
       }),

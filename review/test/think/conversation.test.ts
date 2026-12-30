@@ -59,7 +59,7 @@ async function toolsOver(
     new AbortController().signal,
   );
   if (!opened.ok) throw new Error(opened.reason);
-  return readOnlyTools(opened.snapshot, EVERYTHING);
+  return readOnlyTools(opened.snapshot, [], EVERYTHING);
 }
 
 /** What the model received, one body per request. */
@@ -116,7 +116,7 @@ describe("the reviewer talks to the model and reads code in between", () => {
     expect(meter.spent().turns).toBe(3);
   });
 
-  test("ARCH-SINGLE-EGRESS: a request carries the agreed fields and our three tools", async () => {
+  test("ARCH-SINGLE-EGRESS: a request carries the agreed fields and our four tools", async () => {
     const tools = await toolsOver({ "a.ts": "1\n" });
     const fake = await fakeModel([call("list_files", {}), say("done")]);
 
@@ -135,7 +135,7 @@ describe("the reviewer talks to the model and reads code in between", () => {
       ]);
       // A tool of the provider has a type. Ours have only these fields.
       expect(body.tools.map((tool) => Object.keys(tool).toSorted())).toEqual(
-        Array(3).fill(["description", "input_schema", "name"]),
+        Array(4).fill(["description", "input_schema", "name"]),
       );
     }
   });

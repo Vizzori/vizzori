@@ -13,7 +13,8 @@ export const HOW_TO_READ = `
 The change comes as a diff, file by file. Each line of code begins with a sign and a number: "+" is an
 added line, "-" a removed one, and no sign a line that did not change. A removed line has its number
 from before the change, and every other line its number after it. Your tools read the whole repository
-as it is after the change, but for some files that are closed: they may hold secrets, and nobody shows
+as it is after the change. read_diff shows what the change did to a file whose diff is too long to
+stand here, also what it removed. Some files are closed: they may hold secrets, and nobody shows
 them to you.
 
 Where you read ${CUT}, the program that asks you took out a text that may be a secret. The code
@@ -47,7 +48,8 @@ export function showChange(
   const parts = files.map((file) => {
     const lines = showLines(file, mask);
     if (lines.length > Math.min(left, MAX_FILE)) {
-      return `${heading(file)}\n\nNot shown: the diff of this file is too long. ${whereToRead(file)}`;
+      const { length } = partsOf(file, mask);
+      return `${heading(file)}\n\nNot shown here: the diff is too long. read_diff shows it in ${length === 1 ? "one part" : `${length} parts`}.`;
     }
     left -= lines.length;
     if (!file.binary && file.hunks.flat().every(isShownWhole))
@@ -60,15 +62,26 @@ export function showChange(
   return { text: [...parts, ...shut].join("\n\n"), whole };
 }
 
-function heading({ path, status, before }: ListedFile): string {
-  const from = before === undefined ? "" : ` from ${shownPath(before)}`;
-  return `## ${shownPath(path)} (${status}${from})`;
+/** The same lines, in pieces that fit into one answer of a tool. */
+export function partsOf(file: ChangedFile, mask: KeyMask): readonly string[] {
+  const parts: string[] = [];
+  let part: string[] = [];
+  let room = MAX_FILE;
+  for (const line of showLines(file, mask).split("\n")) {
+    if (line.length + 1 > room) {
+      parts.push(part.join("\n"));
+      part = [];
+      room = MAX_FILE;
+    }
+    part.push(line);
+    room -= line.length + 1;
+  }
+  return [...parts, part.join("\n")];
 }
 
-function whereToRead({ status }: ChangedFile): string {
-  return status === "deleted"
-    ? "It no longer exists after the change."
-    : "Read it with the tools.";
+export function heading({ path, status, before }: ListedFile): string {
+  const from = before === undefined ? "" : ` from ${shownPath(before)}`;
+  return `## ${shownPath(path)} (${status}${from})`;
 }
 
 function showLines({ hunks, binary }: ChangedFile, mask: KeyMask): string {
