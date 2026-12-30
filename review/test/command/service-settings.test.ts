@@ -1,7 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { StubStep } from "../model/stub.ts";
+import { WINDOWS } from "../windows.ts";
 import {
   BRANCHES,
   branchOf,
@@ -167,9 +168,67 @@ test("RULES-REVIEWERS: settings of the service that are not there are not passed
 
   const { code, err } = await start(["review", ...BRANCHES], {
     folder: desk.repository.folder,
-    environment: { ...desk.environment, VIZZORI_SERVICE_SETTINGS: "gone.yaml" },
+    environment: {
+      ...desk.environment,
+      VIZZORI_SERVICE_SETTINGS: join(emptyFolder(), "gone.yaml"),
+    },
   }).ended;
 
   expect(code).toBe(1);
   expect(err).toContain("gone.yaml: it cannot be read");
+});
+
+test("ARCH-NO-EXECUTION: whoever runs the service closes more files than the release, and opens none of its own", async () => {
+  const { ended } = await reviewWith(
+    'closedPaths: ["customers", "**/.env"]\n',
+    [findings()],
+    branchOf(
+      {},
+      {
+        ".env": "A=1\n",
+        "keys/a.pem": "B\n",
+        "customers/c.ts": "c();\n",
+        "src/d.ts": "d();\n",
+      },
+    ),
+  );
+
+  expect(ended.code).toBe(0);
+  const { record, text } = recordNamedIn(ended);
+  expect(record).toMatchObject({
+    files: {
+      changed: ["src/d.ts"],
+      closed: [".env", "customers/c.ts", "keys/a.pem"],
+    },
+  });
+  // The other one is of the release already.
+  expect(text.match(/"service settings"/g)).toHaveLength(1);
+});
+
+test("RULES-REVIEWERS: settings of the service that the author of a change could write are refused", async () => {
+  const repository = divides();
+  const settings = { "own/service.yaml": "closedPaths: []\n" };
+  repository.write({ ...settings, ".gitignore": "own/\ncopy/\n" });
+  repository.git("worktree", "add", "--quiet", "--detach", "copy", "main");
+  const desk = await deskWith([], repository);
+  const { folder } = repository;
+  writeFileSync(join(folder, "copy", "service.yaml"), "");
+  const elsewhere = join(emptyFolder(), "link.yaml");
+  if (!WINDOWS) symlinkSync(join(folder, "own/service.yaml"), elsewhere);
+
+  for (const [file, why] of [
+    ["own/service.yaml", "must be an absolute path"],
+    [join(folder, "own/service.yaml"), "must not lie in a repository"],
+    [join(folder, "copy/service.yaml"), "must not lie in a repository"],
+    ...(WINDOWS ? [] : [[elsewhere, "must not lie in a repository"] as const]),
+  ] as const) {
+    const { code, err } = await start(["review", ...BRANCHES], {
+      folder: join(folder, "src"),
+      environment: { ...desk.environment, VIZZORI_SERVICE_SETTINGS: file },
+    }).ended;
+
+    expect(code).toBe(1);
+    expect(err).toMatch(/^The review did not happen: VIZZORI_SERVICE_SETTINGS/);
+    expect(err).toContain(why);
+  }
 });

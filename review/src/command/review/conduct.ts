@@ -11,6 +11,7 @@ import { withTimeLimit, type Reviewer } from "../../reviewer/reviewer.ts";
 import { runReview, type ReviewOrder } from "../../think/runner.ts";
 import {
   connectionOf,
+  gitOf,
   messageOf,
   misunderstood,
   type Answer,
@@ -18,6 +19,7 @@ import {
 } from "../answer.ts";
 import { USAGE, type ReviewOptions } from "../options.ts";
 import { duration, noReview, reportOf } from "../report.ts";
+import { misplaced, SERVICE_SETTINGS } from "./service-file.ts";
 
 export const didNotHappen = (reason: string): Answer => ({
   code: 1,
@@ -59,20 +61,23 @@ export async function readTools(
     : { ok: false, answer: didNotHappen(model.problem) };
 }
 
-/** The variable that names the settings of whoever runs vizzori. */
-export const SERVICE_SETTINGS = "VIZZORI_SERVICE_SETTINGS";
-
-export async function releaseFor({
-  folder,
-  environment,
-}: Surroundings): Promise<
+/** `repositories` are those under review: the one of this folder, if nobody names others. */
+export async function releaseFor(
+  surroundings: Surroundings,
+  repositories: readonly string[] = [surroundings.folder],
+): Promise<
   | { readonly ok: true; readonly release: Release }
   | { readonly ok: false; readonly answer: Answer }
 > {
+  const { environment, cancel } = surroundings;
   const file = environment[SERVICE_SETTINGS] || undefined;
-  const read = await readRelease(
-    file === undefined ? undefined : resolve(folder, file),
-  );
+  if (file !== undefined) {
+    const git = gitOf(surroundings);
+    const problem = await misplaced(file, repositories, git, cancel);
+    if (problem !== undefined)
+      return { ok: false, answer: didNotHappen(problem) };
+  }
+  const read = await readRelease(file);
   return read.ok ? read : { ok: false, answer: didNotHappen(read.problem) };
 }
 

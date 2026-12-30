@@ -67,6 +67,9 @@ async function replay(
   const read = await readSet(home, gitOf(surroundings), cancel);
   if (!read.ok) return didNotBegin(read.problems.join("\n"));
   const { pullRequests } = read;
+  const folders = pullRequests.map(({ head }) => head.gitFolder);
+  const checked = await releaseFor(surroundings, folders);
+  if (!checked.ok) return checked.answer;
   const [first] = pullRequests;
   if (first === undefined) return didNotBegin("the set is empty");
 
