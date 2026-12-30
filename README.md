@@ -61,6 +61,13 @@ node <this repository>/review/src/cli.ts review --base main --head my-branch
 Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
 second agent said about each finding and why, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
 
+A record that ends in `.unfinished` is from a review that still runs, or was killed. Then what it cost is not known. On Windows
+that is so also for a pull request, when its command is killed, such as in the Task Manager: the review ends with
+it. On other systems the review notices that, stops and still writes its record. Ctrl+C is no such end.
+
+On Windows nobody else can read the records and the fetched code only because the folder lies in your profile. If
+you set `XDG_STATE_HOME` to a folder directly on a drive, other accounts can read and change what is in it.
+
 ## Review a pull request
 
 **Not for a real one yet.** Both hosts were only stand-ins in our tests.
@@ -125,6 +132,10 @@ begins, to start nothing else in the meantime:
 
 `asks` is `the code host` or `the model`, and `until` is in milliseconds since 1970. When git is refused while it
 fetches the code, nobody hears of a pause: the command ends.
+
+Such a program stops the review with the message `"stop"`, or by closing the channel. The review then ends as
+after Ctrl+C: it asks nothing more, writes its record and exits with code 1. Give it some seconds for that. On
+Windows this is the only way to stop it and keep the record, because a signal ends a process there at once.
 
 Both steps can be called alone. The first one needs no key that writes, and the second one asks no model:
 

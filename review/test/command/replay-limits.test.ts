@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { PAUSE_OF_AN_HOUR, wire, type StubStep } from "../model/stub.ts";
 import { findings } from "./command.ts";
 import { oldPullRequest, replayDesk } from "./replay-desk.ts";
+import { WINDOWS } from "../windows.ts";
 
 describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
   const two = () => [
@@ -73,22 +74,28 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
     },
   );
 
-  test("Ctrl+C ends the run and begins no other", async () => {
-    const desk = await replayDesk(
-      [findings(), { kind: "nothing", then: "silence" }, findings()],
-      two(),
-    );
-    const { process: running, ended } = desk.replay("--runs", "2");
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(2), 10_000);
+  test.skipIf(WINDOWS)(
+    "Ctrl+C ends the run and begins no other (not on Windows: no program can press Ctrl+C there)",
+    async () => {
+      const desk = await replayDesk(
+        [findings(), { kind: "nothing", then: "silence" }, findings()],
+        two(),
+      );
+      const { process: running, ended } = desk.replay("--runs", "2");
+      await vi.waitFor(
+        () => expect(desk.run.requests()).toHaveLength(2),
+        10_000,
+      );
 
-    running.kill("SIGINT");
+      running.kill("SIGINT");
 
-    const { code, out, err } = await ended;
-    expect(code).toBe(1);
-    expect(err).toContain("not complete: it was stopped");
-    expect(out).toContain("1 of 4 runs happened.");
-    expect(desk.run.requests()).toHaveLength(2);
-  });
+      const { code, out, err } = await ended;
+      expect(code).toBe(1);
+      expect(err).toContain("not complete: it was stopped");
+      expect(out).toContain("1 of 4 runs happened.");
+      expect(desk.run.requests()).toHaveLength(2);
+    },
+  );
 
   test("a place for results that is gone ends the replay", async () => {
     const slow: StubStep = {

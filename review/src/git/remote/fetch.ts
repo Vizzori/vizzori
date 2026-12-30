@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { devNull } from "node:os";
+import { resolve } from "node:path";
 import type { Key } from "../../access/access.ts";
 import { runGit, type GitProgram } from "../process.ts";
 import { endedOf } from "../snapshot.ts";
@@ -36,7 +36,9 @@ export async function fetchInto(
     [
       "--git-dir=.",
       ...settings({
-        "core.hooksPath": devNull,
+        // Below a file there is no hook, and this file is ours. On Windows /dev/null/ is a folder on
+        // the drive, where another account may put one.
+        "core.hooksPath": resolve(folder, "HEAD"),
         "gc.auto": "0",
         "maintenance.auto": "false",
         // The key goes to the address we know, never to one the other side names.

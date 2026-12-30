@@ -45,7 +45,9 @@ export function runStage(
     stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
   const stop = (): void => {
-    child.kill("SIGTERM");
+    // A word and not a signal: on Windows every signal ends a process at once, record or not. When
+    // the channel is closed already, it is on its way out by itself.
+    child.send("stop", () => undefined);
     setTimeout(() => child.kill("SIGKILL"), GRACE_MS).unref();
   };
   const end = AbortSignal.any([signal, AbortSignal.timeout(timeLimitMs)]);

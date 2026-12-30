@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
@@ -19,6 +25,7 @@ import {
   start,
   verdict,
 } from "./command.ts";
+import { WINDOWS } from "../windows.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
 
@@ -226,57 +233,73 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     }
   });
 
-  test("ARCH-KEYS-SPLIT: no part of the review holds the key of another", async () => {
-    const desk = await pullRequestDesk(name, [
-      findings(DIVISION),
-      { ...verdict("confirmed"), delayMs: 1_000 },
-    ]);
-    const seen = { looks: "", writes: "" };
-    desk.host.trouble = ({ method, token }) => {
-      const what = method === "GET" ? "looks" : "writes";
-      if (token === WRITE_TOKEN) seen[what] ||= environmentsBelow(pid);
-      return undefined;
-    };
-    const { process: running, ended } = desk.start();
-    const { pid } = running;
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(2), 15_000);
-    const thinks = environmentsBelow(pid);
+  test.skipIf(WINDOWS)(
+    "ARCH-KEYS-SPLIT: no part of the review holds the key of another (not on Windows: no program can read the environment of another there)",
+    async () => {
+      const desk = await pullRequestDesk(name, [
+        findings(DIVISION),
+        { ...verdict("confirmed"), delayMs: 1_000 },
+      ]);
+      const seen = { looks: "", writes: "" };
+      desk.host.trouble = ({ method, token }) => {
+        const what = method === "GET" ? "looks" : "writes";
+        if (token === WRITE_TOKEN) seen[what] ||= environmentsBelow(pid);
+        return undefined;
+      };
+      const { process: running, ended } = desk.start();
+      const { pid } = running;
+      await vi.waitFor(
+        () => expect(desk.run.requests()).toHaveLength(2),
+        15_000,
+      );
+      const thinks = environmentsBelow(pid);
 
-    expect((await ended).code).toBe(0);
-    expect(thinks).toContain(READ_TOKEN);
-    expect(thinks).toContain(TOKEN);
-    expect(thinks).not.toContain(WRITE_TOKEN);
-    for (const publishes of [seen.looks, seen.writes]) {
-      expect(publishes).toContain(WRITE_TOKEN);
-      expect(publishes).not.toContain(READ_TOKEN);
-      expect(publishes).not.toContain(TOKEN);
-      expect(publishes).not.toContain(desk.run.url);
-    }
-  });
+      expect((await ended).code).toBe(0);
+      expect(thinks).toContain(READ_TOKEN);
+      expect(thinks).toContain(TOKEN);
+      expect(thinks).not.toContain(WRITE_TOKEN);
+      for (const publishes of [seen.looks, seen.writes]) {
+        expect(publishes).toContain(WRITE_TOKEN);
+        expect(publishes).not.toContain(READ_TOKEN);
+        expect(publishes).not.toContain(TOKEN);
+        expect(publishes).not.toContain(desk.run.url);
+      }
+    },
+  );
 
-  test("ARCH-KEYS-SPLIT: no other program on this computer sees a key", async () => {
-    const desk = await pullRequestDesk(name, [findings()]);
-    const log = join(desk.folder, "calls");
-    const path = process.env["PATH"] ?? "";
-    // In place of git, one that notes how it was called.
-    const git = join(desk.folder, "git");
-    writeFileSync(
-      git,
-      `#!/bin/sh\necho "$@" >> '${log}'\nPATH='${path}' exec git "$@"\n`,
-      { mode: 0o755 },
-    );
+  test.skipIf(WINDOWS)(
+    "ARCH-KEYS-SPLIT: no other program on this computer sees a key (not on Windows: no script can stand in for git there)",
+    async () => {
+      const desk = await pullRequestDesk(name, [findings()]);
+      const log = join(desk.folder, "calls");
+      const path = process.env["PATH"] ?? "";
+      // In place of git, one that notes how it was called.
+      const git = join(desk.folder, "git");
+      writeFileSync(
+        git,
+        `#!/bin/sh\necho "$@" >> '${log}'\nPATH='${path}' exec git "$@"\n`,
+        { mode: 0o755 },
+      );
 
-    const { code } = await start(["review", "--pull-request", desk.host.link], {
-      folder: desk.folder,
-      environment: { ...desk.environment, PATH: `${desk.folder}:${path}` },
-    }).ended;
+      const { code } = await start(
+        ["review", "--pull-request", desk.host.link],
+        {
+          folder: desk.folder,
+          environment: { ...desk.environment, PATH: `${desk.folder}:${path}` },
+        },
+      ).ended;
 
-    expect(code).toBe(0);
-    const calls = readFileSync(log, "utf8");
-    expect(calls).toContain("fetch");
-    expect(calls).not.toContain(READ_TOKEN);
-    expect(calls).not.toMatch(/authorization|extraheader/i);
-  });
+      expect(code).toBe(0);
+      const calls = readFileSync(log, "utf8");
+      expect(calls).toContain("fetch");
+      // Hooks are looked for below a file of our own, so nobody can put one there.
+      const [, hooks = ""] = /core\.hooksPath=(\S+)/.exec(calls) ?? [];
+      expect(hooks.startsWith(desk.state)).toBe(true);
+      expect(statSync(hooks).isFile()).toBe(true);
+      expect(calls).not.toContain(READ_TOKEN);
+      expect(calls).not.toMatch(/authorization|extraheader/i);
+    },
+  );
 
   test("REVIEW-UNTRUSTED: what a model wrote stays a quotation", async () => {
     const planted = [

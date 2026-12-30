@@ -81,7 +81,12 @@ beforeAll(async () => {
       (part) => mkdir(join(folder, "src", part), { recursive: true }),
     ),
   );
-  await symlink(join(REVIEW, "node_modules"), join(folder, "node_modules"));
+  // Another system than Windows ignores the kind. There it is the one that needs no rights.
+  await symlink(
+    join(REVIEW, "node_modules"),
+    join(folder, "node_modules"),
+    "junction",
+  );
   await Promise.all([
     copyFile(join(REVIEW, ".oxlintrc.json"), join(folder, ".oxlintrc.json")),
     copyFile(join(REVIEW, "tsconfig.json"), join(folder, "tsconfig.json")),

@@ -11,6 +11,7 @@ import {
   verdict,
   type Desk,
 } from "./command.ts";
+import { WINDOWS } from "../windows.ts";
 
 const OTHER = { ...DIVISION, problem: "Other words.", severity: "medium" };
 const THIRD = { ...DIVISION, problem: "Third words.", severity: "low" };
@@ -353,26 +354,34 @@ describe("REVIEW-LIMITS: the second agent spends from the limits of the review",
     },
   );
 
-  test("Ctrl+C ends the review, even when a finding is confirmed already", async () => {
-    const desk = await deskWith([
-      findings(DIVISION, OTHER, THIRD),
-      verdict("confirmed"),
-      { kind: "nothing", then: "silence" },
-    ]);
-    const { process: running, ended } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(3), 10_000);
+  test.skipIf(WINDOWS)(
+    "Ctrl+C ends the review, even when a finding is confirmed already (not on Windows: no program can press Ctrl+C there)",
+    async () => {
+      const desk = await deskWith([
+        findings(DIVISION, OTHER, THIRD),
+        verdict("confirmed"),
+        { kind: "nothing", then: "silence" },
+      ]);
+      const { process: running, ended } = desk.start();
+      await vi.waitFor(
+        () => expect(desk.run.requests()).toHaveLength(3),
+        10_000,
+      );
 
-    running.kill("SIGINT");
+      running.kill("SIGINT");
 
-    const end = await ended;
-    expect(end).toMatchObject({ code: 1, out: "" });
-    expect(end.err).toContain("The review did not happen: it was stopped.");
-    expect(end.err).toContain("3 findings were proposed, and 2 not verified.");
-    expect(desk.run.requests()).toHaveLength(3);
-    expect(recordNamedIn(end).record).toMatchObject({
-      outcome: { kind: "stopped", by: "cancelled" },
-      // What the record says was shown is what a person saw.
-      selection: { shown: [], leftOut: [] },
-    });
-  });
+      const end = await ended;
+      expect(end).toMatchObject({ code: 1, out: "" });
+      expect(end.err).toContain("The review did not happen: it was stopped.");
+      expect(end.err).toContain(
+        "3 findings were proposed, and 2 not verified.",
+      );
+      expect(desk.run.requests()).toHaveLength(3);
+      expect(recordNamedIn(end).record).toMatchObject({
+        outcome: { kind: "stopped", by: "cancelled" },
+        // What the record says was shown is what a person saw.
+        selection: { shown: [], leftOut: [] },
+      });
+    },
+  );
 });

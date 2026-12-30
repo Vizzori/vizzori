@@ -10,6 +10,7 @@ import { expect, test, vi } from "vitest";
 import { isCommitSha } from "../../src/git/commit.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import { GIT, makeRepository, toolsAt } from "./repository.ts";
+import { WINDOWS } from "../windows.ts";
 
 test("ARCH-NO-EXECUTION: a link out of the repository leads nowhere", async () => {
   const repository = makeRepository();
@@ -212,38 +213,47 @@ const isRunning = (pid: number): boolean => {
   }
 };
 
-test("ARCH-ROUND: a cancelled run stops git at once", async () => {
-  const repository = makeRepository();
-  const commit = repository.commit();
-  const program = { ...GIT, searchPath: stuckGit(repository.folder) };
-  const stop = new AbortController();
+test.skipIf(WINDOWS)(
+  "ARCH-ROUND: a cancelled run stops git at once (not on Windows: no script can stand in for git there)",
+  async () => {
+    const repository = makeRepository();
+    const commit = repository.commit();
+    const program = { ...GIT, searchPath: stuckGit(repository.folder) };
+    const stop = new AbortController();
 
-  const opening = openSnapshot(
-    { folder: repository.folder, program },
-    commit,
-    stop.signal,
-  );
-  const pid = await vi.waitUntil(() => {
-    const file = join(repository.folder, "pid");
-    return existsSync(file) && Number(readFileSync(file, "utf8"));
-    // On a busy computer a process takes more than a second to start.
-  }, 10_000);
-  stop.abort(new Error("a new push arrived"));
+    const opening = openSnapshot(
+      { folder: repository.folder, program },
+      commit,
+      stop.signal,
+    );
+    const pid = await vi.waitUntil(() => {
+      const file = join(repository.folder, "pid");
+      return existsSync(file) && Number(readFileSync(file, "utf8"));
+      // On a busy computer a process takes more than a second to start.
+    }, 10_000);
+    stop.abort(new Error("a new push arrived"));
 
-  await expect(opening).rejects.toThrow("a new push arrived");
-  await vi.waitUntil(() => !isRunning(pid), 10_000);
-});
+    await expect(opening).rejects.toThrow("a new push arrived");
+    await vi.waitUntil(() => !isRunning(pid), 10_000);
+  },
+);
 
-test("a git that does not answer is a failure, not a missing repository", async () => {
-  const repository = makeRepository();
-  const commit = repository.commit();
-  const program = { searchPath: stuckGit(repository.folder), timeLimitMs: 300 };
-  const { signal } = new AbortController();
+test.skipIf(WINDOWS)(
+  "a git that does not answer is a failure, not a missing repository (not on Windows: no script can stand in for git there)",
+  async () => {
+    const repository = makeRepository();
+    const commit = repository.commit();
+    const program = {
+      searchPath: stuckGit(repository.folder),
+      timeLimitMs: 300,
+    };
+    const { signal } = new AbortController();
 
-  await expect(
-    openSnapshot({ folder: repository.folder, program }, commit, signal),
-  ).rejects.toMatchObject({ code: "git failed" });
-});
+    await expect(
+      openSnapshot({ folder: repository.folder, program }, commit, signal),
+    ).rejects.toMatchObject({ code: "git failed" });
+  },
+);
 
 test("a computer without git is a failure", async () => {
   const repository = makeRepository();

@@ -12,6 +12,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 // Only a process that one of ours started has a channel to it. When that one is killed, nobody waits
 // for the review any more, and it would go on costing money. The channel alone keeps nothing alive.
 process.once("disconnect", () => stop.abort());
+process.on("message", (message) => {
+  // The one thing it says to us, in `src/stage/`.
+  if (message === "stop") stop.abort();
+});
 process.channel?.unref();
 
 const {

@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import {
@@ -17,7 +17,7 @@ async function ourSources(): Promise<Source[]> {
   const files = names.filter((name) => name.endsWith(".ts"));
   return Promise.all(
     files.map(async (path) => ({
-      path,
+      path: path.replaceAll(sep, "/"),
       text: await readFile(join(SRC, path), "utf8"),
     })),
   );

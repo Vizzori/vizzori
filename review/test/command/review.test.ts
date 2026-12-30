@@ -12,6 +12,7 @@ import {
   verdict,
   WHY,
 } from "./command.ts";
+import { WINDOWS } from "../windows.ts";
 
 test("REVIEW-COMMAND: a branch with a planted bug", async () => {
   const desk = await deskWith([
@@ -57,7 +58,7 @@ test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later",
   expect(ended.out).toContain(
     "Dropped, and only in the record: 1 of another kind, 1 outside the diff.",
   );
-  const { file, text, record } = recordNamedIn(ended);
+  const { text, record } = recordNamedIn(ended);
   const main = repository.git("rev-parse", "main");
   expect(record).toMatchObject({
     format: 4,
@@ -94,10 +95,19 @@ test("ARCH-RUN-RECORD: what the review saw, said and cost can be checked later",
     microDollars: 56_000,
   });
   expect(text).not.toContain(TOKEN);
-  // It quotes private code, so nobody else on this computer may read it.
-  expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(readdirSync(desk.records)).toHaveLength(1);
 });
+
+test.skipIf(WINDOWS)(
+  "ARCH-RUN-RECORD: nobody else on this computer may read a record, which quotes private code (not on Windows: a file has no mode there)",
+  async () => {
+    const desk = await deskWith([findings()]);
+
+    const { file } = recordNamedIn(await desk.review());
+
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  },
+);
 
 test("ARCH-KEYS-SPLIT: a token the other side repeats is in no output and no record", async () => {
   const desk = await deskWith([

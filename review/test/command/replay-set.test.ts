@@ -46,7 +46,7 @@ describe("a set with a mistake costs nothing", () => {
     const { code, err } = await desk.replay().ended;
 
     expect(code).toBe(1);
-    expect(err).toMatch(/nowhere: .*set\/not-there is not/);
+    expect(err).toMatch(/nowhere: .*set[/\\]not-there is not/);
     expect(err).toContain(`no-head: there is no commit ${"a".repeat(40)}`);
     expect(err).toContain(`no-base: there is no commit ${"b".repeat(40)}`);
     expect(desk.run.requests()).toEqual([]);

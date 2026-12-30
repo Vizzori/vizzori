@@ -1,4 +1,4 @@
-import { dirname, join, posix } from "node:path";
+import { posix } from "node:path";
 
 /** One file of `src/`, with its path from there: `think/runner.ts`. */
 export interface Source {
@@ -22,7 +22,7 @@ export function structureProblems(sources: readonly Source[]): string[] {
   const problems: string[] = [];
   const filesIn = new Map<string, number>();
   for (const { path, text } of sources) {
-    const folder = dirname(path);
+    const folder = posix.dirname(path);
     filesIn.set(folder, (filesIn.get(folder) ?? 0) + 1);
     if (NAMES_THAT_FIT_ANYTHING.test(posix.basename(path))) {
       problems.push(`${path}: name the file after its subject`);
@@ -61,7 +61,7 @@ export function importProblems(
     for (const [, target = ""] of text.matchAll(IMPORTS)) {
       if (!target.startsWith(".")) continue;
       const from = partOf(path);
-      const to = partOf(posix.normalize(join(dirname(path), target)));
+      const to = partOf(posix.join(posix.dirname(path), target));
       if (from !== to && !mayImport[from]?.includes(to)) {
         problems.push(`${path}: ${from} may not import ${to}`);
       }

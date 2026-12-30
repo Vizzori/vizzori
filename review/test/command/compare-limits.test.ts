@@ -10,6 +10,7 @@ import {
   same,
   SECRET,
 } from "./replay-desk.ts";
+import { WINDOWS } from "../windows.ts";
 
 const two = () => [
   oldPullRequest("apples").entry,
@@ -187,22 +188,28 @@ describe("REVIEW-FAIL-LOUD: what was not compared is not counted as missed", () 
     expect(desk.run.requests()).toHaveLength(3);
   });
 
-  test("Ctrl+C ends the comparing, too", async () => {
-    const desk = await replayDesk(
-      [...both, { kind: "nothing", then: "silence" }, same("yes")],
-      two(),
-    );
-    const { process: running, ended } = desk.replay("--runs", "1");
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(3), 10_000);
+  test.skipIf(WINDOWS)(
+    "Ctrl+C ends the comparing, too (not on Windows: no program can press Ctrl+C there)",
+    async () => {
+      const desk = await replayDesk(
+        [...both, { kind: "nothing", then: "silence" }, same("yes")],
+        two(),
+      );
+      const { process: running, ended } = desk.replay("--runs", "1");
+      await vi.waitFor(
+        () => expect(desk.run.requests()).toHaveLength(3),
+        10_000,
+      );
 
-    running.kill("SIGINT");
+      running.kill("SIGINT");
 
-    const { code, out, err } = await ended;
-    expect(code).toBe(1);
-    expect(err).toContain("not complete: it was stopped");
-    expect(out).toContain("Known bugs: 0 found, 0 missed, 2 open.");
-    expect(desk.run.requests()).toHaveLength(3);
-  });
+      const { code, out, err } = await ended;
+      expect(code).toBe(1);
+      expect(err).toContain("not complete: it was stopped");
+      expect(out).toContain("Known bugs: 0 found, 0 missed, 2 open.");
+      expect(desk.run.requests()).toHaveLength(3);
+    },
+  );
 
   test("a replay that was stopped earlier asks nothing", async () => {
     const desk = await replayDesk(

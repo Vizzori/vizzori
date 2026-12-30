@@ -1,23 +1,32 @@
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
 import { isCommitSha, type CommitSha } from "../../src/git/commit.ts";
-import type { GitProgram } from "../../src/git/process.ts";
+import { NO_FILE, type GitProgram } from "../../src/git/process.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import type { ToolAnswer } from "../../src/think/tools/tool.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
+import { WINDOWS } from "../windows.ts";
 
 const PATH = process.env["PATH"] ?? "";
 
 export const GIT: GitProgram = { searchPath: PATH, timeLimitMs: 20_000 };
+
+/**
+ * A repository from another system holds names a file cannot have on Windows, and links, which need
+ * a right there. The review reads what git stores, so there such a file is only put into git.
+ */
+const fitsOnWindows = (path: string): boolean =>
+  !/[<>:"|?*\n]|[ .](?:\/|$)/.test(path);
 
 /** A real git repository in a temporary folder. It is gone when the test ends. */
 export interface TestRepository {
@@ -32,14 +41,15 @@ export interface TestRepository {
 export function makeRepository(): TestRepository {
   const folder = mkdtempSync(join(tmpdir(), "vizzori-repo-"));
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
-  const git = (...args: string[]): string =>
+  const run = (args: readonly string[], input: string | Buffer = ""): string =>
     execFileSync("git", args, {
       cwd: folder,
+      input,
       encoding: "utf8",
       timeout: 20_000,
       env: {
         PATH,
-        GIT_CONFIG_GLOBAL: devNull,
+        GIT_CONFIG_GLOBAL: NO_FILE,
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_AUTHOR_NAME: "test",
         GIT_AUTHOR_EMAIL: "test@example.com",
@@ -47,18 +57,52 @@ export function makeRepository(): TestRepository {
         GIT_COMMITTER_EMAIL: "test@example.com",
       },
     }).trim();
+  const git = (...args: string[]): string => run(args);
+  const onlyInGit = new Set<string>();
+  const stage = (entry: string): string =>
+    git(
+      ...["-c", "core.protectNTFS=false"],
+      ...["update-index", "--add", "--cacheinfo", entry],
+    );
+  const putIntoGit = (
+    path: string,
+    mode: string,
+    content: string | Buffer,
+  ): void => {
+    const object = run(["hash-object", "-w", "--stdin"], content);
+    stage(`${mode},${object},${path}`);
+    onlyInGit.add(path);
+  };
+  /** What is staged now and has no file: not what was removed since, or lies on another branch. */
+  const stagedOnly = (): readonly string[] =>
+    git("ls-files", "--stage", "-z")
+      .split("\0")
+      .flatMap((line) => {
+        const [, mode, object, path = ""] =
+          /^(\d+) (\w+) 0\t(.*)$/s.exec(line) ?? [];
+        return onlyInGit.has(path) && !existsSync(join(folder, path))
+          ? [`${mode},${object},${path}`]
+          : [];
+      });
   git("init", "--quiet", "--initial-branch=main");
+  // Only git for Windows knows it. Without it a path there ends at 260 characters.
+  git("config", "core.longPaths", "true");
   return {
     folder,
     git,
     write(files) {
       for (const [path, content] of Object.entries(files)) {
+        if (WINDOWS && !fitsOnWindows(path)) {
+          putIntoGit(path, "100644", content);
+          continue;
+        }
         mkdirSync(dirname(join(folder, path)), { recursive: true });
         writeFileSync(join(folder, path), content);
       }
     },
     link(path, target) {
-      symlinkSync(target, join(folder, path));
+      if (WINDOWS) putIntoGit(path, "120000", target);
+      else symlinkSync(target, join(folder, path));
     },
     submodule(path) {
       mkdirSync(join(folder, path));
@@ -70,7 +114,10 @@ export function makeRepository(): TestRepository {
       );
     },
     commit() {
+      // To git a file that is not in the folder was deleted.
+      const staged = stagedOnly();
       git("add", "--all");
+      for (const entry of staged) stage(entry);
       git("commit", "--quiet", "--allow-empty", "--message=test");
       const sha = git("rev-parse", "HEAD");
       if (!isCommitSha(sha)) throw new Error(`git named a commit ${sha}`);
