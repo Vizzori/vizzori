@@ -21,7 +21,11 @@ import { settingsOf, type ReviewerDefinition } from "../reviewer/definition.ts";
 import type { Reviewer } from "../reviewer/reviewer.ts";
 import { whatBroke } from "./conversation.ts";
 import { checkProposals } from "./finder/check.ts";
-import { proposeFindings, toldToFinder } from "./finder/finder.ts";
+import {
+  proposeFindings,
+  toldToFinder,
+  type FinderEnd,
+} from "./finder/finder.ts";
 import { readOnlyTools } from "./read-only-tools.ts";
 import { selectFindings } from "./selection.ts";
 import { toldToVerifier } from "./verifier/verifier.ts";
@@ -96,7 +100,13 @@ export function instructionsHash(
 
 type Result = Pick<
   RunRecord,
-  "comparedWith" | "outcome" | "files" | "findings" | "selection" | "dropped"
+  | "comparedWith"
+  | "outcome"
+  | "files"
+  | "findings"
+  | "selection"
+  | "dropped"
+  | "missing"
 >;
 
 async function review(
@@ -116,9 +126,10 @@ async function review(
       return without({ kind: "nothing to review" }, change);
 
     const input = { definition, change, head };
-    const { end, read } = await proposeFindings(connection, input, meter);
-    if (end.kind !== "answered") return without(end, change, read);
-    const { kept, dropped } = checkProposals(end.value, { kinds, change });
+    const { end, ...reading } = await proposeFindings(connection, input, meter);
+    if (end.kind !== "answered") return without(end, change, reading);
+    const { proposals, missing } = end.value;
+    const { kept, dropped } = checkProposals(proposals, { kinds, change });
     const findings = await verifyFindings(
       connection,
       { verifier, change, head },
@@ -128,9 +139,10 @@ async function review(
     );
     const outcome = outcomeOf(end.model, findings);
     return {
-      ...without(outcome, change, read),
+      ...without(outcome, change, reading),
       findings,
       dropped,
+      missing,
       // A review that did not happen shows nothing, whatever was confirmed in it.
       ...(outcome.kind === "done"
         ? { selection: selectFindings(findings, { most: maxFindings, change }) }
@@ -163,7 +175,7 @@ function outcomeOf(
 function without(
   outcome: Outcome,
   change?: Change,
-  read: readonly string[] = [],
+  reading: Omit<FinderEnd, "end"> = { read: [], stoppedEarly: false },
 ): Result {
   return {
     comparedWith: change?.base,
@@ -171,10 +183,11 @@ function without(
     files: {
       changed: change?.files.map(({ path }) => path) ?? [],
       leftOut: change?.leftOut ?? [],
-      read,
+      ...reading,
     },
     findings: [],
     selection: { shown: [], leftOut: [] },
     dropped: [],
+    missing: [],
   };
 }

@@ -33,7 +33,7 @@ import {
   type Answer,
   type Surroundings,
 } from "../answer.ts";
-import { indent, showEarlier } from "../finding-text.ts";
+import { indent, showEarlier, type Paragraph } from "../finding-text.ts";
 import { count, noReview, publicReportOf } from "../report.ts";
 import { readRelease, stateFolder } from "../review/conduct.ts";
 import type { MessageSource } from "./message-source.ts";
@@ -103,10 +103,10 @@ export async function publish(
       record,
       linked: [...news.fresh, ...news.earlier],
       report: [
-        ...notices,
-        ...(ownCheck.words === undefined ? [] : [ownCheck.words]),
+        ...notices.map((notice) => [notice]),
+        ...(ownCheck.words === undefined ? [] : [[ownCheck.words]]),
         ...made.report(news),
-      ].map((untrusted) => ({ untrusted })),
+      ].map((texts) => texts.map((untrusted) => ({ untrusted }))),
     };
     const written = await writeMessage(messages, message, patience);
     if (!written.ok) return notWritten(whyNot(written));
@@ -148,7 +148,7 @@ type Made =
       readonly beganAt: number | undefined;
       /** For whoever runs vizzori: something is wrong with it. */
       readonly warning: string | undefined;
-      readonly report: (news: News) => readonly string[];
+      readonly report: (news: News) => readonly Paragraph[];
     }
   | { readonly ok: false; readonly problem: string };
 
@@ -163,7 +163,7 @@ function fromReason({
     settings,
     beganAt: undefined,
     warning: undefined,
-    report: ({ earlier }) => [noReview(reason), ...showEarlier(earlier)],
+    report: ({ earlier }) => [[noReview(reason)], ...showEarlier(earlier)],
   };
 }
 

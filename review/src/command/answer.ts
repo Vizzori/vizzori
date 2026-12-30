@@ -53,7 +53,10 @@ export const patienceOf = ({ cancel, onPause }: Surroundings): Patience => ({
 
 /** How long we bear with a model. */
 const PATIENCE: Omit<ModelConnection, "address" | "onPause"> = {
-  attempts: 4,
+  // With pauses of 3, 6, 12 seconds and so on, an overloaded model has more than six minutes to
+  // recover. A review of 15 minutes that began later than that would hardly come to its end.
+  attempts: 8,
+  paidAttempts: 4,
   firstPauseMs: 3_000,
   // The provider sends a sign of life every half a minute while the model thinks.
   silenceLimitMs: 120_000,

@@ -1,4 +1,3 @@
-import type { Proposal } from "../../finding/finding.ts";
 import type { Change } from "../../git/change/change.ts";
 import type { Snapshot } from "../../git/snapshot.ts";
 import type { ModelConnection } from "../../model/ask.ts";
@@ -7,9 +6,10 @@ import type { ReviewerDefinition } from "../../reviewer/definition.ts";
 import { converse, type ConversationEnd } from "../conversation.ts";
 import { readOnlyTools } from "../read-only-tools.ts";
 import type { Reading } from "../tools/read-file.ts";
+import type { Tool, ToolAnswer } from "../tools/tool.ts";
 import { HOW_TO_READ, showChange } from "../material/change-text.ts";
 import { filesRead } from "../material/files-read.ts";
-import { FINDINGS_FORM } from "./findings-form.ts";
+import { FINDINGS_FORM, type ReviewerAnswer } from "./findings-form.ts";
 
 export interface FinderInput {
   readonly definition: ReviewerDefinition;
@@ -19,10 +19,40 @@ export interface FinderInput {
 }
 
 export interface FinderEnd {
-  /** Nobody has checked the proposals yet. */
-  readonly end: ConversationEnd<readonly Proposal[]>;
+  readonly end: ConversationEnd<ReviewerAnswer>;
   /** The changed files it has read, whatever the end is. */
   readonly read: readonly string[];
+  /** It wanted to read more than its share of the run allows. */
+  readonly stoppedEarly: boolean;
+}
+
+/**
+ * So much of the run is left to the second agent. A finding that nobody verifies is not shown, so
+ * without this a reviewer that reads for long is paid for in vain. Our own number, not measured yet.
+ */
+const FOR_VERIFYING = 1 / 3;
+
+const NO_MORE: ToolAnswer = {
+  ok: false,
+  text: `This review has no room left for reading. Nothing more will be read. Answer now with the defects you
+have found so far. Report what you could not check, too, with a low confidence, and name the files you
+still wanted to read as missing.`,
+};
+
+/** The same tools, until too little of the run would be left for verifying. */
+function whileEnoughIsLeft(
+  tools: readonly Tool[],
+  meter: RunMeter,
+  onStop: () => void,
+): readonly Tool[] {
+  return tools.map((tool) => ({
+    ...tool,
+    run: async (input, signal) => {
+      if (meter.leaves(FOR_VERIFYING)) return tool.run(input, signal);
+      onStop();
+      return NO_MORE;
+    },
+  }));
 }
 
 /** Thinking counts, too. An answer that does not fit is a failure, so there is room to spare. */
@@ -44,6 +74,10 @@ in the problem.
 
 Report a defect you are not sure of, too, and say so with a low confidence. Do not leave it out, and do
 not make it sound certain. When you find no defect, answer with an empty list.
+
+When you cannot judge something with what you have, say in "missing" what you lack. Look with your tools
+first, and name only what they cannot give you. Say what you need and why, not who should get it or how:
+that is decided elsewhere. When you had all you needed, leave that list empty.
 `.trim();
 
 function systemText({ task }: ReviewerDefinition): string {
@@ -64,6 +98,7 @@ export async function proposeFindings(
   meter: RunMeter,
 ): Promise<FinderEnd> {
   const readings: Reading[] = [];
+  let stoppedEarly = false;
   const { text, whole } = showChange(change);
   const end = await converse(
     connection,
@@ -73,10 +108,14 @@ export async function proposeFindings(
       maxTokens: MAX_ANSWER_TOKENS,
       system: systemText(definition),
       texts: [`The change under review:\n\n${text}`],
-      tools: readOnlyTools(head, (reading) => readings.push(reading)),
+      tools: whileEnoughIsLeft(
+        readOnlyTools(head, (reading) => readings.push(reading)),
+        meter,
+        () => (stoppedEarly = true),
+      ),
       form: FINDINGS_FORM,
     },
     meter,
   );
-  return { end, read: filesRead(change, whole, readings) };
+  return { end, read: filesRead(change, whole, readings), stoppedEarly };
 }

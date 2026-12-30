@@ -1,13 +1,12 @@
 import { withoutKeys } from "../../finding/clean/keys.ts";
 import type { Place, Selected } from "../../finding/finding.ts";
+import { areNearlySame } from "../../finding/identity.ts";
 import { showInvisible, type UntrustedText } from "../../finding/untrusted.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import type { Identified } from "../check.ts";
-import type { Linked } from "../links.ts";
 
 /** A finding that people have seen in the pull request. */
-export interface Shown extends Linked {
-  readonly identity: string;
+export interface Shown extends Identified {
   /** The commit it was first shown for. */
   readonly first: CommitSha;
   /** The last commit it was found in. Its lines have their numbers there, and its links lead there. */
@@ -55,16 +54,18 @@ export function compareWithShown(
   shown: readonly Shown[],
   { commit, happened, found, most }: Result,
 ): { readonly news: News; readonly shown: readonly Shown[] } {
-  const now = new Map(found.map((one) => [one.identity, one]));
+  // A record that was tampered with may hold one of them many times.
+  const now = [...new Map(found.map((one) => [one.identity, one])).values()];
+  const known = whichIsWhich(shown, now);
   const earlier = shown.map((one): Earlier => {
-    const same = now.get(one.identity);
+    const same = known.get(one);
     // As it is now: its first words may speak of lines that are not there any more.
     return same === undefined
       ? { ...one, again: happened ? false : undefined }
       : { ...one, ...keepable(same), last: commit, again: true };
   });
-  for (const { identity } of shown) now.delete(identity);
-  const others = [...now.values()];
+  const again = new Set(known.values());
+  const others = now.filter((one) => !again.has(one));
   const fresh = others.slice(0, most);
   return {
     news: {
@@ -82,6 +83,36 @@ export function compareWithShown(
     ],
   };
 }
+
+/**
+ * Finds each earlier finding among those of the last review. One is never taken for two: when the model
+ * reports two at once, it means two defects.
+ */
+function whichIsWhich(
+  shown: readonly Shown[],
+  now: readonly Identified[],
+): ReadonlyMap<Shown, Identified> {
+  const free = new Set(now);
+  const known = new Map<Shown, Identified>();
+  // Those that are the same come first, so that none of them is given to one that is only near.
+  for (const isIt of [isSame, isNear])
+    for (const one of shown.filter((earlier) => !known.has(earlier))) {
+      const same = [...free].find((other) => isIt(one, other));
+      if (same === undefined) continue;
+      known.set(one, same);
+      free.delete(same);
+    }
+  return known;
+}
+
+const isSame = (one: Shown, now: Identified): boolean =>
+  one.identity === now.identity;
+
+const isNear = (one: Shown, now: Identified): boolean =>
+  one.finding.kind === now.finding.kind &&
+  // What is kept has no key in it, not even in the name of a file.
+  one.finding.place.path === clean(now.finding.place.path) &&
+  areNearlySame(one.marks, now.marks);
 
 /** Everybody who sees the pull request can read the record, so no key may lie in it. */
 function keepable({ finding, ...one }: Identified): Identified {

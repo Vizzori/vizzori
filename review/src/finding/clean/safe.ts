@@ -1,5 +1,6 @@
 import { withoutKeys } from "./keys.ts";
 import { showInvisible, type UntrustedText } from "../untrusted.ts";
+import { fitInto } from "./fit.ts";
 
 /**
  * Text that may go to a code host. There is one way to make it, so text nobody looked at does not
@@ -13,21 +14,17 @@ export class SafeText {
   }
 
   /**
-   * Puts texts of strangers into one quotation, below lines of our own. A host takes a quotation for
-   * code: it shows no picture and no link in it.
+   * Puts paragraphs of strangers into one quotation, below lines of our own. A host takes a quotation
+   * for code: it shows no picture and no link in it.
    *
-   * Each text is cleaned alone, so what is planted in one of them takes nothing away from the next.
+   * Each paragraph is cleaned alone, so what is planted in one of them takes nothing away from the next.
    */
   static quoting(
-    texts: readonly UntrustedText[],
+    paragraphs: readonly (readonly UntrustedText[])[],
     { above, most }: { readonly above: string; readonly most: number },
   ): SafeText {
-    const all = texts.map(({ untrusted }) => clean(untrusted)).join("\n\n");
-    // Only now: half a key does not look like one any more.
-    const text =
-      all.length <= most
-        ? all
-        : `${all.slice(0, most).toWellFormed()}\n[The rest is in the record.]`;
+    // Cut only when all is clean: half a key does not look like one any more.
+    const text = fitInto(most, paragraphs.map(cleanParagraph));
     // Only a line with as many marks ends the quotation, and there is none in it.
     const longest = (text.match(/`+/g) ?? []).reduce(
       (marks, { length }) => Math.max(marks, length),
@@ -40,6 +37,15 @@ export class SafeText {
   reveal(): string {
     return this.#text;
   }
+}
+
+/** Its texts stay apart, so that a long one can be cut without the ones after it. */
+function cleanParagraph(texts: readonly UntrustedText[]): readonly string[] {
+  const each = texts.map(({ untrusted }) => clean(untrusted));
+  if (each.length === 1) return each;
+  // A key may begin in one text and end in the next. Then it is in neither of them.
+  const whole = clean(texts.map(({ untrusted }) => untrusted).join("\n"));
+  return whole === each.join("\n") ? each : [whole];
 }
 
 /**

@@ -8,8 +8,10 @@ import {
   type Place,
   type Selected,
 } from "../finding/finding.ts";
+import { NEEDS, type Missing } from "../finding/missing.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import { isCommitSha, type CommitSha } from "../git/commit.ts";
+import { isRepoPath, type RepoPath } from "../git/path.ts";
 import type { Stop } from "../model/meter.ts";
 import {
   anyOf,
@@ -37,6 +39,7 @@ export type Told = Pick<
   | "files"
   | "findings"
   | "selection"
+  | "missing"
   | "microDollars"
   | "costKnown"
   | "tookMs"
@@ -115,6 +118,18 @@ export const SELECTED = objectOf<Selected>({
   alsoAt: listOf(PLACE),
 });
 
+const REPO_PATH: Check<RepoPath> = {
+  called: "a path in the repository",
+  holds: (value): value is RepoPath =>
+    typeof value === "string" && isRepoPath(value),
+};
+
+const MISSING = objectOf<Missing>({
+  what: oneOf(NEEDS),
+  path: maybe(REPO_PATH),
+  why: UNTRUSTED,
+});
+
 const STOPPED = atLeast<Extract<WhyNot, { readonly kind: "stopped" }>>({
   kind: oneOf(["stopped"]),
   by: nameIn<Stop>({ cancelled: true, turns: true, time: true, money: true }),
@@ -184,7 +199,12 @@ const TOLD: Check<Told> = atLeast<Told>({
     STOPPED,
     FAILED,
   ),
-  files: atLeast({ changed: NAMES, leftOut: NAMES, read: NAMES }),
+  files: atLeast({
+    changed: NAMES,
+    leftOut: NAMES,
+    read: NAMES,
+    stoppedEarly: maybe(YES_OR_NO),
+  }),
   findings: listOf(atLeast({ finding: FINDING, verification: VERIFICATION })),
   selection: atLeast({ shown: listOf(SELECTED), leftOut: listOf(SELECTED) }),
   dropped: listOf(
@@ -192,6 +212,7 @@ const TOLD: Check<Told> = atLeast<Told>({
       why: oneOf(["another kind", "outside the diff", "no failure named"]),
     }),
   ),
+  missing: maybe(listOf(MISSING)),
   microDollars: COUNT,
   costKnown: YES_OR_NO,
   tookMs: COUNT,

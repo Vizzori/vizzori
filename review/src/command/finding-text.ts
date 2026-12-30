@@ -1,15 +1,20 @@
 import { placesOf, type Place, type Selected } from "../finding/finding.ts";
+import type { Missing, Need } from "../finding/missing.ts";
 import { showInvisible } from "../finding/untrusted.ts";
+import { shownPath } from "../git/path.ts";
 import type { Earlier } from "../publish/memory/shown.ts";
+
+/** Its texts, one below the other. A message that is too long cuts each of them for itself. */
+export type Paragraph = readonly string[];
 
 /** What people know already, below what is new. The numbers go on. */
 export function showEarlier(
   earlier: readonly Earlier[],
   above = 0,
-): readonly string[] {
+): readonly Paragraph[] {
   if (earlier.length === 0) return [];
   return [
-    "Shown before:",
+    ["Shown before:"],
     ...earlier.map((one, at) =>
       showFinding(one.finding, above + at + 1, sinceWhen(one)),
     ),
@@ -37,7 +42,7 @@ export function showFinding(
   finding: Selected,
   number: number,
   more: readonly string[] = [],
-): string {
+): Paragraph {
   const { kind, severity, confidence } = finding;
   return [
     `${number}. ${placesOf(finding).map(showPlace).join(", ")}`,
@@ -46,7 +51,35 @@ export function showFinding(
     indent(finding.problem.untrusted),
     indent(`Fails with: ${finding.failure.untrusted}`),
     indent(`What follows: ${finding.consequence.untrusted}`),
-  ].join("\n");
+  ];
+}
+
+const NEEDED: Readonly<Record<Need, string>> = {
+  file: "a file",
+  "previous-version": "what was changed before",
+  intent: "what the change is meant to do",
+  run: "something has to be run",
+  "whole-repository": "the whole repository",
+  "other-repository": "another repository",
+  other: "something else",
+};
+
+const MOST_NEEDS = 5;
+
+/** The words are the reviewer's. Nobody checked whether it is right, and nobody acts on it yet. */
+export function showMissing(missing: readonly Missing[]): Paragraph {
+  if (missing.length === 0) return [];
+  const more = missing.length - MOST_NEEDS;
+  return [
+    "What was missing, in the words of the reviewer:",
+    ...missing
+      .slice(0, MOST_NEEDS)
+      .flatMap(({ what, path, why }) => [
+        `- ${NEEDED[what]}${path === undefined ? "" : `: ${showInvisible(shownPath(path))}`}`,
+        indent(why.untrusted),
+      ]),
+    ...(more > 0 ? [`- ${more} more, in the record`] : []),
+  ];
 }
 
 function showPlace({ path, side, from, to }: Place): string {

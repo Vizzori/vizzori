@@ -38,6 +38,7 @@ function memoryOf(findings: number, words: number): Memory {
       } as const;
       return {
         identity: hash(`finding ${at}`).slice(0, 32),
+        marks: [hash(`line ${at}`).slice(0, 8), ""],
         first: commit(at),
         last: commit(at + 1),
         links: [linkTo(at)],
@@ -74,8 +75,9 @@ test("ARCH-FINDING-IDENTITY: however many there are, words go and no finding doe
     expect(read?.shown.map(({ identity }) => identity)).toEqual(
       memory.shown.map(({ identity }) => identity),
     );
-    // Links go together with the last words: without both, the finding is still known.
+    // Links and marks go together with the last words: without them, the finding is still known.
     expect(read?.shown[0]?.links).toEqual(findings === 150 ? [] : [linkTo(0)]);
+    expect(read?.shown[0]?.marks).toHaveLength(findings === 150 ? 0 : 2);
     // As many words as there is room for.
     expect(read?.shown[0]?.finding.problem.untrusted).toMatch(
       findings === 150 ? /^…$/ : /^\w{7} .*…$/,

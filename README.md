@@ -59,7 +59,11 @@ node <this repository>/review/src/cli.ts review --base main --head my-branch
 ```
 
 Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
-second agent said about each finding and why, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
+second agent said about each finding and why, what the reviewer said was missing, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
+
+**When something was missing.** A reviewer that could not judge something says what it lacked: a file, the
+previous version, what the change is meant to do, something that has to be run. The result names up to five of
+these things below the findings. Nobody acts on it yet.
 
 A record that ends in `.unfinished` is from a review that still runs, or was killed. Then what it cost is not known. On Windows
 that is so also for a pull request, when its command is killed, such as in the Task Manager: the review ends with
@@ -103,8 +107,9 @@ the name of the file looks like a key or could lead elsewhere, and when there ar
 with the commit it was first shown for and whether this review found it again. It takes no place of a new
 finding, and nobody claims that it was fixed. What you see in the terminal is about this one review.
 
-A finding is known again by its file, its kind and the text of its lines without spaces. So it may move, and
-come in other words. When its lines are written anew, or the model points at one line more, it is a new one.
+A finding is known again by its file, its kind and the text of its lines without spaces. So it may move, come
+in other words, and point at a few lines more or less: at least half of the lines have to be the same. When its
+lines are written anew, it is a new one. So it is when it is about more than 60 lines and points at other ones.
 
 What was shown lies in the message itself, in a line that the page does not show. The line is signed with the
 key that writes. Somebody who changes or removes it cannot hide a finding by that: the next review says that it
@@ -122,6 +127,10 @@ can be wrong about a file that only has such a name. When the files cannot be re
 goes on. It waits for a code host up to five minutes, and for the model as long as the review has left. A longer
 pause ends it, with exit code 1. A review that was done by then is printed, and the second command below writes
 its message later without another review.
+
+**When the model is overloaded,** the command asks up to eight times, with pauses of 3, 6, 12 seconds and so
+on: a little more than six minutes in all, and never longer than the review has left. Being turned away costs
+nothing. An answer that breaks off may cost something, so after four of them it gives up.
 
 A program that starts this one with a channel (`fork` of Node.js) gets the pause as a message in the moment it
 begins, to start nothing else in the meantime:
@@ -166,13 +175,16 @@ reviewers:
       turns: 40               # answers of the model, at most 200
 ```
 
+- **A third of the limits is kept for the second agent.** When the first one has used the rest, it may read
+  nothing more and has to answer with what it has found. The message says so. Findings that nobody verified
+  are not shown, so without this a reviewer that reads for long would be paid for in vain.
 - **The file is read from the main branch,** from its newest commit. What a pull request writes into it
   counts after the merge. A pull request that goes to another branch, one that is not a part of the main
   one, is not reviewed, and the message says so.
 - **When you compare two branches yourself,** the file of the base counts.
 - **A mistake in it stops the review.** The message names the line. Nothing in the file is ever passed over.
-- **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files and
-  generated ones stay out, whatever the file says.
+- **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files, such as
+  `package-lock.json` and `go.sum`, and generated ones stay out, whatever the file says.
 
 To see what counts, and where each value came from:
 

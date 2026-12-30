@@ -7,7 +7,14 @@ import {
   proposeFindings,
   type FinderInput,
 } from "../../src/think/finder/finder.ts";
-import { fakeModel, meterOf, say, type Step } from "../model/fake.ts";
+import {
+  fakeModel,
+  meterOf,
+  say,
+  type AnswerStep,
+  type Step,
+} from "../model/fake.ts";
+import type { Stub } from "../model/stub.ts";
 import { GIT, makeRepository } from "./repository.ts";
 
 type Files = Readonly<Record<string, string>>;
@@ -71,7 +78,7 @@ async function outcomeOf(...findings: readonly object[]) {
   const { connection } = await fakeModel([answer(...findings)]);
   const { end } = await proposeFindings(connection, input, meterOf());
   if (end.kind !== "answered") throw new Error(end.kind);
-  return checkProposals(end.value, {
+  return checkProposals(end.value.proposals, {
     kinds: input.definition.kinds,
     change: input.change,
   });
@@ -184,7 +191,10 @@ describe("REVIEW-FAIL-LOUD: no list of findings is not an empty list", () => {
       meterOf(),
     );
 
-    expect(end).toMatchObject({ kind: "answered", value: [] });
+    expect(end).toMatchObject({
+      kind: "answered",
+      value: { proposals: [] },
+    });
     expect(run.requests()).toHaveLength(2);
   });
 
@@ -311,7 +321,7 @@ describe("what the model gets", () => {
 
     expect(end).toMatchObject({
       kind: "answered",
-      value: [{ kind: "correctness" }],
+      value: { proposals: [{ kind: "correctness" }] },
     });
     const second = JSON.stringify(run.requests()[1]?.body);
     expect(second).toContain('"is_error":false');
@@ -362,6 +372,100 @@ describe("what the model gets", () => {
     const { read } = await proposeFindings(connection, input, meterOf());
 
     expect(read).toEqual(["whole.ts"]);
+  });
+});
+
+describe("REVIEW-LIMITS: the first agent leaves enough for the second one", () => {
+  const read = (path: string, more: Partial<AnswerStep> = {}): Step => ({
+    kind: "answer",
+    parts: [{ tool: "read_file", input: { path } }],
+    ...more,
+  });
+  const NO_MORE = "Nothing more will be read.";
+  /** Which of the requests say that nothing more is read. The first has nothing to say it about. */
+  const toldIn = (run: Stub): readonly boolean[] =>
+    run.requests().map(({ body }) => textIn(body).includes(NO_MORE));
+
+  test("answers: it is told in time to answer with what it has", async () => {
+    const { run, connection } = await fakeModel([
+      read("src/price.ts"),
+      read("src/price.ts"),
+      read("src/price.ts"),
+      answer(DIVISION),
+    ]);
+    const meter = meterOf({ turns: 6 });
+
+    const { end, stoppedEarly } = await proposeFindings(
+      connection,
+      await divides(),
+      meter,
+    );
+
+    expect(end).toMatchObject({
+      kind: "answered",
+      value: { proposals: [{}] },
+    });
+    expect(toldIn(run)).toEqual([false, false, false, true]);
+    expect(stoppedEarly).toBe(true);
+    expect(meter.spent().turns).toBe(4);
+  });
+
+  test("money", async () => {
+    // $0.70 of $1.
+    const dear = read("src/price.ts", {
+      tokens: { input: 175_000, output: 0 },
+    });
+    const { run, connection } = await fakeModel([dear, answer()]);
+
+    await proposeFindings(connection, await divides(), meterOf());
+
+    expect(toldIn(run)).toEqual([false, true]);
+  });
+
+  test("time", async () => {
+    const slow = read("src/price.ts", { delayMs: 1_100 });
+    const { run, connection } = await fakeModel([slow, answer()]);
+
+    await proposeFindings(
+      connection,
+      await divides(),
+      meterOf({ timeMs: 1_500 }),
+    );
+
+    expect(toldIn(run)).toEqual([false, true]);
+  });
+
+  test("a file it asked for too late does not count as read", async () => {
+    const long = "const a = 1;\n".repeat(6_000);
+    const input = await reviewOf({}, { "long.ts": long });
+    const all: Step = {
+      kind: "answer",
+      parts: Array.from({ length: 6 }, (_, at) => ({
+        tool: "read_file",
+        input: { path: "long.ts", from_line: at * 1_000 + 1 },
+      })),
+    };
+    const { connection } = await fakeModel([all, answer()]);
+
+    const end = await proposeFindings(connection, input, meterOf({ turns: 3 }));
+
+    expect(end).toMatchObject({ read: [], stoppedEarly: true });
+  });
+
+  test("with enough left nobody is told anything", async () => {
+    const { run, connection } = await fakeModel([
+      read("src/price.ts"),
+      answer(),
+    ]);
+
+    const { stoppedEarly } = await proposeFindings(
+      connection,
+      await divides(),
+      meterOf(),
+    );
+
+    expect(toldIn(run)).toEqual([false, false]);
+    expect(stoppedEarly).toBe(false);
   });
 });
 

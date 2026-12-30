@@ -22,7 +22,7 @@ const MAX_LENGTH = 30_000;
 
 /**
  * How much of each text is kept. The next one is tried when all of it together is too long. With the
- * last words go the links.
+ * last words go the links and the marks of the lines.
  */
 const MAX_TEXT = [2_000, 500, 100, 0];
 
@@ -45,7 +45,7 @@ export function writeRecordLine(
   for (const most of MAX_TEXT) {
     const shown = memory.shown.map((one) => shortened(one, most));
     const text = deflateRawSync(
-      JSON.stringify({ format: 2, ...memory, shown }),
+      JSON.stringify({ format: 3, ...memory, shown }),
     ).toString("base64");
     if (text.length <= MAX_LENGTH)
       return `<!-- vizzori: shown ${text} ${sign(text)} -->`;
@@ -77,6 +77,7 @@ function shortened(shown: Shown, most: number): Shown {
   return {
     ...shown,
     links: most === 0 ? [] : shown.links,
+    marks: most === 0 ? [] : shown.marks,
     finding: {
       ...finding,
       problem: text(finding.problem),
@@ -86,12 +87,13 @@ function shortened(shown: Shown, most: number): Shown {
   };
 }
 
-const MEMORY: Check<Memory> = objectOf<Memory & { readonly format: 2 }>({
-  format: { called: "2", holds: (value): value is 2 => value === 2 },
+const MEMORY: Check<Memory> = objectOf<Memory & { readonly format: 3 }>({
+  format: { called: "3", holds: (value): value is 3 => value === 3 },
   beganAt: COUNT,
   shown: listOf(
     objectOf<Shown>({
       identity: TEXT,
+      marks: listOf(TEXT),
       first: COMMIT,
       last: COMMIT,
       finding: SELECTED,

@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { StubStep } from "../model/stub.ts";
 import {
   branchOf,
   deskWith,
@@ -59,6 +60,31 @@ test("REVIEW-LIMITS: a lower limit of the settings stops the run", async () => {
   expect(code).toBe(1);
   expect(err).toContain("reached its limit of $0.01.");
   expect(desk.run.requests()).toHaveLength(1);
+});
+
+test("REVIEW-LIMITS: a reviewer that reads on and on leaves enough to verify what it found", async () => {
+  const reads: StubStep = {
+    kind: "answer",
+    parts: [{ tool: "read_file", input: { path: "src/price.ts" } }],
+  };
+  const desk = await deskWith(
+    [reads, reads, findings(DIVISION), verdict("confirmed")],
+    divides(bugs("limits: { turns: 5 }")),
+  );
+
+  const ended = await desk.review();
+
+  expect(ended.code).toBe(0);
+  expect(ended.out).toContain(DIVISION.problem);
+  // Whoever reads the result has to know that the reviewer did not look at all it wanted to.
+  expect(ended.out).toContain(
+    "The reviewer was stopped before it had read all it wanted, to leave enough of the limits for verifying.\n",
+  );
+  expect(recordNamedIn(ended).record).toMatchObject({
+    outcome: { kind: "done" },
+    files: { stoppedEarly: true },
+  });
+  expect(desk.run.requests()).toHaveLength(4);
 });
 
 test("without settings the limit of the release counts for the command line", async () => {

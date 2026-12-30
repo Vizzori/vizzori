@@ -3,7 +3,20 @@ id: bugs
 model: strong
 effort: medium
 kinds: [correctness, error-handling, security, data-loss, concurrency]
-paths: ["**", "!**/*.lock", "!**/generated/**"]
+paths:
+  - "**"
+  - "!**/generated/**"
+  # What package managers write. Most of these files end in .lock, and the others are named here.
+  - "!**/*.lock"
+  - "!**/package-lock.json"
+  - "!**/npm-shrinkwrap.json"
+  - "!**/pnpm-lock.yaml"
+  - "!**/bun.lockb"
+  - "!**/go.sum"
+  - "!**/gradle.lockfile"
+  - "!**/packages.lock.json"
+  - "!**/Package.resolved"
+  - "!**/.terraform.lock.hcl"
 maxFindings: 3
 limits: { usdPerRun: 3.00, minutes: 15, turns: 40 }
 mode: on

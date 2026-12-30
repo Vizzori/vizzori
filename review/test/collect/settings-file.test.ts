@@ -81,27 +81,22 @@ test.each([
 });
 
 test("RULES-REVIEWERS: paths only narrow what the release covers", async () => {
+  const release = await readDefinition("bugs");
+  if (!release.ok) throw new Error(release.problem);
+  const [all, ...leftOut] = release.definition.paths;
+  expect(all).toBe("**");
+  expect(leftOut).toContain("!**/*.lock");
+
   const wide = await tuned(bugs('paths: ["src/**", "!src/old/**"]'));
-  expect(wide.definition.paths).toEqual([
-    "src/**",
-    "!**/*.lock",
-    "!**/generated/**",
-    "!src/old/**",
-  ]);
+  expect(wide.definition.paths).toEqual(["src/**", ...leftOut, "!src/old/**"]);
   expect(wide.sources.paths.map(({ from }) => from)).toEqual([
     "settings file",
-    "release",
-    "release",
+    ...leftOut.map(() => "release"),
     "settings file",
   ]);
 
   const less = await tuned(bugs('paths: ["!src/old/**"]'));
-  expect(less.definition.paths).toEqual([
-    "**",
-    "!**/*.lock",
-    "!**/generated/**",
-    "!src/old/**",
-  ]);
+  expect(less.definition.paths).toEqual(["**", ...leftOut, "!src/old/**"]);
 });
 
 test("RULES-REVIEWERS: a value above a ceiling counts as the ceiling", async () => {

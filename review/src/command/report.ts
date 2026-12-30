@@ -6,7 +6,13 @@ import type { Pause } from "../pause/pause.ts";
 import type { Earlier, News } from "../publish/memory/shown.ts";
 import type { Told } from "../record/read.ts";
 import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
-import { indent, showEarlier, showFinding } from "./finding-text.ts";
+import {
+  indent,
+  showEarlier,
+  showFinding,
+  showMissing,
+  type Paragraph,
+} from "./finding-text.ts";
 
 /**
  * What a person reads about a run. Every number and every label comes from the record. Text of a
@@ -19,7 +25,9 @@ export function reportOf(record: Told): {
   const { kind } = record.outcome;
   return {
     failed: kind === "stopped" || kind === "failed",
-    text: paragraphsOf(record, []).join("\n\n"),
+    text: paragraphsOf(record, [])
+      .map((texts) => texts.join("\n"))
+      .join("\n\n"),
   };
 }
 
@@ -30,7 +38,7 @@ export function reportOf(record: Told): {
 export function publicReportOf(
   record: Told,
   { fresh, leftOut, earlier }: News,
-): readonly string[] {
+): readonly Paragraph[] {
   const { outcome } = record;
   return paragraphsOf(
     {
@@ -46,7 +54,7 @@ export function publicReportOf(
 function paragraphsOf(
   record: Told,
   earlier: readonly Earlier[],
-): readonly string[] {
+): readonly Paragraph[] {
   const { outcome } = record;
   switch (outcome.kind) {
     case "done":
@@ -56,6 +64,7 @@ function paragraphsOf(
           showFinding(finding, at + 1),
         ),
         ...showEarlier(earlier, record.selection.shown.length),
+        showMissing(record.missing ?? []),
         notes(record),
         costs(record, modelsIn(record, outcome.answeredBy)),
       );
@@ -66,7 +75,7 @@ function paragraphsOf(
         notes(record),
       );
     case "off":
-      return [isOff(record), ...showEarlier(earlier)];
+      return written(isOff(record), ...showEarlier(earlier));
     case "stopped":
     case "failed":
       return written(
@@ -78,8 +87,12 @@ function paragraphsOf(
   }
 }
 
-const written = (...paragraphs: readonly string[]): readonly string[] =>
-  paragraphs.filter((one) => one !== "");
+const written = (
+  ...paragraphs: readonly (string | Paragraph)[]
+): readonly Paragraph[] =>
+  paragraphs
+    .filter((one) => one.length > 0)
+    .map((one) => (typeof one === "string" ? [one] : one));
 
 /** One run among many, on one line, unless the reason of a failure needs more. */
 export function shortReportOf(record: Told): string {
@@ -105,7 +118,7 @@ export function noReview(reason: string): string {
 
 /** With others below that people know already, it says that these are new. */
 function headline(record: Told, others: boolean): string {
-  const { findings, selection, files } = record;
+  const { findings, selection, files, missing = [] } = record;
   const shown = selection.shown.length;
   const all = files.changed.length + files.leftOut.length;
   const what = others ? "new finding" : "finding";
@@ -117,6 +130,8 @@ function headline(record: Told, others: boolean): string {
           `${count(shown, what)}, ${read}`,
           `A second agent read the code and confirmed ${shown === 1 ? "it" : "each of them"}.`,
         ]),
+    ...(files.stoppedEarly === true ? [STOPPED_EARLY] : []),
+    ...(missing.length === 0 ? [] : [LACKED]),
     ...whatWasLeftOut(record),
     // Right below: a change nobody finished looking at must not pass for a clean one.
     ...tally(
@@ -128,6 +143,12 @@ function headline(record: Told, others: boolean): string {
     ...whatIsNotSilent(record),
   ].join("\n");
 }
+
+const STOPPED_EARLY =
+  "The reviewer was stopped before it had read all it wanted, to leave enough of the limits for verifying.";
+
+const LACKED =
+  "The reviewer did not have all it needed. What was missing stands below.";
 
 function whatWasLeftOut({
   selection: { leftOut },
@@ -165,7 +186,7 @@ const were = (number: number): string => (number === 1 ? "was" : "were");
 const inTheRecord = (number: number): string =>
   `${number === 1 ? "It is" : "They are"} in the record.`;
 
-function proposalsOf({ findings, selection }: Told): string {
+function proposalsOf({ findings, selection, missing = [] }: Told): string {
   const others = findings.filter(
     ({ verification }) => verification.kind !== "confirmed",
   ).length;
@@ -175,6 +196,9 @@ function proposalsOf({ findings, selection }: Told): string {
       ? []
       : [`${selection.leftOut.length} left out`]),
     ...(others === 0 ? [] : [`${others} not confirmed`]),
+    ...(missing.length === 0
+      ? []
+      : [`${count(missing.length, "thing")} missing`]),
   ].join(", ");
 }
 

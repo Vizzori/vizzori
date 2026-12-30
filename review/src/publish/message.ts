@@ -25,7 +25,7 @@ export interface Message {
   /** In the order in which the report numbers them. */
   readonly linked: readonly Linked[];
   /** Paragraphs. Each may hold words of a model, so each is cleaned for itself. */
-  readonly report: readonly UntrustedText[];
+  readonly report: readonly (readonly UntrustedText[])[];
 }
 
 export interface Found {

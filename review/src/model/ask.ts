@@ -15,6 +15,11 @@ export interface ModelConnection {
   readonly address: ModelAddress;
   /** How often one question is asked at most. */
   readonly attempts: number;
+  /**
+   * How many of them may cost something and give nothing: the answer broke off, or nobody can read
+   * it. A server that turns us away does it for free, so it is asked more often.
+   */
+  readonly paidAttempts: number;
   /** The pause before the second attempt. Each further one is twice as long. */
   readonly firstPauseMs: number;
   /** A connection on which nothing arrives for this long is broken. */
@@ -41,6 +46,7 @@ export async function askModel(
     return failed("no price", `${question.model} is not in the price table`);
 
   let waitedMs = 0;
+  let paid = 0;
   for (let attempt = 1; ; attempt += 1) {
     const stop = meter.stop();
     if (stop !== undefined) return { kind: "stopped", by: stop };
@@ -72,6 +78,7 @@ export async function askModel(
       case "try again":
     }
 
+    if (!costKnown) paid += 1;
     const { askedPauseMs } = end;
     waitedMs = Math.max(
       askedPauseMs ?? 0,
@@ -80,7 +87,8 @@ export async function askModel(
     if (askedPauseMs !== undefined)
       connection.onPause(pauseFor("the model", waitedMs));
     const why = askedPauseMs === undefined ? "no answer" : "asked too often";
-    if (attempt >= connection.attempts) return failed(why, end.detail);
+    if (attempt >= connection.attempts || paid >= connection.paidAttempts)
+      return failed(why, end.detail);
     if (waitedMs >= meter.timeLeftMs()) {
       return failed(
         why,

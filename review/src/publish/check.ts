@@ -1,6 +1,6 @@
 import { checkProposal } from "../finding/check.ts";
 import { placesOf, type Finding, type Kind } from "../finding/finding.ts";
-import { identityOf } from "../finding/identity.ts";
+import { identityOf, marksOf } from "../finding/identity.ts";
 import { readChange } from "../git/change/change.ts";
 import type { Told } from "../record/read.ts";
 import { confirmedIn } from "../record/record.ts";
@@ -19,6 +19,8 @@ export type LastCheck =
 /** A finding, and by what it is known again. */
 export interface Identified extends Linked {
   readonly identity: string;
+  /** One for each line it is about. None when these are too many. */
+  readonly marks: readonly string[];
 }
 
 /** What the check goes by. None of it comes from the record. */
@@ -65,6 +67,7 @@ export async function checkAgain(
     )
     .map((finding) => ({
       identity: identityOf(finding, change),
+      marks: marksOf(finding, change),
       finding,
       links: linksOf(finding, { head: record.head, change, linkToLines }),
     }));

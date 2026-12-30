@@ -42,10 +42,15 @@ export interface RunMeter {
   /** Asked before every request. With an answer here, none is sent. */
   stop(): Stop | undefined;
   timeLeftMs(): number;
+  /** Whether an agent may still go on, and leave this share of every limit to the one after it. */
+  leaves(share: number): boolean;
   record(attempt: Attempt): void;
   attempts(): readonly Attempt[];
   spent(): Spent;
 }
+
+/** An agent that hears it may not go on has used one answer to ask, and needs one more to end. */
+const ANSWERS_TO_END = 2;
 
 /** The clock starts here. */
 export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
@@ -65,6 +70,14 @@ export function startMeter(limits: RunLimits, cancel: AbortSignal): RunMeter {
       return undefined;
     },
     timeLeftMs: () => deadline - performance.now(),
+    leaves(share) {
+      const own = 1 - share;
+      return (
+        turns + ANSWERS_TO_END <= limits.turns * own &&
+        microDollars < limits.microDollars * own &&
+        deadline - performance.now() > limits.timeMs * share
+      );
+    },
     record(attempt) {
       attempts.push(attempt);
       microDollars += attempt.microDollars;

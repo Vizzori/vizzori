@@ -172,6 +172,35 @@ describe("nothing to review is not a review without findings", () => {
     expect(out).toContain("yarn.lock");
     expect(desk.run.requests()).toEqual([]);
   });
+
+  test("the branch changes only what package managers write", async () => {
+    const names = [
+      "package-lock.json",
+      "npm-shrinkwrap.json",
+      "pnpm-lock.yaml",
+      "bun.lockb",
+      "go.sum",
+      "gradle.lockfile",
+      "packages.lock.json",
+      "Package.resolved",
+      ".terraform.lock.hcl",
+    ];
+    const files = names.flatMap((name) => [name, `app/${name}`]);
+    const desk = await deskWith(
+      [],
+      branchOf({}, Object.fromEntries(files.map((name) => [name, "1\n"]))),
+    );
+
+    const ended = await desk.review();
+
+    expect(ended.out).toContain(
+      "Nothing to review: bugs reads none of the files.",
+    );
+    expect(recordNamedIn(ended).record).toMatchObject({
+      files: { changed: [], leftOut: files.toSorted() },
+    });
+    expect(desk.run.requests()).toEqual([]);
+  });
 });
 
 test("REVIEW-UNTRUSTED: what the model wrote cannot pass for a line of ours", async () => {

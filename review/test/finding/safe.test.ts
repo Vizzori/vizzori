@@ -3,7 +3,7 @@ import { SafeText } from "../../src/finding/clean/safe.ts";
 
 /** What a host gets, without the line of ours and the marks around the quotation. */
 function quoted(...texts: readonly string[]): string {
-  const parts = texts.map((untrusted) => ({ untrusted }));
+  const parts = texts.map((untrusted) => [{ untrusted }]);
   const lines = SafeText.quoting(parts, { above: "ours", most: 60_000 })
     .reveal()
     .split("\n");
@@ -12,6 +12,7 @@ function quoted(...texts: readonly string[]): string {
 }
 
 const CUT = "[looks like a key]";
+const NOTE = "[The rest is in the record.]";
 
 /** Put together here, so that no scanner takes this file for a leak. */
 const random = (length: number): string =>
@@ -129,13 +130,83 @@ test("the beginning of a key hides nothing that comes after it", () => {
 
 test("a key is cut out before the text is shortened, so no half of it stays", () => {
   const key = `ghp_${random(36)}`;
-  const text = `${"x ".repeat(20)}${key} and more`;
+  const text = `${"x ".repeat(20)}${key} and ${"more ".repeat(20)}`;
 
-  for (let most = 41; most < 66; most++) {
-    const safe = SafeText.quoting([{ untrusted: text }], { above: "", most });
+  // From before the key to behind it. The note takes a part of the room.
+  for (let most = 41; most < 66 + NOTE.length; most++) {
+    const safe = SafeText.quoting([[{ untrusted: text }]], { above: "", most });
     expect(safe.reveal()).not.toContain("ghp_");
-    expect(safe.reveal()).toContain("[The rest is in the record.]");
+    expect(safe.reveal()).toContain(NOTE);
   }
+});
+
+/** What is between the marks of the quotation. */
+function fitted(
+  paragraphs: readonly (readonly string[])[],
+  most: number,
+): string {
+  const texts = paragraphs.map((parts) =>
+    parts.map((untrusted) => ({ untrusted })),
+  );
+  return SafeText.quoting(texts, { above: "", most })
+    .reveal()
+    .split("\n")
+    .slice(3, -1)
+    .join("\n");
+}
+
+test("REVIEW-MESSAGE: only long texts are cut, and each says so in its place", () => {
+  const long = (letter: string): string => `   ${`${letter} `.repeat(500)}`;
+
+  const text = fitted(
+    [
+      ["Two findings."],
+      ["1. a.ts:1", long("x"), "   Fails with: zero."],
+      ["2. b.ts:2", long("y"), "   Fails with: one."],
+      ["The model, the price."],
+    ],
+    400,
+  );
+
+  expect(text.length).toBeLessThanOrEqual(400);
+  expect(text.replace(/(?:[xy] )+[xy]?/g, "…")).toBe(
+    [
+      "Two findings.",
+      "",
+      `1. a.ts:1\n   …\n   ${NOTE}\n   Fails with: zero.`,
+      "",
+      `2. b.ts:2\n   …\n   ${NOTE}\n   Fails with: one.`,
+      "",
+      "The model, the price.",
+    ].join("\n"),
+  );
+  // Both long ones get as much.
+  expect(text.split("x").length).toBe(text.split("y").length);
+});
+
+test("what fits is not cut, up to the last character", () => {
+  const texts = [["one", "two"], ["three"]];
+  const whole = "one\ntwo\n\nthree";
+
+  expect(fitted(texts, whole.length)).toBe(whole);
+  expect(fitted(texts, whole.length - 1)).not.toBe(whole);
+});
+
+test("REVIEW-MESSAGE: with more texts than there is room for, a host still takes the message", () => {
+  const many = Array.from({ length: 300 }, (_, at) => [`${at}. a.ts`, "why"]);
+
+  const text = fitted(many, 1_000);
+
+  expect(text.length).toBeLessThanOrEqual(1_000);
+  expect(text.endsWith(NOTE)).toBe(true);
+});
+
+test("REVIEW-UNTRUSTED: a key that goes from one text to the next is cut out", () => {
+  const [begin = "", ...rest] = pem("PRIVATE KEY", "abcd\nefgh").split("\n");
+
+  expect(fitted([[`It has ${begin}`, rest.join("\n")]], 1_000)).toBe(
+    `It has ${CUT}`,
+  );
 });
 
 test("a text made to be slow is not slow", () => {

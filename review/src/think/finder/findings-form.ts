@@ -6,8 +6,10 @@ import {
   type Place,
   type Proposal,
 } from "../../finding/finding.ts";
+import { missingOf, NEEDS, type Missing } from "../../finding/missing.ts";
 import {
   listOf,
+  maybe,
   objectOf,
   oneOf,
   TEXT,
@@ -17,6 +19,12 @@ import {
 } from "../../shape/shape.ts";
 import type { AnswerSchema } from "../../model/question.ts";
 import { readAnswer, type AnswerForm } from "../answer-form.ts";
+
+/** What a reviewer answers. Nobody has checked the proposals yet. */
+export interface ReviewerAnswer {
+  readonly proposals: readonly Proposal[];
+  readonly missing: readonly Missing[];
+}
 
 /** A finding as the model writes it. */
 interface Written {
@@ -80,6 +88,36 @@ const PROPERTIES: Readonly<Record<keyof Written, object>> = {
   },
 };
 
+interface WrittenNeed {
+  readonly why: string;
+  readonly path: string | null;
+  readonly what: string;
+}
+
+const NEED_PROPERTIES: Readonly<Record<keyof WrittenNeed, object>> = {
+  why: {
+    type: "string",
+    description:
+      "What you could not judge without it, in one or two sentences.",
+  },
+  path: {
+    type: ["string", "null"],
+    description:
+      "The file it is about, from the root of the repository. null when it is not about one file.",
+  },
+  what: {
+    type: "string",
+    enum: NEEDS,
+    description: `file: a file, or lines of it, that you did not get to read.
+previous-version: what was changed before. With a path: the last change of that file before this one. Without: what this change looked like before its newest commits.
+intent: what the change is meant to do.
+run: something has to be run to know, such as a test.
+whole-repository: reading it piece by piece is not enough.
+other-repository: the answer lies in another repository.
+other: none of these.`,
+  },
+};
+
 const object = (
   properties: Readonly<Record<string, object>>,
 ): AnswerSchema => ({
@@ -94,7 +132,12 @@ const TEXT_OR_NULL: Check<string | null> = {
   holds: (value): value is string | null => value === null || TEXT.holds(value),
 };
 
-const ANSWER: Shape<{ readonly findings: readonly Written[] }> = {
+interface Answered {
+  readonly findings: readonly Written[];
+  readonly missing: readonly WrittenNeed[] | undefined;
+}
+
+const ANSWER: Shape<Answered> = {
   findings: listOf(
     objectOf<Written>({
       path: TEXT,
@@ -110,19 +153,47 @@ const ANSWER: Shape<{ readonly findings: readonly Written[] }> = {
       confidence: oneOf(LEVELS),
     }),
   ),
+  // The schema wants it. Findings are not thrown away because a model forgot it all the same.
+  missing: maybe(
+    listOf(
+      objectOf<WrittenNeed>({
+        why: TEXT,
+        path: TEXT_OR_NULL,
+        // Any word. One we do not know becomes `other`.
+        what: TEXT,
+      }),
+    ),
+  ),
 };
 
-export const FINDINGS_FORM: AnswerForm<readonly Proposal[]> = {
-  schema: object({ findings: { type: "array", items: object(PROPERTIES) } }),
+export const FINDINGS_FORM: AnswerForm<ReviewerAnswer> = {
+  schema: object({
+    findings: { type: "array", items: object(PROPERTIES) },
+    missing: { type: "array", items: object(NEED_PROPERTIES) },
+  }),
   read(text) {
     const read = readAnswer(text, ANSWER, WORDS);
-    return read.ok
-      ? { ok: true, value: read.value.findings.map(proposalOf) }
-      : read;
+    if (!read.ok) return read;
+    const { findings, missing = [] } = read.value;
+    return {
+      ok: true,
+      value: {
+        proposals: findings.map(proposalOf),
+        missing: missing.map(({ what, path, why }) =>
+          missingOf(what, path, why),
+        ),
+      },
+    };
   },
 };
 
-const WORDS: readonly string[] = ["side", "kind", "severity", "confidence"];
+const WORDS: readonly string[] = [
+  "side",
+  "kind",
+  "severity",
+  "confidence",
+  "what",
+];
 
 function proposalOf(written: Written): Proposal {
   const { path, side, kind, severity, confidence, failure } = written;

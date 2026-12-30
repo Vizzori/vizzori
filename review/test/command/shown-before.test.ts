@@ -200,6 +200,85 @@ test("ARCH-FINDING-IDENTITY: the same wrong line in two places is one finding th
   expect(desk.message()).toContain("1. a.ts:4\n");
 });
 
+const block = "read();\ncheck();\ntotal / count;\nwrite();\n}\nread(2);\n}\n";
+
+const about = ([from, to]: readonly [number, number]): object => ({
+  ...DIVISION,
+  path: "a.ts",
+  from_line: from,
+  to_line: to,
+  problem: `Wrong in ${from}-${to}.`,
+});
+
+/** The first review finds one defect. Then all lines move down by two, and the second finds these. */
+async function afterMoving(
+  first: readonly [number, number],
+  ...second: readonly (readonly [number, number])[]
+): Promise<{ readonly message: string; readonly first: string }> {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [
+      findings(about(first)),
+      YES,
+      findings(...second.map(([from, to]) => about([from + 2, to + 2]))),
+      ...second.map(() => YES),
+    ],
+    branchOf({}, { "a.ts": block }),
+  );
+  const { head } = desk.host.state;
+  await desk.review();
+  desk.push({ "a.ts": `above();\n\n${block}` });
+  expect((await desk.review()).code).toBe(0);
+  return { message: desk.message(), first: short(head) };
+}
+
+test.each([
+  ["with one line more", [2, 4], [1, 4], "3-6"],
+  ["with one line less", [1, 4], [2, 4], "4-6"],
+  ["a line further down", [1, 3], [2, 4], "4-6"],
+  ["together with the line below", [3, 3], [3, 4], "5-6"],
+  ["together with a brace", [3, 4], [3, 5], "5-7"],
+] as const)(
+  "REVIEW-INCREMENTAL: a defect the model points at %s is not new",
+  async (_how, before, after, lines) => {
+    const { message, first } = await afterMoving(before, after);
+
+    expect(message).toContain("No new findings");
+    expect(listed(message)).toEqual([
+      `1. a.ts:${lines} | First shown for commit ${first}`,
+    ]);
+    expect(message).toContain("Found again.");
+    // As the last review says it: the words before may be about other lines.
+    expect(message).toContain(`Wrong in ${lines}.`);
+  },
+);
+
+test.each([
+  ["only the last line", [1, 4], [4, 5]],
+  ["only a brace", [4, 5], [5, 6]],
+  ["no line", [1, 2], [3, 4]],
+] as const)(
+  "REVIEW-INCREMENTAL: a finding that shares %s with an earlier one is new",
+  async (_what, before, after) => {
+    const { message } = await afterMoving(before, after);
+
+    expect(message).toContain("1 new finding,");
+    expect(listed(message)).toHaveLength(2);
+    expect(message).toContain("Not found again.");
+  },
+);
+
+test("REVIEW-INCREMENTAL: of two findings about nearly the same lines, one is the earlier one", async () => {
+  // The model takes them for two defects, so nobody hears less than that.
+  const { message, first } = await afterMoving([2, 4], [1, 4], [2, 4]);
+
+  expect(message).toContain("1 new finding,");
+  expect(listed(message)).toEqual([
+    "1. a.ts:3-6 | Wrong in 3-6",
+    `2. a.ts:4-6 | First shown for commit ${first}`,
+  ]);
+});
+
 test("RULES-REVIEWERS: a reviewer that is off says nothing about what it found before", async () => {
   const desk = await pullRequestDesk("GitLab", found);
   await desk.review();

@@ -70,7 +70,7 @@ export async function converse<T>(
     if (end.kind !== "failed" || end.reason !== "answer unreadable") return end;
     // The same question again. What could not be read does not become a part of the conversation.
     unreadable += 1;
-    if (unreadable >= connection.attempts) return end;
+    if (unreadable >= connection.paidAttempts) return end;
   }
 }
 

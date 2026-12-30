@@ -32,6 +32,7 @@ export async function fakeModel(
     connection: {
       address: read.address,
       attempts: 3,
+      paidAttempts: 3,
       firstPauseMs: 10,
       silenceLimitMs: 5_000,
       onPause: () => undefined,

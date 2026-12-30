@@ -167,6 +167,15 @@ test("REVIEW-MESSAGE: findings too long for a host are cut, and none of them is 
 
   expect(desk.message().length).toBeLessThan(65_536);
   expect(desk.message()).toContain("[The rest is in the record.]");
+  // Each says what is wrong, how it fails and what follows, and the last line has the model and the price.
+  for (const at of [0, 1, 2])
+    expect(desk.message()).toMatch(
+      new RegExp(
+        `^${at + 1}\\. a\\.ts:${at + 1}\n.*\n   Wrong ${at} very [^]*?\n   Fails with: Fails ${at} very [^]*?\n   What follows: ${DIVISION.consequence}$`,
+        "m",
+      ),
+    );
+  expect(desk.message()).toMatch(/^claude-opus-5-5, \$\d\.\d{4}, \d+ s$/m);
 
   await desk.review();
 

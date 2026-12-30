@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { connectionOf, type Surroundings } from "../../src/command/answer.ts";
 import { askModel, type ModelConnection } from "../../src/model/ask.ts";
 import type { RunMeter } from "../../src/model/meter.ts";
 import type { Pause } from "../../src/pause/pause.ts";
@@ -15,6 +16,17 @@ const QUESTION: Question = {
   tools: [],
   answerSchema: { type: "object" },
   messages: [{ kind: "task", texts: ["Review the change."] }],
+};
+
+const NOBODY: Surroundings = {
+  folder: ".",
+  environment: {},
+  home: ".",
+  cancel: new AbortController().signal,
+  tell: () => undefined,
+  onPause: () => undefined,
+  program: "",
+  handOn: () => undefined,
 };
 
 const ask = (connection: ModelConnection, meter: RunMeter = meterOf()) =>
@@ -98,6 +110,53 @@ describe("ARCH-GATEWAY-RETRIES: what can pass is tried again", () => {
     expect(meter.attempts().map(({ waitedMs }) => waitedMs)).toEqual([
       0, 10, 20, 40,
     ]);
+  });
+
+  test("being turned away is free, so it is borne longer than what may cost something", async () => {
+    const busy: Step = { kind: "error", status: 529 };
+    const patience = { attempts: 6, paidAttempts: 2 };
+    const free = await fakeModel(
+      [busy, busy, busy, busy, busy, say("done")],
+      patience,
+    );
+
+    expect(await ask(free.connection)).toMatchObject({ kind: "answered" });
+    expect(free.run.requests()).toHaveLength(6);
+
+    const half: Step = { ...say("half of it"), breaksOff: "overloaded" };
+    const paid = await fakeModel(
+      [busy, half, busy, half, say("done")],
+      patience,
+    );
+
+    expect(await ask(paid.connection)).toMatchObject({
+      kind: "failed",
+      reason: "no answer",
+    });
+    expect(paid.run.requests()).toHaveLength(4);
+  });
+
+  test("the command bears an overloaded model for minutes, and longer each time", () => {
+    const read = connectionOf({
+      ...NOBODY,
+      environment: {
+        VIZZORI_MODEL_URL: "http://127.0.0.1:9",
+        VIZZORI_MODEL_TOKEN: TOKEN,
+      },
+    });
+    if (!read.ok) throw new Error(read.problem);
+    const { attempts, firstPauseMs, paidAttempts } = read.connection;
+
+    const pauses = Array.from(
+      { length: attempts - 1 },
+      (_, at) => firstPauseMs * 2 ** at,
+    );
+    const all = pauses.reduce((sum, pause) => sum + pause, 0);
+
+    expect(all).toBeGreaterThan(5 * 60_000);
+    // Half of a review of 15 minutes. With less than that left, it would hardly come to its end.
+    expect(all).toBeLessThan(7.5 * 60_000);
+    expect(paidAttempts).toBe(4);
   });
 
   test("a pause longer than the run has left is not waited for", async () => {

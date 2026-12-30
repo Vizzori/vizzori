@@ -283,6 +283,19 @@ describe("REVIEW-FAIL-LOUD: an answer that cannot be read", () => {
     expect(fake.run.requests()).toHaveLength(3);
   });
 
+  test("costs money, so it is not asked for as often as a server that turns us away", async () => {
+    const gibberish = say("gibberish");
+    const fake = await fakeModel([gibberish, gibberish, gibberish], {
+      attempts: 9,
+      paidAttempts: 2,
+    });
+
+    const end = await converse(fake.connection, taskWith([]), meterOf());
+
+    expect(end).toMatchObject({ kind: "failed", reason: "answer unreadable" });
+    expect(fake.run.requests()).toHaveLength(2);
+  });
+
   test("costs money like any other, so the limit holds here, too", async () => {
     const tokens = { input: 100, output: 10 };
     const fake = await fakeModel([

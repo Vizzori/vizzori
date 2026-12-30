@@ -4,6 +4,7 @@ import type {
   Selected,
   Verdict,
 } from "../finding/finding.ts";
+import type { Missing } from "../finding/missing.ts";
 import type { UntrustedText } from "../finding/untrusted.ts";
 import type { CommitSha } from "../git/commit.ts";
 import type { Attempt, Stop } from "../model/meter.ts";
@@ -35,11 +36,15 @@ export interface RunRecord {
     /** Changed as well, but not under review by the settings. */
     readonly leftOut: readonly string[];
     readonly read: readonly string[];
+    /** The first agent wanted to read more. Records from before 2026-12-30 do not say it. */
+    readonly stoppedEarly?: boolean | undefined;
   };
   /** Everything that went to the second agent, in the order it went there. */
   readonly findings: readonly VerifiedFinding[];
   readonly selection: Selection;
   readonly dropped: readonly Dropped[];
+  /** What the reviewer said it lacked. Records from before 2026-12-30 do not say it. */
+  readonly missing?: readonly Missing[] | undefined;
   readonly attempts: readonly Attempt[];
   readonly tokens: Tokens;
   readonly microDollars: number;
