@@ -20,8 +20,11 @@ const NO_CODE = String.raw`(?![^/]*\.(?:md|mdx|txt|rst|adoc|html|ya?ml|json)$)`;
  */
 const PARTS: readonly (readonly [PartOfCheck, readonly RegExp[]])[] = [
   ["review settings", [/^\.vizzori(?:\/|$)/i]],
-  // The places where GitHub or GitLab looks for it.
-  ["who must review", [/^(?:(?:\.github|\.gitlab|docs)\/)?CODEOWNERS$/i]],
+  // The places where GitHub, GitLab or Bitbucket looks for it.
+  [
+    "who must review",
+    [/^(?:(?:\.github|\.gitlab|\.bitbucket|docs)\/)?CODEOWNERS$/i],
+  ],
   [
     "instructions for agents",
     [
@@ -51,12 +54,18 @@ const PARTS: readonly (readonly [PartOfCheck, readonly RegExp[]])[] = [
   [
     "checks before merge",
     [
-      /^\.husky(?:\/|$)/i,
+      /(?:^|\/)\.husky(?:\/|$)/i,
+      /(?:^|\/)\.lintstagedrc(?:\.[^/.]+)?$/i,
       /^\.pre-commit-config\.ya?ml$/i,
-      /^\.?lefthook(?:-local)?\.(?:ya?ml|toml|json)$/i,
-      /^\.github\/dependabot\.ya?ml$/i,
-      /^(?:\.(?:github|gitlab)\/)?renovate\.json5?$/i,
-      /^\.renovaterc(?:\.json5?)?$/i,
+      /^(?:\.config\/)?\.?lefthook\.(?:ya?ml|toml|json)$/i,
+      // What a merge needs, where a program sets it from a file.
+      /^\.mergify\.ya?ml$/i,
+      /^\.github\/settings\.ya?ml$/i,
+      // It can take a file out of the diff that people read.
+      /(?:^|\/)\.gitattributes$/i,
+      // The scanners.
+      /^\.github\/codeql(?:\/|$)/i,
+      /(?:^|\/)\.(?:semgrepignore|snyk|gitleaks\.toml|trivyignore)$/i,
       /(?:^|\/)sonar-project\.properties$/i,
       // The linters. A folder may have a configuration of its own.
       /(?:^|\/)eslint\.config\.[cm]?[jt]s$/i,

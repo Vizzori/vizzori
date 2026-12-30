@@ -17,6 +17,7 @@ const PATHS: Readonly<Record<PartOfCheck, readonly string[]>> = {
     ".github/CODEOWNERS",
     ".gitlab/CODEOWNERS",
     "docs/CODEOWNERS",
+    ".bitbucket/CODEOWNERS",
   ],
   "instructions for agents": [
     "CLAUDE.md",
@@ -47,14 +48,22 @@ const PATHS: Readonly<Record<PartOfCheck, readonly string[]>> = {
   ],
   "checks before merge": [
     ".husky/pre-commit",
+    "packages/till/.husky/pre-push",
+    ".lintstagedrc",
+    "packages/till/.lintstagedrc.mjs",
+    ".mergify.yml",
+    ".github/settings.yml",
+    ".github/codeql/config.yml",
+    ".semgrepignore",
+    ".snyk",
+    ".gitleaks.toml",
+    ".trivyignore",
+    ".gitattributes",
+    "src/.gitattributes",
     ".pre-commit-config.yaml",
     "lefthook.yml",
     ".lefthook.yaml",
-    "lefthook-local.yml",
-    ".github/dependabot.yml",
-    "renovate.json",
-    ".renovaterc",
-    ".github/renovate.json5",
+    ".config/lefthook.yml",
     "sonar-project.properties",
     "packages/till/sonar-project.properties",
     "eslint.config.js",
@@ -112,9 +121,16 @@ test("REVIEW-CHECK-CHANGED: a file is known by its path", () => {
 });
 
 test("REVIEW-CHECK-CHANGED: a stranger cannot make it slow with a long path", () => {
-  const long = ["-test", "test_", "/.github", "Test", "claude.", "/"].map(
-    (piece) => `${piece.repeat(50_000)}!`,
-  );
+  const long = [
+    "-test",
+    "test_",
+    "/.github",
+    "Test",
+    "claude.",
+    "/",
+    "/.husky",
+    "/.lintstagedrc.",
+  ].map((piece) => `${piece.repeat(50_000)}!`);
   const before = process.cpuUsage();
 
   for (const path of long) partOfCheck(path);
@@ -147,8 +163,13 @@ test("REVIEW-CHECK-CHANGED: a name that only resembles one means nothing", () =>
     "docs/eslint.config.md",
     "src/husky/run.ts",
     "src/lefthook.ts",
-    "src/renovate.json",
-    "src/dependabot.yml",
+    "lefthook-local.yml",
+    "renovate.json",
+    ".github/dependabot.yml",
+    "src/settings.yml",
+    "src/codeql/run.ts",
+    "docs/gitleaks.toml",
+    "src/a.gitattributes",
   ])
     expect([path, partOfCheck(path)]).toEqual([path, undefined]);
 });
