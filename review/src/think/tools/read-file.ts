@@ -48,7 +48,7 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
       if (reach.closed.files.has(path)) return closed(path, reach);
       const entry = await findEntry(snapshot, path, signal);
       if (entry === undefined) return absent(path);
-      const name = shownPath(path);
+      const name = reach.mask.keep(shownPath(path));
       switch (entry.kind) {
         case "folder":
           return no(

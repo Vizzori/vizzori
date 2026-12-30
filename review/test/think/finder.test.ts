@@ -431,6 +431,44 @@ describe("what the model gets", () => {
     expect(second).toContain("line30();");
   });
 
+  test("ARCH-SINGLE-EGRESS: a file whose name looks like a key keeps its name everywhere, and a finding in it is not lost", async () => {
+    const key = "ghp_a7Bq2Zx9a7Bq2Zx9a7Bq2Zx9";
+    const path = `tests/${key}.py`;
+    const input = await reviewOf(
+      { "a.ts": "1\n" },
+      { [path]: `run("ghp_${"Zx9a7Bq2".repeat(4)}");\n`, "a.ts": "2\n" },
+    );
+    const { run, connection } = await fakeModel([
+      {
+        kind: "answer",
+        parts: [
+          { tool: "list_files", input: { path: "tests" } },
+          { tool: "search", input: { pattern: "run(" } },
+          { tool: "read_file", input: { path } },
+          { tool: "read_diff", input: { path } },
+        ],
+      },
+      answer({ ...DIVISION, path, from_line: 1, to_line: 1 }),
+    ]);
+
+    const { end } = await proposeFindings(connection, input, meterOf());
+
+    const second = textIn(run.requests()[1]?.body);
+    for (const text of [
+      `## ${path} (added)\\n`,
+      `${path} (`,
+      `${path}:1: run(\\"[looks like a key]\\")`,
+      `${path}, lines 1-1 of 1`,
+      `## ${path} (added), part 1 of 1`,
+    ])
+      expect(second).toContain(text);
+    expect(second).not.toContain("ghp_Zx9");
+    if (end.kind !== "answered") throw new Error(end.kind);
+    const { kinds } = input.definition;
+    const { change } = input;
+    expect(checkProposals(end.value, { kinds, change }).kept).toHaveLength(1);
+  });
+
   test("REVIEW-UNTRUSTED: invisible characters reach the model as marks, in the diff and from a tool", async () => {
     const input = await reviewOf(
       {},

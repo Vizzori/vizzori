@@ -5,6 +5,7 @@ import {
   listFolder,
   type Snapshot,
 } from "../../git/snapshot.ts";
+import type { KeyMask } from "../../finding/clean/keys.ts";
 import { closing } from "../../git/change/patterns.ts";
 import { absent, BAD_PATH, closed, type Reach } from "./answers.ts";
 import { defineTool, type Tool } from "./tool.ts";
@@ -13,7 +14,7 @@ const MAX_ENTRIES = 500;
 
 export function listFilesTool(
   snapshot: Snapshot,
-  reach: Pick<Reach, "closed" | "onClosed">,
+  reach: Pick<Reach, "closed" | "onClosed" | "mask">,
 ): Tool {
   const matches = closing(reach.closed.patterns);
   const isClosed = (path: string): boolean =>
@@ -54,7 +55,9 @@ export function listFilesTool(
         return { ok: true, text: "The repository has no files." };
       // A name can tell as much as a file, such as the one of a customer.
       const open = entries.filter((entry) => !isClosed(entry.path));
-      const lines = open.slice(0, MAX_ENTRIES).map(describe);
+      const lines = open
+        .slice(0, MAX_ENTRIES)
+        .map((entry) => describe(entry, reach.mask));
       if (cut || open.length > MAX_ENTRIES)
         lines.push("There are more. Give a deeper path.");
       if (open.length < entries.length)
@@ -66,8 +69,8 @@ export function listFilesTool(
   );
 }
 
-function describe(entry: Entry): string {
-  const name = shownPath(entry.path);
+function describe(entry: Entry, mask: KeyMask): string {
+  const name = mask.keep(shownPath(entry.path));
   switch (entry.kind) {
     case "folder":
       return `${name}/`;

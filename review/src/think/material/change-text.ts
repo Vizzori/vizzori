@@ -49,11 +49,11 @@ export function showChange(
     const lines = showLines(file, mask);
     if (lines.length > Math.min(left, MAX_FILE)) {
       const { length } = partsOf(file, mask);
-      return `${heading(file)}\n\nNot shown here: the diff is too long. read_diff shows it in ${length === 1 ? "one part" : `${length} parts`}.`;
+      return `${heading(file, mask)}\n\nNot shown here: the diff is too long. read_diff shows it in ${length === 1 ? "one part" : `${length} parts`}.`;
     }
     left -= lines.length;
     if (canBeReadWhole(file)) whole.push(file.path);
-    return `${heading(file)}\n\n${lines}`;
+    return `${heading(file, mask)}\n\n${lines}`;
   });
   // People see their names in the result. A model needs to know no more than that they are there.
   const { length } = closed.changed;
@@ -83,9 +83,13 @@ export function partsOf(file: ChangedFile, mask: KeyMask): readonly string[] {
   return [...parts, part.join("\n")];
 }
 
-export function heading({ path, status, before }: ListedFile): string {
-  const from = before === undefined ? "" : ` from ${shownPath(before)}`;
-  return `## ${shownPath(path)} (${status}${from})`;
+export function heading(
+  { path, status, before }: ListedFile,
+  mask: KeyMask,
+): string {
+  const from =
+    before === undefined ? "" : ` from ${mask.keep(shownPath(before))}`;
+  return `## ${mask.keep(shownPath(path))} (${status}${from})`;
 }
 
 function showLines(

@@ -45,9 +45,14 @@ export interface KeyMask {
   hide(text: string, path?: string): string;
   /**
    * For whole texts of ours, with names of files in them. It leaves words alone that only look like
-   * chance: such a name must stay as it is, or no tool finds the file.
+   * chance, and every name that `keep` has heard of.
    */
   hideNamed(text: string): string;
+  /**
+   * The name of a file, as it is. Whatever it looks like, it must stay so in our texts: no tool finds
+   * the file under another one, and a finding about it would be lost.
+   */
+  keep(name: string): string;
   /** How many different ones there were. */
   count(): number;
 }
@@ -60,12 +65,33 @@ export function startMask(): KeyMask {
   };
   const known = (text: string, path = ""): string =>
     named(hidePrivateKeys(text, cut), cut, SETTINGS.test(path));
+  /** Only those that would not stay by themselves. */
+  const kept = new Set<string>();
   return {
     hide: (text, path) => words(known(text, path), cut),
-    hideNamed: (text) => known(text),
+    hideNamed: (text) =>
+      kept.size === 0
+        ? known(text)
+        : text
+            .split(anyOf(kept))
+            .map((part, at) => (at % 2 === 0 ? known(part) : part))
+            .join(""),
+    keep: (name) => {
+      if (named(name, () => CUT) !== name) kept.add(name);
+      return name;
+    },
     count: () => seen.size,
   };
 }
+
+/** The longer ones first: one name may begin another. */
+const anyOf = (names: ReadonlySet<string>): RegExp =>
+  new RegExp(
+    `(${[...names]
+      .toSorted((one, other) => other.length - one.length)
+      .map((name) => name.replace(/[$()*+.?[\\\]^{|}]/g, "\\$&"))
+      .join("|")})`,
+  );
 
 /** What its form, or the name beside it, gives away. */
 const named = (text: string, cut: Cut, inSettings = false): string =>

@@ -53,7 +53,7 @@ export function readDiffTool(
       if (own.size === parts.length) reach.onDiffRead(path);
       return {
         ok: true,
-        text: `${heading(file)}, part ${part} of ${parts.length}\n\n${text}`,
+        text: `${heading(file, reach.mask)}, part ${part} of ${parts.length}\n\n${text}`,
       };
     },
   );
