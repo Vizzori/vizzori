@@ -103,6 +103,7 @@ test("the code comes through the proxy of a company, as everything else does", a
       environment: {
         ...desk.environment,
         VIZZORI_HOST_URL: there,
+        VIZZORI_ALLOW_HTTP: "1",
         NODE_USE_ENV_PROXY: "1",
         HTTP_PROXY: proxy.url,
         NO_PROXY: "127.0.0.1",

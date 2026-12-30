@@ -69,8 +69,10 @@ A pull request needs three more:
   VIZZORI_HOST_READ_TOKEN   reads the code and the pull request
   VIZZORI_HOST_WRITE_TOKEN  reads and writes comments
 
-One more is for a repository that takes long to fetch:
-  VIZZORI_FETCH_MINUTES     how long that may take. Without it: 30
+Two more are for special cases:
+  VIZZORI_FETCH_MINUTES     how long the code may take to fetch. Without it: 30
+  VIZZORI_ALLOW_HTTP        1 allows an address without https that is not on this
+                            computer. The key and the code can be read on the way
 
 Exit code: 0 when all of it happened, whatever was found, or when the settings
 turn the reviewer off; 1 when it did not happen; 2 when the command was not

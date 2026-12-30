@@ -1,4 +1,4 @@
-import type { Environment } from "../../access/access.ts";
+import { ALLOW_HTTP, type Environment } from "../../access/access.ts";
 import { readHostAccess } from "../../host/address.ts";
 import { runStage, type StageEnd } from "../../stage/stage.ts";
 import { gitOf, messageOf, type Answer, type Surroundings } from "../answer.ts";
@@ -23,6 +23,7 @@ const FOR_EVERY_STEP = [
   "no_proxy",
   "VIZZORI_HOST_URL",
   "VIZZORI_FETCH_MINUTES",
+  ALLOW_HTTP,
 ];
 
 interface Step {

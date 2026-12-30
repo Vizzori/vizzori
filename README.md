@@ -57,6 +57,10 @@ docker build --tag vizzori review      # from the root of this repository
 docker run --rm --init --env-file <your settings> --volume vizzori-state:/state vizzori review --pull-request <link>
 ```
 
+Both the address of the model and the one of a code host must begin with `https`, unless they are on this computer:
+your key and the code go there. `VIZZORI_ALLOW_HTTP=1` allows `http`, for a network where nobody else listens, such
+as between two containers.
+
 To review a branch, go to its repository. This sends the change, and the files the reviewer opens, to
 the model at the address you give, and costs money: one review stops at $3.
 
