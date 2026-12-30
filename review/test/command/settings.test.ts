@@ -241,6 +241,25 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(desk.messages()).toEqual([]);
   });
 
+  test("REVIEW-ROUND: while nobody can read the settings, a pull request to another branch gets one message", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      [],
+      divides({ [SETTINGS]: 'branches: ["release/*"]\n' }),
+    );
+    onMain(desk, { [SETTINGS]: "branches: develop\n" });
+    desk.repository.git("branch", "develop", "main");
+    desk.host.state.baseBranch = "develop";
+
+    for (const _ of ["once", "and not once more"]) {
+      expect((await desk.review()).code).toBe(1);
+      expect(unbroken(onlySaid(desk))).toContain(
+        "it goes to develop, and whether that branch is reviewed is not known",
+      );
+      expect(unbroken(onlySaid(desk))).toContain(`${SETTINGS}, line 1: `);
+    }
+  });
+
   test("REVIEW-ROUND: a branch that the settings of main name is reviewed like main", async () => {
     const desk = await pullRequestDesk(
       name,

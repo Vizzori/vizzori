@@ -29,7 +29,12 @@ export type NotCollected =
   | { readonly kind: "not read"; readonly problem: HostProblem }
   | { readonly kind: "not open" }
   /** To a branch for which nobody asked for reviews. */
-  | { readonly kind: "other branch"; readonly branch: string }
+  | {
+      readonly kind: "other branch";
+      readonly branch: string;
+      /** Of the newest settings. They may name the branch, and nobody can read it. */
+      readonly mistake: string | undefined;
+    }
   /** Somebody pushed in the meantime, each time it was read. */
   | { readonly kind: "head gone" }
   | { readonly kind: "no code"; readonly detail: string }
@@ -95,10 +100,10 @@ export async function collect(
       onHead(head);
       return missing({ kind: "no settings", problem: settings.problem });
     }
-    const { wishes } = settings;
-    if (baseBranch !== mainBranch && !goesThere(baseBranch, wishes))
-      return missing({ kind: "other branch", branch: baseBranch });
     onHead(head);
+    const { wishes, mistake } = settings;
+    if (baseBranch !== mainBranch && !goesThere(baseBranch, wishes))
+      return missing({ kind: "other branch", branch: baseBranch, mistake });
     const skipped = hasLabel(labels, wishes);
     return { ok: true, head: snapshot, base, settings, skipped, fromFork };
   }

@@ -75,7 +75,7 @@ export function reviewWithoutMessage(
       if (!collected.ok) {
         const { why } = collected;
         // Nobody asked for reviews there, so nothing went wrong.
-        if (why.kind === "other branch") {
+        if (why.kind === "other branch" && why.mistake === undefined) {
           handOn({ kind: "silent" });
           return { code: 0, err: `Not reviewed: ${whyNotCollected(why)}\n` };
         }
@@ -152,7 +152,9 @@ function whyNotCollected(why: NotCollected): string {
     case "not open":
       return "the pull request is not open.";
     case "other branch":
-      return `it goes to ${showInvisible(why.branch)}, and that is neither the main branch nor one of the "branches" in ${SETTINGS_FILE}.`;
+      return why.mistake !== undefined
+        ? `it goes to ${showInvisible(why.branch)}, and whether that branch is reviewed is not known, because ${why.mistake}`
+        : `it goes to ${showInvisible(why.branch)}, and that is neither the main branch nor one of the "branches" in ${SETTINGS_FILE}.`;
     case "head gone":
       return "its head changed while it was read. The same command reads the new one.";
     case "no settings":
