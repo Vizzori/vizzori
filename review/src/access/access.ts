@@ -45,16 +45,31 @@ export type ReadVariable<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problem: string };
 
+/** Whoever sets it to 1 says that nobody listens on the way. */
+export const ALLOW_HTTP = "VIZZORI_ALLOW_HTTP";
+
+/**
+ * A key and the code under review go to this address. With plain http everybody on the way can read
+ * both, and a copied address of a test looks like any other.
+ */
 export function readWebAddress(
   environment: Environment,
   name: string,
 ): ReadVariable<string> {
   const value = environment[name] ?? "";
-  return isPlainWebAddress(value)
+  const url = plainWebAddress(value);
+  if (url === undefined)
+    return {
+      ok: false,
+      problem: `${name} must be an http or https address with no password and no query in it.`,
+    };
+  return url.protocol === "https:" ||
+    isHere(url.hostname) ||
+    environment[ALLOW_HTTP] === "1"
     ? { ok: true, value }
     : {
         ok: false,
-        problem: `${name} must be an http or https address with no password and no query in it.`,
+        problem: `${name} must begin with https: over http the key and the code can be read on the way. If nobody else is on that way, set ${ALLOW_HTTP}=1.`,
       };
 }
 
@@ -72,11 +87,15 @@ export function readKey(
       };
 }
 
-function isPlainWebAddress(text: string): boolean {
+function plainWebAddress(text: string): URL | undefined {
   const url = URL.parse(text);
-  return (
-    url !== null &&
+  return url !== null &&
     /^https?:$/.test(url.protocol) &&
     [url.username, url.password, url.search, url.hash].join("") === ""
-  );
+    ? url
+    : undefined;
 }
+
+/** Whether it is this computer. `URL` has written every other form of these addresses like this. */
+const isHere = (host: string): boolean =>
+  /^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(host);

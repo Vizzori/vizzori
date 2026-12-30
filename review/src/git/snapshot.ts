@@ -55,8 +55,11 @@ export async function openSnapshot(
   const there = endedOf(
     await askGit(snapshot, ["cat-file", "-e", `${commit}^{commit}`], signal),
   );
-  if (there.exit !== 0)
+  // Git says 1 or 128 about a commit that is not there. Anything else is another failure.
+  if (there.exit === 1 || there.exit === 128)
     return { ok: false, reason: "no such commit", detail: there.err };
+  if (there.exit !== 0)
+    throw new GitFailure("git failed", `exit ${there.exit}, ${there.err}`);
   return { ok: true, snapshot };
 }
 

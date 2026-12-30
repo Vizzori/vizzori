@@ -1,7 +1,7 @@
-import type { Environment } from "../../access/access.ts";
+import { ALLOW_HTTP, type Environment } from "../../access/access.ts";
 import { readHostAccess } from "../../host/address.ts";
 import { runStage, type StageEnd } from "../../stage/stage.ts";
-import type { Answer, Surroundings } from "../answer.ts";
+import { gitOf, messageOf, type Answer, type Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
 import { didNotHappen, orWhyNot, readTools } from "../review/conduct.ts";
 import { MESSAGE_SOURCE, optionsFor } from "./message-source.ts";
@@ -22,6 +22,8 @@ const FOR_EVERY_STEP = [
   "https_proxy",
   "no_proxy",
   "VIZZORI_HOST_URL",
+  "VIZZORI_FETCH_MINUTES",
+  ALLOW_HTTP,
 ];
 
 interface Step {
@@ -50,7 +52,7 @@ export function reviewPullRequest(
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { environment, cancel, tell } = surroundings;
-  const run = (
+  const run = async (
     { gets, timeLimitMs: limit }: Step,
     args: readonly string[],
     hear: (text: string) => void,
@@ -80,8 +82,10 @@ export function reviewPullRequest(
     const access = await run(PUBLISHES, ["publish", target, "--check"], quiet);
     if (access.code !== 0)
       return didNotHappen(`the message cannot be written: ${access.err}`);
+    // It may wait for another fetch, and then fetch itself.
+    const fetches = 2 * gitOf(surroundings).outside.fetchLimitMs;
     const reviewed = await run(
-      REVIEWS,
+      { ...REVIEWS, timeLimitMs: REVIEWS.timeLimitMs + fetches },
       [
         target,
         "--no-message",
@@ -96,17 +100,29 @@ export function reviewPullRequest(
     const { out, handedOn } = reviewed;
     // Whoever stopped it knows, and what the message says about the commit before is still true.
     if (cancel.aborted || !MESSAGE_SOURCE.holds(handedOn)) return { code, out };
-    const published = await run(
-      PUBLISHES,
-      ["publish", target, ...optionsFor(handedOn)],
-      tell,
-    );
+    const args = ["publish", target, ...optionsFor(handedOn)];
+    // Its end must not take along what the review found. It is paid for.
+    const published = await run(PUBLISHES, args, tell).catch(messageOf);
+    if (typeof published === "string" || endedWithoutAWord(published)) {
+      const why =
+        typeof published === "string" ? published : "a step was killed";
+      const again = handedOn.kind === "record" ? `\n${HOW_TO_WRITE}` : "";
+      const err = `The message was not written: ${why}.${again}\n`;
+      return code === 0 ? { code: 1, out, err } : { code, err };
+    }
     // Only a review that happened says something to a program that reads our output.
     return code === 0
       ? { code: codeOf(published), out: out + published.out }
       : { code, err: published.out };
   }, surroundings);
 }
+
+/** A step says why it could not do its work. On Windows one that was killed only has a code. */
+const endedWithoutAWord = ({ code, err }: StageEnd): boolean =>
+  code !== 0 && err === "";
+
+const HOW_TO_WRITE =
+  "Nothing is lost: vizzori review publish --pull-request <link> --record <file> writes it, without another review.";
 
 /** It hears nothing: the answer comes in our own words. */
 const quiet = (): void => undefined;

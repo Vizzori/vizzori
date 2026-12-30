@@ -7,6 +7,7 @@ export const USAGE = `usage: vizzori review --base <branch or commit> --head <br
        vizzori review publish --pull-request <link> --record <file>
        vizzori review config --explain
        vizzori review replay --set <folder> --budget <dollars>
+       vizzori review clean
 
 review: what the head changed since it left the base, in the repository of this
 folder. A second agent verifies each bug the first one proposes. The three most
@@ -51,6 +52,11 @@ review config --explain: every setting, and where it came from.
 
   --base <branch or commit>  whose settings. Without it: the commit checked out
 
+review clean: deletes the records and the fetched code that are older than 90 days.
+Nothing else deletes them. Records in a folder you named yourself stay.
+
+  --days <number>         another age, from 1 to 3650
+
   --help                  print this
 
 The model is reached through two variables:
@@ -62,6 +68,11 @@ A pull request needs three more:
                             your own GitHub or GitLab. A link must begin with it
   VIZZORI_HOST_READ_TOKEN   reads the code and the pull request
   VIZZORI_HOST_WRITE_TOKEN  reads and writes comments
+
+Two more are for special cases:
+  VIZZORI_FETCH_MINUTES     how long the code may take to fetch. Without it: 30
+  VIZZORI_ALLOW_HTTP        1 allows an address without https that is not on this
+                            computer. The key and the code can be read on the way
 
 Exit code: 0 when all of it happened, whatever was found, or when the settings
 turn the reviewer off; 1 when it did not happen; 2 when the command was not
@@ -106,6 +117,7 @@ export type Options =
   /** Whether a message could be written. */
   | { readonly kind: "check"; readonly link: string }
   | { readonly kind: "replay"; readonly options: ReplayOptions }
+  | { readonly kind: "clean"; readonly days: number }
   /** Shows the settings of one commit. */
   | { readonly kind: "explain"; readonly base: string }
   | { readonly kind: "help" }
@@ -120,6 +132,7 @@ export function readOptions(args: readonly string[]): Options {
     if (second === "replay") return readReplay(args.slice(2));
     if (second === "publish") return readPublish(args.slice(2));
     if (second === "config") return readConfig(args.slice(2));
+    if (second === "clean") return readClean(args.slice(2));
     return readReview(args.slice(1));
   } catch (error) {
     // Node.js throws for an option it was not told about, and its message names the option.
@@ -238,6 +251,18 @@ function readConfig(args: readonly string[]): Options {
   return values.base === ""
     ? wrong("--base needs a branch or a commit")
     : { kind: "explain", base: values.base };
+}
+
+function readClean(args: readonly string[]): Options {
+  const { values } = parseArgs({
+    args: [...args],
+    options: { days: { type: "string", default: "90" } },
+  });
+  const days = Number(values.days);
+  // Not 0: a review that has just ended would lose its record.
+  return /^[1-9]\d{0,3}$/.test(values.days) && days <= 3650
+    ? { kind: "clean", days }
+    : wrong("--days needs a whole number from 1 to 3650");
 }
 
 function wrong(problem: string): Options {

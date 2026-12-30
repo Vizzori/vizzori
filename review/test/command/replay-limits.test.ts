@@ -1,10 +1,10 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, inject, test, vi } from "vitest";
 import { PAUSE_OF_AN_HOUR, wire, type StubStep } from "../model/stub.ts";
 import { findings } from "./command.ts";
+import { pressCtrlC } from "./ctrl-c.ts";
 import { oldPullRequest, replayDesk } from "./replay-desk.ts";
-import { WINDOWS } from "../windows.ts";
 
 describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
   const two = () => [
@@ -74,8 +74,8 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
     },
   );
 
-  test.skipIf(WINDOWS)(
-    "Ctrl+C ends the run and begins no other (not on Windows: no program can press Ctrl+C there)",
+  test.skipIf(!inject("hearsCtrlC"))(
+    "Ctrl+C ends the run and begins no other (not where the tests were told to ignore it)",
     async () => {
       const desk = await replayDesk(
         [findings(), { kind: "nothing", then: "silence" }, findings()],
@@ -87,7 +87,7 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
         10_000,
       );
 
-      running.kill("SIGINT");
+      await pressCtrlC(running);
 
       const { code, out, err } = await ended;
       expect(code).toBe(1);

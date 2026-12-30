@@ -49,6 +49,18 @@ npm run gate
 node src/cli.ts --help
 ```
 
+There is also an image that has both. It runs as an ordinary user and keeps its records and the fetched code in
+`/state`:
+
+```bash
+docker build --tag vizzori review      # from the root of this repository
+docker run --rm --init --env-file <your settings> --volume vizzori-state:/state vizzori review --pull-request <link>
+```
+
+Both the address of the model and the one of a code host must begin with `https`, unless they are on this computer:
+your key and the code go there. `VIZZORI_ALLOW_HTTP=1` allows `http`, for a network where nobody else listens, such
+as between two containers.
+
 To review a branch, go to its repository. This sends the change, and the files the reviewer opens, to
 the model at the address you give, and costs money: one review stops at $3.
 
@@ -59,15 +71,31 @@ node <this repository>/review/src/cli.ts review --base main --head my-branch
 ```
 
 Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
-second agent said about each finding and why, what the reviewer said was missing, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
+second agent said about each finding and why, what the reviewer said was missing, and what it cost. A record quotes the code under review.
+
+**What is kept, and for how long.** A record holds pieces of private code, the words of the model about it, the names of
+files, and what a person wrote into the code, so also a key somebody left there: only the message in a pull request
+has keys cut out. It holds none of your own keys. Beside the records lies the code of each pull request that was
+reviewed, with its history. All of it is on this computer and only for you, and nothing deletes it by itself. This
+does:
+
+```bash
+node <this repository>/review/src/cli.ts review clean            # what is older than 90 days
+node <this repository>/review/src/cli.ts review clean --days 30
+```
+
+Let a scheduler run it every night where vizzori works for others, with the same home folder or `XDG_STATE_HOME`. It
+also packs the code that stays, and leaves alone what was fetched in the last two hours. It does not touch a record
+in a folder you named with `--record`, nor the results of a replay.
 
 **When something was missing.** A reviewer that could not judge something says what it lacked: a file, the
 previous version, what the change is meant to do, something that has to be run. The result names up to five of
 these things below the findings. Nobody acts on it yet.
 
-A record that ends in `.unfinished` is from a review that still runs, or was killed. Then what it cost is not known. On Windows
-that is so also for a pull request, when its command is killed, such as in the Task Manager: the review ends with
-it. On other systems the review notices that, stops and still writes its record. Ctrl+C is no such end.
+A record that ends in `.unfinished` is from a review that still runs, or was killed. It holds only what the review
+cost until then, without a request that was under way. When the command for a pull request is killed, such as in the
+Task Manager, the review in its other process notices that, stops and still writes a whole record. Ctrl+C is no such
+end: every review writes its record then.
 
 On Windows nobody else can read the records and the fetched code only because the folder lies in your profile. If
 you set `XDG_STATE_HOME` to a folder directly on a drive, other accounts can read and change what is in it.
@@ -85,6 +113,16 @@ node <this repository>/review/src/cli.ts review --pull-request <link>
 
 The link is to a pull request on GitHub or a merge request on GitLab. Both tokens go to the address in
 `VIZZORI_HOST_URL` and nowhere else: a link to another host is refused.
+
+**In the network of a company** these variables of Node.js show the way out, and git goes the same way when it
+fetches the code. It reads no settings of its own, so `http.proxy` of git has no say.
+
+```bash
+export NODE_USE_ENV_PROXY=1                     # without it the next two are passed over
+export HTTPS_PROXY=http://proxy.example.com:3128
+export NO_PROXY=gitlab.example.com              # names of hosts, without ports
+export NODE_EXTRA_CA_CERTS=/etc/company-ca.pem  # beside the certificates everybody knows
+```
 
 **The keys are apart.** The command starts two processes. One reads the code and asks the model, and does not
 get the key that writes. The other one writes the message, and gets neither the key that reads nor the one for
@@ -154,7 +192,8 @@ node <this repository>/review/src/cli.ts review publish --pull-request <link> --
 ```
 
 The code is fetched into `~/.local/state/vizzori/code`, as data: nothing is checked out and nothing in it is
-run. The next review of the same pull request writes over its own message, and touches no other comment.
+run. The first time the whole repository comes. That may take 30 minutes; for a large one set
+`VIZZORI_FETCH_MINUTES`. Reviews of one project fetch one after the other. The next review of the same pull request writes over its own message, and touches no other comment.
 
 ## Change how it reviews
 

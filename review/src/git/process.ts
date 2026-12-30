@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { Outside } from "./remote/outside.ts";
 
 /**
  * "No file", for a setting that names a file git opens. It is not for one that names a folder: on
@@ -8,6 +9,9 @@ import { spawn } from "node:child_process";
 export const NO_FILE = "/dev/null";
 
 const MAX_ERROR_BYTES = 4_096;
+
+/** So long git has to end the programs it started itself, and to remove its locks. */
+const GRACE_MS = 3_000;
 
 /** Git did something it should not have. The code is for programs, the message for people. */
 export class GitFailure extends Error {
@@ -25,6 +29,7 @@ export interface GitProgram {
   readonly searchPath: string;
   /** One call that takes longer is stopped. */
   readonly timeLimitMs: number;
+  readonly outside: Outside;
 }
 
 export interface GitCall {
@@ -36,6 +41,8 @@ export interface GitCall {
   readonly maxBytes: number;
   /** Settings nobody else may see. Arguments are visible to everybody on this computer. */
   readonly secretSettings?: Readonly<Record<string, string>>;
+  /** Hosts it reaches without a proxy. Git has no setting for them, only a variable. */
+  readonly noProxy?: string;
 }
 
 export type GitAnswer =
@@ -58,6 +65,7 @@ export type GitAnswer =
 export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
   signal.throwIfAborted();
   const timeout = AbortSignal.timeout(call.program.timeLimitMs);
+  const end = AbortSignal.any([signal, timeout]);
   const child = spawn("git", call.args, {
     cwd: call.folder,
     env: {
@@ -70,10 +78,11 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
       GIT_NO_REPLACE_OBJECTS: "1",
       GIT_OPTIONAL_LOCKS: "0",
       GIT_TERMINAL_PROMPT: "0",
+      ...(call.noProxy === undefined ? {} : { no_proxy: call.noProxy }),
       ...asVariables(call.secretSettings ?? {}),
     },
-    killSignal: "SIGKILL",
-    signal: AbortSignal.any([signal, timeout]),
+    // On Windows a step of a review has no window, and there each git would open one.
+    windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -81,6 +90,22 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
     const out: Buffer[] = [];
     let size = 0;
     let err = "";
+    let ended = false;
+    // Not when its output is closed: a program that git left behind may hold that for long.
+    const stopped = (): void => {
+      if (signal.aborted) reject(signal.reason);
+      else resolve({ kind: "too slow" });
+    };
+    const stop = (): void => {
+      if (ended) return stopped();
+      child.kill("SIGTERM");
+      setTimeout(() => child.kill("SIGKILL"), GRACE_MS).unref();
+    };
+    end.addEventListener("abort", stop, { once: true });
+    child.on("exit", () => {
+      ended = true;
+      if (end.aborted) stopped();
+    });
     child.stdout.on("data", (chunk: Buffer) => {
       out.push(chunk);
       size += chunk.length;
@@ -95,11 +120,11 @@ export function runGit(call: GitCall, signal: AbortSignal): Promise<GitAnswer> {
       if (err.length < MAX_ERROR_BYTES) err += chunk.toString("utf8");
     });
     child.on("error", (failure) => {
-      if (signal.aborted) reject(signal.reason);
-      else if (timeout.aborted) resolve({ kind: "too slow" });
-      else reject(new GitFailure("git did not start", failure.message));
+      end.removeEventListener("abort", stop);
+      reject(new GitFailure("git did not start", failure.message));
     });
     child.on("close", (exit, killedBy) => {
+      end.removeEventListener("abort", stop);
       if (exit === null)
         reject(new GitFailure("git failed", `stopped by ${killedBy}`));
       else

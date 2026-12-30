@@ -19,19 +19,23 @@ repository holds code, one folder per program. Today there is one: `review/`.
 ```bash
 cd review
 npm ci
-npm run gate   # format, lint, types, tests, build: the same command CI runs
+npm run gate   # format, lint, types, build, tests: the same command CI runs
 ```
 
-The tests of the journal need a real Postgres. Without one they are skipped, so a green gate on a
-laptop says nothing about them. CI has one. To have one here:
+It needs Node.js 22.23.3 and Git 2.45, or newer ones.
+
+The tests of the journal need a real Postgres. Without one they are skipped, and a green gate on a
+laptop says nothing about them. Its last line begins with `NOT CHECKED` then, and says how many tests
+were skipped and why. CI has a database, and is red without one. To have one here:
 
 ```bash
 docker run -d --rm --name vizzori-test-db -e POSTGRES_PASSWORD=test-only -p 127.0.0.1:55432:5432 postgres:16-alpine
 export VIZZORI_TEST_DATABASE_URL=postgres://postgres:test-only@127.0.0.1:55432/postgres
 ```
 
-On Windows the gate runs, too. It skips the few tests of what is not there (Ctrl+C from a program, a
-script in place of git, the mode of a file), and each says so in its name. All of it, from the root in Git Bash:
+On Windows the gate runs, too. It skips the few tests of what is not there (a script in place of git, the
+mode of a file), and each says so in its name. From PowerShell it also presses Ctrl+C; some shells, such as Git
+Bash, may tell all programs to ignore that, and then these tests are skipped, too. All of it, from the root in Git Bash:
 
 ```bash
 MSYS_NO_PATHCONV=1 docker run --rm --init -v "$(pwd -W):/from:ro" \

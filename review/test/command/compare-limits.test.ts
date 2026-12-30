@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, inject, test, vi } from "vitest";
 import type { StubStep } from "../model/stub.ts";
 import { findings } from "./command.ts";
+import { pressCtrlC } from "./ctrl-c.ts";
 import {
   about,
   oldPullRequest,
@@ -10,7 +11,6 @@ import {
   same,
   SECRET,
 } from "./replay-desk.ts";
-import { WINDOWS } from "../windows.ts";
 
 const two = () => [
   oldPullRequest("apples").entry,
@@ -188,8 +188,8 @@ describe("REVIEW-FAIL-LOUD: what was not compared is not counted as missed", () 
     expect(desk.run.requests()).toHaveLength(3);
   });
 
-  test.skipIf(WINDOWS)(
-    "Ctrl+C ends the comparing, too (not on Windows: no program can press Ctrl+C there)",
+  test.skipIf(!inject("hearsCtrlC"))(
+    "Ctrl+C ends the comparing, too (not where the tests were told to ignore it)",
     async () => {
       const desk = await replayDesk(
         [...both, { kind: "nothing", then: "silence" }, same("yes")],
@@ -201,7 +201,7 @@ describe("REVIEW-FAIL-LOUD: what was not compared is not counted as missed", () 
         10_000,
       );
 
-      running.kill("SIGINT");
+      await pressCtrlC(running);
 
       const { code, out, err } = await ended;
       expect(code).toBe(1);

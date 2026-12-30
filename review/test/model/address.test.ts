@@ -66,6 +66,33 @@ test.each(wrong)(
   },
 );
 
+test.each([
+  "https://sluice.example.com",
+  "http://localhost:4010",
+  "http://sluice.localhost",
+  "http://127.1:4010",
+  "http://[::1]:4010",
+])("%s is safe on its way", (url) => {
+  expect(readModelAddress({ ...KEY, VIZZORI_MODEL_URL: url }).ok).toBe(true);
+});
+
+test.each([
+  "http://sluice.example.com",
+  "http://localhost.example.com",
+  "http://127.0.0.1.example.com",
+  "http://10.0.0.7:4010",
+])("%s can be read on the way, so a person has to allow it", (url) => {
+  const environment = { ...KEY, VIZZORI_MODEL_URL: url };
+
+  expect(readModelAddress(environment)).toMatchObject({
+    ok: false,
+    problem: expect.stringContaining("VIZZORI_ALLOW_HTTP=1"),
+  });
+  expect(readModelAddress({ ...environment, VIZZORI_ALLOW_HTTP: "1" }).ok).toBe(
+    true,
+  );
+});
+
 test("ARCH-KEYS-SPLIT: a key prints as [key] wherever it ends up", () => {
   const run = { address: { key: new Key("secret-pass") } };
 

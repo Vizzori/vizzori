@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, inject, test, vi } from "vitest";
 import { PAUSE_OF_AN_HOUR, type StubStep } from "../model/stub.ts";
 import {
   branchOf,
@@ -11,7 +11,7 @@ import {
   verdict,
   type Desk,
 } from "./command.ts";
-import { WINDOWS } from "../windows.ts";
+import { pressCtrlC } from "./ctrl-c.ts";
 
 const OTHER = { ...DIVISION, problem: "Other words.", severity: "medium" };
 const THIRD = { ...DIVISION, problem: "Third words.", severity: "low" };
@@ -354,8 +354,8 @@ describe("REVIEW-LIMITS: the second agent spends from the limits of the review",
     },
   );
 
-  test.skipIf(WINDOWS)(
-    "Ctrl+C ends the review, even when a finding is confirmed already (not on Windows: no program can press Ctrl+C there)",
+  test.skipIf(!inject("hearsCtrlC"))(
+    "Ctrl+C ends the review, even when a finding is confirmed already (not where the tests were told to ignore it)",
     async () => {
       const desk = await deskWith([
         findings(DIVISION, OTHER, THIRD),
@@ -368,7 +368,7 @@ describe("REVIEW-LIMITS: the second agent spends from the limits of the review",
         10_000,
       );
 
-      running.kill("SIGINT");
+      await pressCtrlC(running);
 
       const end = await ended;
       expect(end).toMatchObject({ code: 1, out: "" });
