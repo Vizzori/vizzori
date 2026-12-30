@@ -86,10 +86,12 @@ export function reviewWithoutMessage(
       }
       const { head, base, settings, skipped } = collected;
       const { mistake, wishes } = settings;
+      const all = settings.reviewers.map(({ definition }) => definition);
       from = {
         language: wishes.language,
         mistake,
-        reviewers: settings.reviewers.map(({ definition }) => definition.id),
+        reviewers: all.map(({ id }) => id),
+        off: all.filter(({ mode }) => mode === "off").map(({ id }) => id),
       };
       if (mistake !== undefined) tell(olderSettings(mistake));
       if (collected.fromFork)

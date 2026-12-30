@@ -33,6 +33,8 @@ export interface Outcome extends Pick<Telling, "settings" | "about"> {
 export interface ToSay extends Outcome, Pick<Telling, "ownCheck" | "mistake"> {
   /** The names of all reviewers in the settings. Nothing when nobody has read these. */
   readonly reviewers: readonly string[] | undefined;
+  /** The names of those among them that are off. */
+  readonly off: readonly string[] | undefined;
 }
 
 export interface Next {
@@ -51,7 +53,7 @@ interface ToTell {
 
 /** What the message says next, on top of what it says now. Nothing when it must stay as it is. */
 export async function join(
-  { result, withheld, renamedSince, reviewers, ...telling }: ToSay,
+  { result, withheld, renamedSince, reviewers, off, ...telling }: ToSay,
   seen: Found | undefined,
   { place, key, signs }: Pick<WriteAccess, "place" | "key" | "signs">,
   words: Words,
@@ -71,14 +73,20 @@ export async function join(
   const whereNow = await renamedSince(askedFor(memory.shown, result));
   const compare = (shown: readonly Shown[]) =>
     compareWithShown(shown, result, whereNow);
-  const there = reviewers && new Set(reviewers);
+  const areOff = new Set(off);
+  const there =
+    reviewers && new Set(reviewers.filter((name) => !areOff.has(name)));
   const {
     news,
     shown: all,
     gone,
   } = there === undefined
     ? { ...compare(memory.shown), gone: undefined }
-    : withoutGone(compare(saidByThoseThere(memory.shown, there)), there);
+    : withoutGone(
+        compare(saidByThoseThere(memory.shown, there)),
+        there,
+        areOff,
+      );
   // The first message is a mail by itself. And when nobody knows what people have seen, nobody can say
   // what is new to them.
   const isTold = seen === undefined || isLost;

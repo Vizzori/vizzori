@@ -186,13 +186,20 @@ const ENGLISH = {
   forgotten: (number: number): string =>
     `There is no room left to remember ${count(number, "earlier finding")}. Should one be found again, it comes as new.`,
   /** They never look again, so nobody could say of these findings that they are gone. */
-  gone: ({ reviewers, findings }: Gone): string => {
-    const names = reviewers.map((name) => `\`${name}\``).join(", ");
-    const [who, they] =
-      reviewers.length === 1
-        ? [`The reviewer ${names} is`, "it"]
-        : [`The reviewers ${names} are`, "they"];
-    return `${who} not in the settings any more. ${count(findings, "finding")} that only ${they} had found left this list.`;
+  gone: ({ off, removed, findings }: Gone): string => {
+    const say = (names: readonly string[], what: string): readonly string[] => {
+      const all = names.map((name) => `\`${name}\``).join(", ");
+      if (names.length === 0) return [];
+      return names.length === 1
+        ? [`The reviewer ${all} is ${what}.`]
+        : [`The reviewers ${all} are ${what}.`];
+    };
+    const they = off.length + removed.length === 1 ? "it" : "they";
+    return [
+      ...say(off, "off"),
+      ...say(removed, "not in the settings any more"),
+      `${count(findings, "finding")} that only ${they} had found left this list.`,
+    ].join(" ");
   },
   withheld: (number: number): string =>
     `${count(number, "finding")} did not pass the last check. ${number === 1 ? "It is" : "They are"} only in the record.`,

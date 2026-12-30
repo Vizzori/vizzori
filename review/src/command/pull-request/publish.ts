@@ -64,6 +64,7 @@ export async function publish(
         ownCheck,
         mistake: source.mistake,
         reviewers: source.reviewers,
+        off: source.off,
       },
       host.access,
       patience,

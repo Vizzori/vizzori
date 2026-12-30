@@ -2,13 +2,16 @@ import type { News, Shown } from "./shown.ts";
 
 /** What left the message together with those who had found it. */
 export interface Gone {
-  readonly reviewers: readonly string[];
+  /** Those that the settings turn off. */
+  readonly off: readonly string[];
+  /** Those that are not in the settings any more. */
+  readonly removed: readonly string[];
   readonly findings: number;
 }
 
 type Named = Pick<Shown, "by">;
 
-/** Only the reviewers in the settings have a say about what they found together with others. */
+/** Only the reviewers that are on have a say about what they found together with others. */
 export const saidByThoseThere = (
   shown: readonly Shown[],
   there: ReadonlySet<string>,
@@ -20,12 +23,13 @@ export const saidByThoseThere = (
   });
 
 /**
- * Takes out what only reviewers found that are not in the settings any more. They never look again, so
- * nobody could ever say that it is not there any more.
+ * Takes out what only reviewers found that are off or not in the settings any more. They do not look
+ * again, so nobody could say that it is not there any more. One that is turned on again finds it anew.
  */
 export function withoutGone(
   { news, shown }: { readonly news: News; readonly shown: readonly Shown[] },
   there: ReadonlySet<string>,
+  off: ReadonlySet<string>,
 ): {
   readonly news: News;
   readonly shown: readonly Shown[];
@@ -36,11 +40,13 @@ export function withoutGone(
     by.length > 0 && !by.some((name) => there.has(name));
   const stays = (one: Named): boolean => !isGone(one);
   const left = shown.filter(isGone);
+  const names = [...new Set(left.flatMap(({ by }) => by))];
   return {
     news: { ...news, earlier: news.earlier.filter(stays) },
     shown: shown.filter(stays),
     gone: {
-      reviewers: [...new Set(left.flatMap(({ by }) => by))],
+      off: names.filter((name) => off.has(name)),
+      removed: names.filter((name) => !off.has(name)),
       findings: left.length,
     },
   };

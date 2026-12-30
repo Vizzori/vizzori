@@ -57,6 +57,8 @@ against the code again, and what looks like a key is cut out.
   --settings-problem <text>  why older settings were used
   --reviewers <names>     all reviewers in the settings, with commas between them.
                           What only others had found leaves the message
+  --reviewers-off <names>  those among them that are off. What only they had
+                          found leaves the message, too
   --check                 write nothing, only see whether the comments can be
                           read, and whether the token may write one, as far as
                           the code host says so
@@ -239,6 +241,7 @@ function readPublish(args: readonly string[]): Options {
       language: { type: "string" },
       "settings-problem": { type: "string" },
       reviewers: { type: "string" },
+      "reviewers-off": { type: "string" },
     },
   });
   const { "pull-request": link, check, record, reason } = values;
@@ -257,9 +260,14 @@ function readPublish(args: readonly string[]): Options {
     return wrong(`--language must be ${LANGUAGE.called}`);
   const mistake = values["settings-problem"];
   const reviewers = values.reviewers?.split(",");
-  if (reviewers?.every((name) => NAME.holds(name)) === false)
-    return wrong("--reviewers needs names with commas between them");
-  const from: FromSettings = { language, mistake, reviewers };
+  const off = values["reviewers-off"]?.split(",");
+  if (![...(reviewers ?? []), ...(off ?? [])].every((name) => NAME.holds(name)))
+    return wrong(
+      "--reviewers and --reviewers-off need names with commas between them",
+    );
+  if (off?.every((name) => reviewers?.includes(name)) === false)
+    return wrong("--reviewers-off needs names that --reviewers has as well");
+  const from: FromSettings = { language, mistake, reviewers, off };
   const publish = (source: MessageSource): Options => ({
     kind: "publish",
     link,

@@ -376,7 +376,8 @@ test("RULES-REVIEWERS: a reviewer that is off says nothing about what it found b
 
   const message = desk.message();
   expect(message).toContain("Nothing was reviewed.");
-  expect(message).toContain(DIVISION.problem);
+  expect(message).toContain("The reviewer `bugs` is off.");
+  expect(message).not.toContain(DIVISION.problem);
   expect(message).not.toMatch(/found again/i);
 });
 

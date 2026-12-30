@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
 import {
@@ -8,6 +10,7 @@ import {
   branchOf,
   deskWith,
   DIVISION,
+  emptyFolder,
   findings,
   recordNamedIn,
   start,
@@ -216,10 +219,80 @@ test("RULES-REVIEWERS: a finding of two reviewers stays until neither of them fi
 });
 
 /** Somebody takes the second reviewer out of the settings of the main branch. */
+const BUGS_OFF =
+  "The reviewer `bugs` is off. 1 finding that only it had found left this list.";
+
 function removeSecond({ repository }: PullRequestDesk): void {
   repository.write({ ".vizzori/review.yaml": "reviewers:\n  bugs: {}\n" });
   repository.commit();
 }
+
+test("RULES-REVIEWERS: what only a reviewer of the release found leaves the message when the repository turns it off, and is new when it is on again", async () => {
+  const desk = await pullRequestDesk("GitLab", [
+    ...[findings(DIVISION), YES],
+    ...[findings(DIVISION), YES],
+  ]);
+  const turn = (mode: string): void => {
+    desk.repository.write({
+      ".vizzori/review.yaml": `reviewers:\n  bugs: { mode: ${mode} }\n`,
+    });
+    desk.repository.commit();
+  };
+  await desk.review();
+  expect(listedIn(desk.message())).toHaveLength(1);
+  turn("off");
+
+  const { code, err } = await desk.review();
+
+  expect(code).toBe(0);
+  expect(unbroken(desk.message())).toContain(BUGS_OFF);
+  expect(err).toContain(BUGS_OFF);
+  expect(listedIn(desk.message())).toEqual([]);
+
+  await desk.review();
+  expect(desk.message()).not.toContain("left this list");
+
+  turn("on");
+  await desk.review();
+  // Nothing in the message says that anybody heard of it before.
+  expect(desk.message()).toContain("**vizzori: 1 finding.**");
+  expect(desk.message()).not.toContain("first shown");
+  expect(listedIn(desk.message())).toHaveLength(1);
+});
+
+test("RULES-REVIEWERS: what only a reviewer found that the service turned off leaves the message, and what others found stays", async () => {
+  const other = { ...DIVISION, kind: "error-handling", problem: "Too bad." };
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [
+      ...[findings(DIVISION), YES],
+      ...[findings(other), YES],
+      ...[findings(other), YES],
+    ],
+    withTwo(),
+  );
+  await desk.review(...BUGS);
+  await desk.review(...SECOND);
+  expect(listedIn(desk.message())).toHaveLength(2);
+  const file = join(emptyFolder(), "service.yaml");
+  writeFileSync(
+    file,
+    `reviewers:
+  bugs: { mode: off }
+  second: { uses: bugs, model: anthropic/claude-opus-5-6 }
+`,
+  );
+
+  await start(["review", "--pull-request", desk.host.link], {
+    folder: desk.folder,
+    environment: { ...desk.environment, VIZZORI_SERVICE_SETTINGS: file },
+  }).ended;
+
+  expect(unbroken(desk.message())).toContain(BUGS_OFF);
+  expect(listedIn(desk.message()).map(({ box }) => box)).toEqual([
+    expect.stringContaining(other.problem),
+  ]);
+});
 
 test.each(HOSTS)(
   "RULES-REVIEWERS: what only a reviewer found that is not in the settings any more leaves the message, which says so, on %s",

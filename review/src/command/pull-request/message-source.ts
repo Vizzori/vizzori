@@ -45,12 +45,15 @@ export interface FromSettings {
   readonly mistake: string | undefined;
   /** The names of all of them, also of those that are off. */
   readonly reviewers: readonly string[] | undefined;
+  /** The names of those that are off. */
+  readonly off: readonly string[] | undefined;
 }
 
 export const NO_SETTINGS: FromSettings = {
   language: undefined,
   mistake: undefined,
   reviewers: undefined,
+  off: undefined,
 };
 
 interface AboutCommit {
@@ -84,6 +87,7 @@ const FROM_SETTINGS: Shape<FromSettings> = {
   language: maybe(LANGUAGE),
   mistake: maybe(TEXT),
   reviewers: maybe(listOf(NAME)),
+  off: maybe(listOf(NAME)),
 };
 const ABOUT_COMMIT: Shape<AboutCommit> = {
   commit: COMMIT,
@@ -116,12 +120,13 @@ export const BEGAN: Check<Began> = atLeast({
 
 /** The options of `vizzori review publish` that say the same. */
 export function optionsFor(source: MessageSource): readonly string[] {
-  const { language, mistake, reviewers } = source;
+  const { language, mistake, reviewers, off = [] } = source;
   return [
     ...aboutWhat(source),
     ...(language === undefined ? [] : [`--language=${language}`]),
     ...(mistake === undefined ? [] : [`--settings-problem=${mistake}`]),
     ...(reviewers === undefined ? [] : [`--reviewers=${reviewers.join(",")}`]),
+    ...(off.length === 0 ? [] : [`--reviewers-off=${off.join(",")}`]),
   ];
 }
 
