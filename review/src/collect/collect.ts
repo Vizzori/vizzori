@@ -76,7 +76,8 @@ export async function collect(
     );
     return who.ok && ACCOUNT.holds(who.value) ? who.value : undefined;
   };
-  for (const pause of PAUSES_MS) {
+  // Somebody may push while the code comes, too. So it is read again, and not for ever.
+  for (const pause of [0, ...patience.pauses.gitBehind]) {
     await wait(pause, undefined, { signal }).catch(() => {
       // Only a stop ends the pause early, and the next request says so.
     });
@@ -130,11 +131,5 @@ export async function collect(
   }
   return missing({ kind: "head gone" });
 }
-
-/**
- * Before each time that the pull request is read. Somebody may push while the code comes, and a host
- * may know of a push before its git does. So it is read again, and not for ever.
- */
-const PAUSES_MS = [0, 3_000, 9_000];
 
 const missing = (why: NotCollected): Collected => ({ ok: false, why });

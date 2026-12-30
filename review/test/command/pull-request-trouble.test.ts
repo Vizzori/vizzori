@@ -274,18 +274,25 @@ describe.each(HOSTS)("%s: a push while the code is fetched", (name) => {
     const { headRef } = DIALECTS[name];
     const after = desk.push({ "src/more.ts": "export const more = 1;\n" });
     repository.git("update-ref", headRef, before);
-    let isKnown = false;
+    const readAt: number[] = [];
     host.trouble = ({ token, path }) => {
-      if (token !== READ_TOKEN || !path.endsWith("/12") || isKnown)
-        return undefined;
-      isKnown = true;
-      setTimeout(() => repository.git("update-ref", headRef, after), 5_000);
+      if (token !== READ_TOKEN || !path.endsWith("/12")) return undefined;
+      readAt.push(performance.now());
+      // Git has it only when the pull request is read for the last time.
+      if (readAt.length === 3) repository.git("update-ref", headRef, after);
       return undefined;
     };
 
-    const { code } = await desk.review();
+    // A twentieth of the pauses: 150 and 450 milliseconds.
+    const { code } = await start(["review", "--pull-request", host.link], {
+      folder: desk.folder,
+      environment: { ...desk.environment, VIZZORI_PAUSE_PERCENT: "5" },
+    }).ended;
 
     expect(code).toBe(0);
+    const [first = 0, second = 0, third = 0] = readAt;
+    expect(second - first).toBeGreaterThanOrEqual(150);
+    expect(third - second).toBeGreaterThanOrEqual(450);
     expect(desk.run.requests()).toHaveLength(2);
     expect(desk.message()).toContain(`commit \`${after}\``);
   });

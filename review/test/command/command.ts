@@ -12,6 +12,9 @@ import { PATIENCE_MS } from "../patience.ts";
 
 const CLI = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
 
+/** The command waits a hundredth of what it waits elsewhere before it asks something again. */
+export const HURRIED = { VIZZORI_PAUSE_PERCENT: "1" };
+
 export interface Ended {
   readonly code: number | null;
   readonly out: string;
@@ -36,10 +39,13 @@ export function start(
   const { hear } = where;
   const child = spawn(process.execPath, [CLI, ...args], {
     cwd: where.folder,
-    env: { PATH: process.env["PATH"] ?? "", ...where.environment },
+    env: {
+      PATH: process.env["PATH"] ?? "",
+      ...HURRIED,
+      ...where.environment,
+    },
     stdio: ["ignore", "pipe", "pipe", ...(hear ? ["ipc" as const] : [])],
-    // Longer than a review waits for a host whose git is behind, also on a busy computer.
-    timeout: Math.max(PATIENCE_MS, 50_000),
+    timeout: PATIENCE_MS,
     // On Windows this gives it a console of its own. Ctrl+C there must not reach the tests.
     windowsHide: true,
   });

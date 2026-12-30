@@ -1,5 +1,6 @@
 import { ALLOW_HTTP, type Environment } from "../../access/access.ts";
 import { readHostAccess, readWriteAccess } from "../../host/address.ts";
+import { PAUSE_PERCENT } from "../../pause/own.ts";
 import { runStage, StageKilled, type StageEnd } from "../../stage/stage.ts";
 import { gitOf, type Answer, type Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
@@ -33,6 +34,7 @@ const FOR_EVERY_STEP = [
   "no_proxy",
   "VIZZORI_HOST_URL",
   "VIZZORI_FETCH_MINUTES",
+  PAUSE_PERCENT,
   ALLOW_HTTP,
   SERVICE_SETTINGS,
 ];

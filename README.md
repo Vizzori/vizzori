@@ -206,7 +206,8 @@ does not know what was shown before, and shows all it finds. The same happens af
 
 **When a review breaks,** the message says that it did not happen for this commit, and why, also when the code
 could not be fetched or the process was killed. After a push, the git of a code host may be some seconds behind.
-The command waits for it up to twelve seconds, and then says that there was no review. Before the commit is known, only the terminal says it.
+The command waits for it up to twelve seconds, and then says that there was no review. With `VIZZORI_PAUSE_PERCENT=200`
+it waits twice as long, here and wherever it asks once more by itself. Before the commit is known, only the terminal says it.
 
 **When a pull request changes the check** that would have caught a mistake in it, the message says
 **Changed the check** below the findings and names the files, for a person to look at. These are the settings of

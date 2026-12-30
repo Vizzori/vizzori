@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
   divides,
   emptyFolder,
+  HURRIED,
   start,
   type Ended,
   type Files,
@@ -51,6 +52,7 @@ export async function pullRequestDesk(
   const state = emptyFolder();
   const folder = emptyFolder();
   const environment = {
+    ...HURRIED,
     VIZZORI_MODEL_URL: run.url,
     VIZZORI_MODEL_TOKEN: TOKEN,
     VIZZORI_HOST_URL: host.url,

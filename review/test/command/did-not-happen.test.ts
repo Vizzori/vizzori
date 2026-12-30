@@ -133,7 +133,12 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
 
     const { ended } = start(["review", ...BRANCHES, "--time-limit", "2"], {
       folder: repository.folder,
-      environment: { ...environment, VIZZORI_MODEL_URL: "http://127.0.0.1:9" },
+      environment: {
+        ...environment,
+        VIZZORI_MODEL_URL: "http://127.0.0.1:9",
+        // The first pause is longer than what is left, so nobody waits for it.
+        VIZZORI_PAUSE_PERCENT: "100",
+      },
     });
 
     expect(whyNot(await ended)).toMatch("the model did not answer");

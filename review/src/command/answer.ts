@@ -5,6 +5,7 @@ import type { Patience } from "../host/request.ts";
 import { readModelAddress } from "../model/address.ts";
 import type { ModelConnection } from "../model/ask.ts";
 import type { ModelTable } from "../model/prices.ts";
+import { readOwnPauses, type OwnPauses } from "../pause/own.ts";
 import type { OnPause } from "../pause/pause.ts";
 
 /** What the command says, and the exit code it says it with. */
@@ -50,18 +51,32 @@ export function gitOf({ environment, folder }: Surroundings): GitProgram {
   };
 }
 
-export const patienceOf = ({ cancel, onPause }: Surroundings): Patience => ({
+export const patienceOf = ({
+  cancel,
+  onPause,
+  environment,
+}: Surroundings): Patience => ({
   signal: cancel,
   onPause,
+  pauses: pausesIn(environment),
 });
 
+function pausesIn(environment: Surroundings["environment"]): OwnPauses {
+  const read = readOwnPauses(environment);
+  // The command refuses a wrong one before it gets here.
+  if (!read.ok) throw new Error(read.problem);
+  return read.value;
+}
+
 /** How long we bear with a model. */
-const PATIENCE: Omit<ModelConnection, "address" | "models" | "onPause"> = {
+const PATIENCE: Pick<
+  ModelConnection,
+  "attempts" | "paidAttempts" | "silenceLimitMs"
+> = {
   // With pauses of 3, 6, 12 seconds and so on, an overloaded model has more than six minutes to
   // recover. A review of 15 minutes that began later than that would hardly come to its end.
   attempts: 8,
   paidAttempts: 4,
-  firstPauseMs: 3_000,
   // The provider sends a sign of life every half a minute while the model thinks.
   silenceLimitMs: 120_000,
 };
@@ -76,7 +91,13 @@ export function connectionOf(
   return read.ok
     ? {
         ok: true,
-        connection: { ...PATIENCE, onPause, models, address: read.address },
+        connection: {
+          ...PATIENCE,
+          firstPauseMs: pausesIn(environment).model,
+          onPause,
+          models,
+          address: read.address,
+        },
       }
     : read;
 }

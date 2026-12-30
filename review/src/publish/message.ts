@@ -191,15 +191,12 @@ export async function writeMessage(
       };
 }
 
-/** Before each look. A host may need a moment until its list has what it took. */
-const PAUSES_MS = [0, 1_000, 3_000];
-
 /** Nothing when none comes from our account, although one was written. */
 async function findWritten(
   messages: Messages,
   patience: Patience,
 ): Promise<HostAnswer<Found | undefined>> {
-  for (const pause of PAUSES_MS) {
+  for (const pause of [0, ...patience.pauses.listBehind]) {
     await wait(pause, undefined, { signal: patience.signal }).catch(() => {
       // Only a stop ends the pause early, and the next request says so.
     });

@@ -1,5 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 import type { Key } from "../access/access.ts";
+import type { OwnPauses } from "../pause/own.ts";
 import { pauseFor, readRetryAfter, type OnPause } from "../pause/pause.ts";
 import {
   atLeast,
@@ -9,7 +10,6 @@ import {
 } from "../shape/shape.ts";
 
 const TIME_LIMIT_MS = 30_000;
-const PAUSES_MS = [1_000, 3_000];
 /** For a host that gets too many requests, and does not say how long to wait. GitHub wants a minute. */
 const UNKNOWN_PAUSE_MS = 60_000;
 const MIN_PAUSE_MS = 1_000;
@@ -229,6 +229,7 @@ function reasonOf(status: number): Refusal["reason"] {
 export interface Patience {
   readonly signal: AbortSignal;
   readonly onPause: OnPause;
+  readonly pauses: OwnPauses;
 }
 
 /**
@@ -237,9 +238,9 @@ export interface Patience {
  */
 export async function patiently<T>(
   work: () => Promise<HostAnswer<T>>,
-  { signal, onPause }: Patience,
+  { signal, onPause, pauses: own }: Patience,
 ): Promise<HostAnswer<T>> {
-  const pauses = PAUSES_MS.values();
+  const pauses = own.noAnswer.values();
   let askedMs = 0;
   let waitedMs = 0;
   for (;;) {

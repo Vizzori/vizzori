@@ -1,3 +1,4 @@
+import { readOwnPauses } from "../pause/own.ts";
 import { readFetchLimit } from "../git/remote/outside.ts";
 import { gitProblem } from "../git/version/version.ts";
 import {
@@ -24,14 +25,14 @@ export async function answerTo(
   if (read.kind === "help") return { code: 0, out: USAGE };
   if (read.kind === "wrong") return misunderstood(read.problem, USAGE);
   const { folder, cancel, environment } = surroundings;
-  const limit = readFetchLimit(environment);
-  if (!limit.ok) return withoutGit(read.kind, limit.problem);
+  for (const one of [readFetchLimit(environment), readOwnPauses(environment)])
+    if (!one.ok) return cannot(read.kind, one.problem);
   const program = gitOf(surroundings);
   // An old one fails in the middle, and what it says misleads.
   const problem = needsGit(read)
     ? await gitProblem({ folder, program }, cancel)
     : undefined;
-  if (problem !== undefined) return withoutGit(read.kind, problem);
+  if (problem !== undefined) return cannot(read.kind, problem);
   switch (read.kind) {
     case "review":
       return reviewBranch(read.branches, read.options, surroundings);
@@ -57,7 +58,7 @@ const needsGit = (read: Options): boolean =>
   read.kind !== "check" &&
   !(read.kind === "publish" && read.source.kind === "reason");
 
-function withoutGit(kind: Options["kind"], problem: string): Answer {
+function cannot(kind: Options["kind"], problem: string): Answer {
   return kind === "review" || kind === "review of a pull request"
     ? didNotHappen(problem)
     : { code: 1, err: `${problem}\n` };
