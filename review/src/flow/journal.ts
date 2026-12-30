@@ -78,7 +78,8 @@ export type Because = "flow" | "restart" | When;
 
 export type Stopped =
   | { readonly by: "a newer task" }
-  | { readonly by: "a person"; readonly name: string };
+  /** `person` is an id that says nothing about them. Whose it is can be deleted elsewhere. */
+  | { readonly by: "a person"; readonly person: string };
 
 export type End = "ok" | "partial" | "failed" | "stopped";
 
@@ -104,6 +105,24 @@ export interface Terms {
   readonly lists: Readonly<Record<string, readonly Item[]>>;
 }
 
+/** What is worked on, and what began it. */
+export interface Origin {
+  /** The code host, such as code.example. */
+  readonly host: string;
+  /** By the identifier the code host gives it, and not by its name. */
+  readonly repository: string;
+  /** What it is about in there, such as pull-42. */
+  readonly subject: string;
+  /** In which state, such as the hash of a commit. */
+  readonly version: string;
+  /** By the name of what looks for work, such as round. */
+  readonly trigger: string;
+  /** Who asked for it, when somebody did, as in `Stopped`. */
+  readonly person?: string;
+  /** Whose money it is. Without it: there are no teams yet. */
+  readonly team?: string;
+}
+
 /** Why something was not started. Entries stay for good, so a reason is only ever added. */
 export const WHY_NOT = [
   "no money",
@@ -127,7 +146,12 @@ export interface NotStarted {
 
 /** What was decided and what came out, in this order. Entries are only added. */
 export type Entry =
-  | { readonly kind: "begun"; readonly terms: Terms }
+  | {
+      readonly kind: "begun";
+      readonly terms: Terms;
+      /** Missing only in what is played: nobody works on anything there. */
+      readonly origin?: Origin;
+    }
   /** Written before the run is started. */
   | {
       readonly kind: "planned";

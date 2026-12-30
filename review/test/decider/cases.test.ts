@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   CASES,
+  PLAYED_PERSON,
   PLAYED_TERMS,
   playCase,
   standInFor,
@@ -354,6 +355,14 @@ collect/1: ok
 `);
   const poor = playCase(CASES["money-ends"]).journal;
   expect(drawGraph(poor)).toContain("verify.f3: not started, no money");
+});
+
+test("CORE-GRAPH: who stopped it is an id in the journal, and has a name where somebody knows it", () => {
+  const { journal, message } = playCase(CASES["person-stops-after-security"]);
+  expect(message.stopped).toEqual({ by: "a person", person: PLAYED_PERSON });
+  expect(drawGraph(journal)).toContain("stopped by a person,");
+  const names = new Map([[PLAYED_PERSON, "Ann"]]);
+  expect(drawGraph(journal, names)).toContain("stopped by Ann,");
 });
 
 test("CORE-GRAPH: the graph is there while the task is under way", () => {

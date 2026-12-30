@@ -4,6 +4,7 @@ import { lead, type Led } from "../../src/decider/lead.ts";
 import {
   begunBy,
   CASES,
+  PLAYED_PERSON,
   PLAYED_TERMS,
   playCase,
   standInFor,
@@ -109,7 +110,7 @@ const reasonsIn = (journal: readonly Entry[]): readonly string[] =>
     )
     .toSorted();
 
-const ANN: Stopped = { by: "a person", name: "Ann" };
+const ANN: Stopped = { by: "a person", person: PLAYED_PERSON };
 
 test.each(Object.entries<Case>(CASES))(
   "CORE-TRY: what was played is what happens: %s",

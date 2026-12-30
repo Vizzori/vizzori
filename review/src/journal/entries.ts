@@ -3,6 +3,7 @@ import {
   WHY_NOT,
   type Entry,
   type Handed,
+  type Origin,
   type Outcome,
   type Run,
   type Terms,
@@ -43,7 +44,20 @@ const RUN_NAME = written(
   /^[\w-]{1,64}(?:\.[\w-]{1,64}(?:\.\d{1,4})?)?\/[1-9]\d{0,5}$/,
 );
 const WORDS = written("a few plain words", /^[a-z][a-z ,-]{0,79}$/);
-const PERSON = written("the name of a person", /^[^\p{C}]{1,100}$/u);
+const PERSON = written("the id of a person", /^p-[0-9a-f]{32}$/);
+const HOST = written(
+  "the name of a code host",
+  /^(?=.{1,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$/,
+);
+const REPOSITORY = written(
+  "the identifier of a repository",
+  /^[0-9a-f-]{1,40}$/,
+);
+const SUBJECT = written(
+  "a word and a number, such as pull-42",
+  /^[a-z]{1,20}-\d{1,12}$/,
+);
+const VERSION = written("a hash", /^[0-9a-f]{1,64}$/);
 const SHA256 = written("a hash of 64 digits", /^[0-9a-f]{64}$/);
 
 const AMOUNT: Check<number> = {
@@ -153,12 +167,26 @@ const TERMS = objectOf<Terms>({
   ),
 });
 
+const ORIGIN = objectOf<Origin>({
+  host: HOST,
+  repository: REPOSITORY,
+  subject: SUBJECT,
+  version: VERSION,
+  trigger: NAME,
+  person: maybe(PERSON),
+  team: maybe(NAME),
+});
+
 type OfKind<Kind> = Extract<Entry, { readonly kind: Kind }>;
 
 const ENTRIES: {
   readonly [Kind in Entry["kind"]]: Check<OfKind<Kind>>;
 } = {
-  begun: objectOf<OfKind<"begun">>({ kind: oneOf(["begun"]), terms: TERMS }),
+  begun: objectOf<OfKind<"begun">>({
+    kind: oneOf(["begun"]),
+    terms: TERMS,
+    origin: maybe(ORIGIN),
+  }),
   planned: objectOf<OfKind<"planned">>({
     kind: oneOf(["planned"]),
     run: RUN,
@@ -195,7 +223,7 @@ const ENTRIES: {
     kind: oneOf(["stopped"]),
     stopped: anyOf(
       objectOf({ by: oneOf(["a newer task"]) }),
-      objectOf({ by: oneOf(["a person"]), name: PERSON }),
+      objectOf({ by: oneOf(["a person"]), person: PERSON }),
     ),
   }),
   closed: objectOf<OfKind<"closed">>({

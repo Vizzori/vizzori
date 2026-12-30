@@ -355,7 +355,7 @@ test("CORE-STOP: after a stop nothing starts but what is always done", () => {
   const flow = looking();
   const given = begun({ ...terms(["a", "b"]), atOnce: 1 });
   const journal = [...given, ...next(flow, given)];
-  const stopped = { by: "a person", name: "Ann" } as const;
+  const stopped = { by: "a person", person: "p-1" } as const;
   journal.push(...next(flow, journal, { kind: "stop", stopped }));
   journal.push(
     ...next(flow, journal, {

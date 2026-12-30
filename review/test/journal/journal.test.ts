@@ -5,19 +5,31 @@ import {
   PLAYED_TERMS,
   playCase,
 } from "../../src/decider/review/cases.ts";
-import type { Entry, Outcome } from "../../src/flow/journal.ts";
-import { journalOf, type Journal } from "../../src/journal/journal.ts";
+import type { Entry, Origin, Outcome } from "../../src/flow/journal.ts";
+import {
+  journalOf,
+  type Journal,
+  type Task,
+} from "../../src/journal/journal.ts";
 import {
   beginShift,
   Replaced,
   type Shift,
 } from "../../src/journal/postgres/shift.ts";
 import { makeDatabase, NO_POSTGRES, through, using } from "./test-database.ts";
+import { peopleOf } from "../../src/journal/people.ts";
 import { NoSession } from "../../src/journal/postgres/session.ts";
 import { poolerTo } from "./pooler.ts";
 import { wireTo } from "./wire.ts";
 
-const WORK = "code.example/shop#42@c0ffee";
+const WORK: Origin = {
+  host: "code.example",
+  repository: "4711",
+  subject: "pull-42",
+  version: "c0ffee",
+  trigger: "round",
+};
+const OTHER: Origin = { ...WORK, version: "decade" };
 
 interface Core {
   readonly shift: Shift;
@@ -57,6 +69,13 @@ const PLANNED: Entry = {
   because: "flow",
   limit: { microDollars: 0, timeMs: 1 },
 };
+const entriesOf = (task: Task | undefined): readonly Entry[] =>
+  (task?.entries ?? []).map(({ entry }) => entry);
+
+/** OTHER, by hand. */
+const ADDS_A_TASK = `insert into core.tasks (host, repository, subject, version, attempt)
+  values ('code.example', '4711', 'pull-42', 'decade', 1)`;
+
 const ended = (outcome: Outcome): Entry => ({
   kind: "ended",
   run: PLANNED.run,
@@ -68,9 +87,7 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     const { core } = await makeDatabase();
     const { journal } = await coreOn(core);
     const asked = await Promise.all(
-      [WORK, WORK, "code.example/shop#42@decade"].map((work) =>
-        journal.begin(work, PLAYED_TERMS),
-      ),
+      [WORK, WORK, OTHER].map((work) => journal.begin(work, PLAYED_TERMS)),
     );
     expect(asked.map(({ name }) => name)).toEqual(["T1", "T1", "T2"]);
     expect((await journal.open()).map(({ name }) => name)).toEqual([
@@ -89,8 +106,8 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
       const task = await journal.begin(WORK, terms);
       for (const entry of entries.slice(0, -1)) await task.write([entry]);
       const [open] = await journal.open();
-      expect(open?.entries).toEqual([
-        { kind: "begun", terms: { ...terms, task: "T1" } },
+      expect(entriesOf(open)).toEqual([
+        { kind: "begun", terms: { ...terms, task: "T1" }, origin: WORK },
         ...entries.slice(0, -1),
       ]);
       await task.write(entries.slice(-1));
@@ -110,13 +127,74 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
       other.write([{ kind: "closed", end: "failed" }]),
     ).rejects.toThrow("the journal of T1 goes on in another way");
     const [open] = await journal.open();
-    expect(open?.entries.slice(1)).toEqual([PLANNED]);
+    expect(entriesOf(open).slice(1)).toEqual([PLANNED]);
   });
 });
 
 /** As behind something that gives each transaction another connection to Postgres. */
 const losesTheRight = ({ shift }: Core): Promise<void> =>
   shift.do((database) => database.run("select pg_advisory_unlock_all()"));
+
+describe.skipIf(NO_POSTGRES)("fields of their own", () => {
+  test("ARCH-CORE-JOURNAL: the times of entries are read again, by one clock", async () => {
+    const { core } = await makeDatabase();
+    const { journal } = await coreOn(core);
+    const task = await journal.begin(WORK, PLAYED_TERMS);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await task.write([PLANNED]);
+    const [open] = await journal.open();
+    const [begun, planned] = open?.entries ?? [];
+    if (!open || !begun || !planned) throw new Error("two entries");
+    expect(planned.at - begun.at).toBeGreaterThanOrEqual(90);
+    expect(open.now.at).toBeGreaterThanOrEqual(planned.at);
+    expect(open.now.at - planned.at).toBeLessThan(10_000);
+    expect([begun.shift, planned.shift]).toEqual([
+      open.now.shift,
+      open.now.shift,
+    ]);
+  });
+
+  test("ARCH-CORE-JOURNAL: the first entry says where the work is, what began it, who asked and whose money it is", async () => {
+    const { owner, core } = await makeDatabase();
+    const { shift, journal } = await coreOn(core);
+    const person = await peopleOf(shift).idOf({ account: "ann", name: "Ann" });
+    const origin = { ...WORK, person, team: "payments" };
+    await journal.begin(origin, PLAYED_TERMS);
+    await journal.begin(OTHER, PLAYED_TERMS);
+    const rows = await using(owner, (database) =>
+      database.ask(
+        "select entry -> 'origin' as origin from core.entries order by task",
+      ),
+    );
+    expect(rows).toEqual([{ origin }, { origin: OTHER }]);
+  });
+
+  test("ARCH-CORE-JOURNAL: a person is an id, and the name can be changed and taken away", async () => {
+    const { core } = await makeDatabase();
+    const people = peopleOf((await coreOn(core)).shift);
+    const ann = { account: "code.example/ann", name: "Ann" };
+    const id = await people.idOf(ann);
+    expect(id).not.toMatch(/ann/i);
+    expect(await people.nameOf(id)).toBe("Ann");
+    expect(await people.idOf({ ...ann, name: "Anna" })).toBe(id);
+    expect(await people.nameOf(id)).toBe("Anna");
+    await people.forget(id);
+    expect(await people.nameOf(id)).toBeUndefined();
+    expect(await people.idOf(ann)).not.toBe(id);
+  });
+
+  test.each<[string, Origin]>([
+    ["the name of a person", { ...WORK, person: "Ann" }],
+    ["the name of a repository", { ...WORK, repository: "shop/pay" }],
+  ])("ARCH-CORE-JOURNAL: %s is not for the journal", async (_, origin) => {
+    const { core } = await makeDatabase();
+    const { journal } = await coreOn(core);
+    await expect(journal.begin(origin, PLAYED_TERMS)).rejects.toThrow(
+      /^not for the journal: origin\./,
+    );
+    expect(await journal.open()).toEqual([]);
+  });
+});
 
 const SHA256 = "0".repeat(64);
 const NOT_FOR_IT: Readonly<Record<string, Entry>> = {
@@ -154,7 +232,7 @@ describe.skipIf(NO_POSTGRES)("what is not for the journal", () => {
       await expect(refused).rejects.toThrow(/^not for the journal: outcome\./);
       await expect(refused).rejects.not.toThrow(/pay|if \(a|sk-live/);
       const [open] = await journal.open();
-      expect(open?.entries.slice(1)).toEqual([]);
+      expect(entriesOf(open).slice(1)).toEqual([]);
     },
   );
 
@@ -169,7 +247,7 @@ describe.skipIf(NO_POSTGRES)("what is not for the journal", () => {
     });
     await task.write([PLANNED, entry]);
     const [open] = await journal.open();
-    expect(open?.entries.at(-1)).toEqual(entry);
+    expect(entriesOf(open).at(-1)).toEqual(entry);
   });
 });
 
@@ -214,7 +292,7 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
       expect(old.waited).not.toContain("another core");
       const { journal } = ends ? await coreOn(core) : newer;
       const [open] = await journal.open();
-      expect(open?.entries.slice(1)).toEqual([PLANNED]);
+      expect(entriesOf(open).slice(1)).toEqual([PLANNED]);
     },
   );
 
@@ -227,11 +305,11 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     const newer = await coreOn(core);
     const late = task.write([ended({ status: "ok", microDollars: 9 })]);
     await expect(late).rejects.toBeInstanceOf(Replaced);
-    await expect(old.journal.begin("other", PLAYED_TERMS)).rejects.toThrow(
+    await expect(old.journal.begin(OTHER, PLAYED_TERMS)).rejects.toThrow(
       Replaced,
     );
     const [open, ...more] = await newer.journal.open();
-    expect(open?.entries.slice(1)).toEqual([PLANNED]);
+    expect(entriesOf(open).slice(1)).toEqual([PLANNED]);
     expect(more).toEqual([]);
   });
 
@@ -261,10 +339,10 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
       });
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(began).toBe(false);
-      await database.ask("insert into core.tasks (work) values ('one')");
+      await database.ask(ADDS_A_TASK);
     });
     const { journal } = (await newer) ?? old;
-    expect((await journal.begin("one", PLAYED_TERMS)).name).toBe("T1");
+    expect((await journal.begin(OTHER, PLAYED_TERMS)).name).toBe("T1");
   });
 
   test("ARCH-CORE-DATABASE: one that was cut off and not replaced goes on", async () => {
@@ -274,13 +352,13 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     const task = await journal.begin(WORK, PLAYED_TERMS);
     wire.cut();
     const written = task.write([PLANNED]);
-    const other = journal.begin("other", PLAYED_TERMS);
+    const other = journal.begin(OTHER, PLAYED_TERMS);
     await expect.poll(() => waited).toEqual(["the database"]);
     wire.mend();
     await written;
     expect((await other).name).toBe("T2");
     const [open] = await journal.open();
-    expect(open?.entries.slice(1)).toEqual([PLANNED]);
+    expect(entriesOf(open).slice(1)).toEqual([PLANNED]);
   });
 
   test("ARCH-CORE-DATABASE: when the answer is lost, nothing is written twice", async () => {
@@ -361,7 +439,7 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
       const [row] = await database.ask("select pg_backend_pid() as own");
       servers.add(JSON.stringify(row));
       if (servers.size === 1) await database.run("set transaction read only");
-      await database.ask("insert into core.tasks (work) values ('one')");
+      await database.ask(ADDS_A_TASK);
     });
     expect(servers.size).toBe(2);
   });
@@ -374,12 +452,12 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     await using(owner, (database) =>
       database.whole(async () => {
         await database.run("lock table core.entries in exclusive mode");
-        stalled = shift.do(async (own) => {
+        stalled = shift.do(async (own, number) => {
           if (causes.length === 0)
             await own.run("set local statement_timeout = 50");
           await own.ask(
-            "insert into core.entries (task, number, entry) values (1, 2, $1)",
-            [PLANNED],
+            "insert into core.entries (task, number, entry, shift) values (1, 2, $1, $2)",
+            [PLANNED, number],
           );
         });
         // A refusal is seen below, after the lock is gone.
@@ -389,7 +467,7 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     );
     await stalled;
     const [open] = await journal.open();
-    expect(open?.entries.slice(1)).toEqual([PLANNED]);
+    expect(entriesOf(open).slice(1)).toEqual([PLANNED]);
   });
 
   test("ARCH-CORE-DATABASE: a database that only reads for a while is waited for", async () => {
@@ -399,7 +477,7 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     await shift.do(async (database) => {
       tries += 1;
       if (tries === 1) await database.run("set transaction read only");
-      await database.ask("insert into core.tasks (work) values ('one')");
+      await database.ask(ADDS_A_TASK);
     });
     expect(tries).toBe(2);
     expect(causes).toEqual(["25006"]);

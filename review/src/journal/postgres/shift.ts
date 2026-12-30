@@ -19,7 +19,7 @@ export interface Shift {
    * Done as a whole, once the database answers, and one after another. When an answer was lost it is
    * asked for again, so doing it twice must be the same as once.
    */
-  do<T>(work: (database: Database) => Promise<T>): Promise<T>;
+  do<T>(work: (database: Database, shift: number) => Promise<T>): Promise<T>;
   /** Is aborted once this core knows that another one leads, with `Replaced` as the reason. */
   readonly leads: AbortSignal;
   end(): Promise<void>;
@@ -66,7 +66,7 @@ export async function beginShift(place: Place): Promise<Shift> {
   let ending = false;
 
   const untilDone = async <T>(
-    work: (database: Database) => Promise<T>,
+    work: (database: Database, shift: number) => Promise<T>,
   ): Promise<T> => {
     for (let onlyRead = 0; ;) {
       try {
@@ -77,7 +77,7 @@ export async function beginShift(place: Place): Promise<Shift> {
             WRITES,
           ]);
           await stillNewest(database, number);
-          return work(database);
+          return work(database, number);
         });
       } catch (error) {
         if (!(error instanceof NoAnswer)) throw error;
@@ -95,7 +95,9 @@ export async function beginShift(place: Place): Promise<Shift> {
     }
   };
 
-  const inTurn = <T>(work: (database: Database) => Promise<T>): Promise<T> => {
+  const inTurn = <T>(
+    work: (database: Database, shift: number) => Promise<T>,
+  ): Promise<T> => {
     const done = before.then(() => untilDone(work));
     // Whoever asked for it hears that it failed. The next one goes on all the same.
     before = done.catch((error: unknown) => {

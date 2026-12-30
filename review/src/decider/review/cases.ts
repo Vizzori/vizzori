@@ -155,6 +155,9 @@ export const PLAYED_TERMS: Terms = {
 
 const FINDINGS_SHOWN = 5;
 
+/** Nobody has this id. */
+export const PLAYED_PERSON = `p-${"0".repeat(32)}`;
+
 /** What stands in for agents and programs. The two that only count do here what they always do. */
 export function standInFor(told: Case): Played {
   const { newerCommitAt, stoppedAt } = told;
@@ -167,7 +170,7 @@ export function standInFor(told: Case): Played {
       if (newerCommitAt !== undefined && planned.includes(newerCommitAt))
         return { by: "a newer task" };
       if (stoppedAt !== undefined && planned.includes(stoppedAt))
-        return { by: "a person", name: "Ann" };
+        return { by: "a person", person: PLAYED_PERSON };
       return undefined;
     },
   };

@@ -26,8 +26,18 @@ const shift = await beginShift({
   signal: AbortSignal.timeout(15_000),
   hear: () => {},
 });
-const task = await journalOf(shift).begin("the work", PLAYED_TERMS);
-const journal: Entry[] = [...task.entries];
+const task = await journalOf(shift).begin(
+  {
+    host: "code.example",
+    repository: "4711",
+    subject: "pull-42",
+    version: "c0ffee",
+    trigger: "round",
+  },
+  PLAYED_TERMS,
+);
+const begun = task.entries.map(({ entry }) => entry);
+const journal: Entry[] = [...begun];
 const { answer } = standInFor(CASES["all-well"]);
 const { door } = standIn((order) => {
   appendFileSync(STARTS, `${order.name}\n`);
@@ -57,7 +67,7 @@ await lead(
     graceMs: 1_000,
     answerMs: 1_000,
   },
-  task.entries,
+  begun,
 ).ended;
 await shift.end();
 stdout.write(String(writes));

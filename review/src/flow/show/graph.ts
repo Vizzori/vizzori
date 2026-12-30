@@ -19,16 +19,19 @@ interface Node {
 
 /**
  * The journal, drawn as a tree. A run that grew out of several stands under the last of them and
- * names them all.
+ * names them all. `names` says who the people are; the journal does not.
  */
-export function drawGraph(journal: readonly Entry[]): string {
+export function drawGraph(
+  journal: readonly Entry[],
+  names: ReadonlyMap<string, string> = new Map(),
+): string {
   const nodes = journal.flatMap((entry): Node[] => {
     if (entry.kind === "planned") return [nodeOf(entry, journal)];
     return entry.kind === "not started" ? [nodeOfNone(entry)] : [];
   });
   const roots = nodes.filter(({ from }) => from.length === 0);
   return [
-    headline(journal),
+    headline(journal, names),
     ...roots.flatMap((root) => draw(root, nodes, { first: "", rest: "" })),
     "",
   ].join("\n");
@@ -57,7 +60,10 @@ function draw(
   ];
 }
 
-function headline(journal: readonly Entry[]): string {
+function headline(
+  journal: readonly Entry[],
+  names: ReadonlyMap<string, string>,
+): string {
   const { task, flow, microDollars } = termsOf(journal);
   let end = "under way";
   let by = "";
@@ -67,7 +73,7 @@ function headline(journal: readonly Entry[]): string {
       counted += countedFor(endOf(entry.run, journal), entry.limit);
     if (entry.kind === "stopped") {
       const { stopped } = entry;
-      by = ` by ${stopped.by === "a person" ? stopped.name : stopped.by}`;
+      by = ` by ${stopped.by === "a person" ? (names.get(stopped.person) ?? stopped.by) : stopped.by}`;
     }
     if (entry.kind === "closed") ({ end } = entry);
   }

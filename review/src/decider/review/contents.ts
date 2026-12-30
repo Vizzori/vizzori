@@ -1,16 +1,19 @@
 import { NEVER_SILENT } from "../../finding/finding.ts";
-import { endOf, handedBy } from "../../flow/engine/engine.ts";
+import { endOf, handedBy, stopIn } from "../../flow/engine/engine.ts";
 import {
   branchOf,
   type Entry,
   type LeftOut,
   type Outcome,
+  type Stopped,
 } from "../../flow/journal.ts";
 import { verdictOn } from "./programs.ts";
 
 /** What the message about a review has to say, without its words. */
 export interface Contents {
   readonly end: "ok" | "partial" | "failed" | "stopped" | "under way";
+  /** Who stopped it. A person is there by their id. */
+  readonly stopped: Stopped | undefined;
   readonly shown: readonly string[];
   readonly leftOut: readonly LeftOut[];
   /** Not shown, and still named, by the kind alone: a person must hear that there was one. */
@@ -42,6 +45,7 @@ export function contentsOf(journal: readonly Entry[]): Contents {
   const closed = journal.find((entry) => entry.kind === "closed");
   return {
     end: closed?.end ?? "under way",
+    stopped: stopIn(journal),
     shown,
     leftOut,
     named: leftOut.flatMap(({ item, why: reason }) =>

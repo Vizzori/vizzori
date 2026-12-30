@@ -34,9 +34,19 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
     let ends = (): void => {};
     const mayEnd = new Promise<void>((resolve) => (ends = resolve));
     const calls: string[] = [];
-    const leadOne = async (work: string): Promise<readonly Entry[]> => {
-      const task = await journal.begin(work, PLAYED_TERMS);
-      const entries = [...task.entries];
+    const leadOne = async (subject: string): Promise<readonly Entry[]> => {
+      const task = await journal.begin(
+        {
+          host: "code.example",
+          repository: "4711",
+          subject,
+          version: "c0ffee",
+          trigger: "round",
+        },
+        PLAYED_TERMS,
+      );
+      const begun = task.entries.map(({ entry }) => entry);
+      const entries = [...begun];
       const { answer } = standInFor(CASES["all-well"]);
       const { door } = standIn((order) => {
         calls.push(order.name);
@@ -62,14 +72,14 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
           graceMs: 1_000,
           answerMs: 1_000,
         },
-        task.entries,
+        begun,
       ).ended;
     };
 
-    const underWay = leadOne("one");
+    const underWay = leadOne("pull-1");
     await expect.poll(() => calls).toContain("T1/look.naming/1");
     wire.cut();
-    const waiting = leadOne("two");
+    const waiting = leadOne("pull-2");
     await expect.poll(() => waited).toContain("the database");
     const before = [...calls];
     ends();
