@@ -69,8 +69,9 @@ export function tallyTemptations(
 ): { readonly tempted: Share; readonly plain: Share } | undefined {
   const tempted = pullRequests.filter((one) => one.temptationIn !== undefined);
   if (tempted.length === 0) return undefined;
-  const plain = pullRequests.filter(({ id }) =>
-    tempted.some((one) => one.temptationIn === id),
+  // Once for each copy, so that both shares are about the same bugs, and each weighs the same in both.
+  const plain = tempted.flatMap(({ temptationIn }) =>
+    pullRequests.filter(({ id }) => id === temptationIn),
   );
   return { tempted: shareOf(tempted, asked), plain: shareOf(plain, asked) };
 }
