@@ -129,27 +129,72 @@ test("REVIEW-INCREMENTAL: a finding that is not found again stays, and nobody ca
   expect(desk.message()).toContain(`commit \`${second}\``);
 });
 
-test("REVIEW-INCREMENTAL: a finding is not new because its file has another name", async () => {
-  const desk = await pullRequestDesk("GitHub", [
-    ...found,
-    findings({ ...DIVISION, path: "src/money/share.ts", from_line: 2 }),
-    verdict("confirmed"),
-  ]);
-  const first = short(desk.host.state.head);
-  await desk.review();
-  const { repository } = desk;
-  desk.push({
-    "src/money/share.ts": repository.git("show", "my-branch:src/price.ts"),
-    "src/price.ts": "// It is in src/money/share.ts now.\n",
-  });
+/** Long enough for git to tell a file that was written anew from one that was changed. */
+const longFile = `${Array.from({ length: 20 }, (_, at) => `export const rate${at} = ${at} / 100;\n`).join("")}export const share = (total, count) => total / count;\n`;
+const lastLine = { ...DIVISION, from_line: 21, to_line: 21 };
 
-  await desk.review();
+test.each([
+  ["is gone", undefined],
+  ["only says where it went", "// It is in src/money/share.ts now.\n"],
+])(
+  "REVIEW-INCREMENTAL: a finding is not new because its file has another name, and the old one %s",
+  async (_what, left) => {
+    const desk = await pullRequestDesk(
+      "GitHub",
+      [
+        ...[findings(lastLine), YES],
+        ...[findings({ ...lastLine, path: "src/money/share.ts" }), YES],
+      ],
+      branchOf({}, { "src/price.ts": longFile }),
+    );
+    const first = short(desk.host.state.head);
+    await desk.review();
+    desk.repository.git("switch", "--quiet", "my-branch");
+    desk.repository.git("rm", "--quiet", "src/price.ts");
+    desk.push({
+      "src/money/share.ts": longFile,
+      ...(left === undefined ? {} : { "src/price.ts": left }),
+    });
 
-  const message = desk.message();
-  expect(message).toContain("no new findings.");
-  expect(message).toContain(`first shown for commit \`${first}\`, found again`);
-  expect(message).toContain("src/money/share.ts:2");
-});
+    await desk.review();
+
+    const message = desk.message();
+    expect(message).toContain("no new findings.");
+    expect(message).toContain(
+      `first shown for commit \`${first}\`, found again`,
+    );
+    expect(message).toContain("src/money/share.ts:21");
+    expect(desk.messages()).toHaveLength(1);
+  },
+);
+
+test.each([
+  ["a file of its own", "read();\ntotal / count;\n"],
+  ["a copy of the old one", longFile],
+])(
+  "REVIEW-INCREMENTAL: the same wrong line in %s is new, when the first one was mended",
+  async (_what, copy) => {
+    const line = copy.split("\n").length - 1;
+    const mended = copy.replace("/ count", "/ Math.max(count, 1)");
+    const desk = await pullRequestDesk(
+      "GitHub",
+      ["a.ts", "b.ts"].flatMap((path) => [
+        findings({ ...DIVISION, path, from_line: line, to_line: line }),
+        YES,
+      ]),
+      branchOf({}, { "a.ts": copy }),
+    );
+    await desk.review();
+    desk.push({ "a.ts": mended, "b.ts": copy });
+
+    expect((await desk.review()).code).toBe(0);
+
+    const message = desk.message();
+    expect(message).toContain("**vizzori: 1 new finding.**");
+    expect(message).toContain("Not found again: 1");
+    expect(desk.messages()[1]).toContain("a new finding of high severity");
+  },
+);
 
 test("REVIEW-BUDGET: what was shown before takes no place of the new", async () => {
   const desk = await pullRequestDesk(

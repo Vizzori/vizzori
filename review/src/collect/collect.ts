@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import type { Key } from "../access/access.ts";
 import { keptCode } from "../code/kept.ts";
 import type { CommitSha } from "../git/commit.ts";
@@ -41,7 +42,7 @@ export type NotCollected =
       /** Of the newest settings. They may name the branch, and nobody can read it. */
       readonly mistake: string | undefined;
     }
-  /** Somebody pushed in the meantime, each time it was read. */
+  /** Somebody pushed in the meantime, each time it was read, or git still has the head before. */
   | { readonly kind: "head gone" }
   | { readonly kind: "no code"; readonly detail: string }
   /** It is not known which files are closed. */
@@ -75,7 +76,10 @@ export async function collect(
     );
     return who.ok && ACCOUNT.holds(who.value) ? who.value : undefined;
   };
-  for (let time = 1; time <= MOST_READS; time++) {
+  for (const pause of PAUSES_MS) {
+    await wait(pause, undefined, { signal }).catch(() => {
+      // Only a stop ends the pause early, and the next request says so.
+    });
     const read = await patiently(() => place.read(key, signal), patience);
     if (!read.ok) return missing({ kind: "not read", problem: read });
     const { open, head, baseBranch, mainBranch, labels, fromFork } = read.value;
@@ -127,7 +131,10 @@ export async function collect(
   return missing({ kind: "head gone" });
 }
 
-/** Somebody may push while the code comes. Then the pull request is read again, and not for ever. */
-const MOST_READS = 3;
+/**
+ * Before each time that the pull request is read. Somebody may push while the code comes, and a host
+ * may know of a push before its git does. So it is read again, and not for ever.
+ */
+const PAUSES_MS = [0, 3_000, 9_000];
 
 const missing = (why: NotCollected): Collected => ({ ok: false, why });

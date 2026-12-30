@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { HOSTS, type HostName } from "../host/dialects.ts";
+import { DIALECTS, HOSTS, type HostName } from "../host/dialects.ts";
 import {
   READ_TOKEN,
   WRITE_TOKEN,
@@ -22,6 +22,7 @@ import {
   verdict,
   type Ended,
 } from "./command.ts";
+import { unbroken } from "./message.ts";
 
 const CLI = new URL("../../src/cli.ts", import.meta.url);
 
@@ -78,11 +79,6 @@ describe.each(HOSTS)("%s: what can go wrong", (name) => {
       /the pull request is not open/,
     ],
     [
-      "its head is gone",
-      ({ host }) => (host.state.head = "1".repeat(40)),
-      /its head changed while it was read/,
-    ],
-    [
       "its base is gone",
       ({ host }) => (host.state.baseBranch = "gone"),
       /its code cannot be fetched/,
@@ -109,6 +105,16 @@ describe.each(HOSTS)("%s: what can go wrong", (name) => {
     nothingBegan(desk);
   });
 });
+
+/** Nothing was paid for, and the one message says why. */
+function saysThatItsHeadIsNotThere(desk: PullRequestDesk): void {
+  expect(desk.run.requests()).toEqual([]);
+  expect(desk.messages()).toHaveLength(1);
+  expect(desk.message()).toContain("the review did not happen.");
+  expect(unbroken(desk.message())).toContain(
+    "its head changed while it was read, or the code host does not hand it out yet.",
+  );
+}
 
 /** Leaves a message about a review that found nothing, and then somebody pushes. */
 async function afterNoFindings(name: HostName): Promise<PullRequestDesk> {
@@ -243,7 +249,45 @@ describe.each(HOSTS)("%s: a push while the code is fetched", (name) => {
 
     expect(code).toBe(1);
     expect(err).toContain("its head changed while it was read");
-    nothingBegan(desk);
+    saysThatItsHeadIsNotThere(desk);
+  });
+
+  test("REVIEW-FAIL-LOUD: a head that never comes ends the review, and the pull request hears it", async () => {
+    const desk = await afterNoFindings(name);
+    const missing = "1".repeat(40);
+    desk.host.state.head = missing;
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toContain("its head changed while it was read");
+    expect(desk.run.requests()).toHaveLength(1);
+    expect(desk.message()).toContain(`commit \`${missing}\``);
+    expect(desk.message()).not.toMatch(/no findings/i);
+    expect(desk.message()).toContain("the review did not happen.");
+  });
+
+  test("ARCH-PUBLISH-CHECKS: a host whose git learns of a push some seconds later is waited for", async () => {
+    const desk = await pullRequestDesk(name, found);
+    const { repository, host } = desk;
+    const before = host.state.head;
+    const { headRef } = DIALECTS[name];
+    const after = desk.push({ "src/more.ts": "export const more = 1;\n" });
+    repository.git("update-ref", headRef, before);
+    let isKnown = false;
+    host.trouble = ({ token, path }) => {
+      if (token !== READ_TOKEN || !path.endsWith("/12") || isKnown)
+        return undefined;
+      isKnown = true;
+      setTimeout(() => repository.git("update-ref", headRef, after), 5_000);
+      return undefined;
+    };
+
+    const { code } = await desk.review();
+
+    expect(code).toBe(0);
+    expect(desk.run.requests()).toHaveLength(2);
+    expect(desk.message()).toContain(`commit \`${after}\``);
   });
 });
 

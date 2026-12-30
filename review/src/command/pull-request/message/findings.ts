@@ -16,7 +16,7 @@ const MOST_IN_LIST = 30;
 
 /** All findings of a message, and under which numbers. */
 export function findingParts(news: News, words: Words): readonly Part[] {
-  const { fresh, leftOut, earlier } = news;
+  const { fresh, leftOut, earlier, looked } = news;
   const serious = leftOut
     .filter(({ finding }) => NEVER_SILENT.includes(finding.kind))
     .slice(0, MOST_IN_LIST);
@@ -78,7 +78,7 @@ export function findingParts(news: News, words: Words): readonly Part[] {
       : [
           {
             ours: inFull.some(({ again }) => again === undefined)
-              ? `${words.shownBefore}. ${words.notLookedAt}`
+              ? `${words.shownBefore}. ${looked ? words.ofAnother : words.notLookedAt}`
               : words.shownBefore,
           },
         ]),

@@ -79,9 +79,8 @@ export function reviewWithoutMessage(
           handOn({ kind: "silent" });
           return { code: 0, err: `Not reviewed: ${whyNotCollected(why)}\n` };
         }
-        // Closed, or pushed to again and again: nobody waits for a word about this commit.
-        if (why.kind === "not open" || why.kind === "head gone")
-          handOn({ kind: "silent" });
+        // Nobody waits for a word about one that is closed.
+        if (why.kind === "not open") handOn({ kind: "silent" });
         else because(inPublic(why));
         return didNotHappen(whyNotCollected(why));
       }
@@ -97,6 +96,7 @@ export function reviewWithoutMessage(
           ...from,
           kind: "skipped",
           commit: head.commit,
+          settings: settings.reviewers[0]?.sources.file,
           ...skipped,
           beganAt,
         });
@@ -110,11 +110,12 @@ export function reviewWithoutMessage(
       const [reviewer, ...others] = picked.reviewers;
       if (reviewer === undefined || others.length > 0) {
         const names = picked.reviewers.map(({ definition }) => definition.id);
-        const reason = `the message holds the review of one reviewer so far, and ${names.length} are on: ${names.join(", ")}. Say with --reviewer which one.`;
+        const reason = `one reviewer looks at a pull request at a time so far, and ${names.length} are on: ${names.join(", ")}. Say with --reviewer which one.`;
         because(reason, picked.reviewers[0]?.sources.file);
         return didNotHappen(reason);
       }
-      const order = { head, base, reviewer };
+      // The same time as in a message without a result: by it the later one of two is known.
+      const order = { head, base, reviewer, beganAt };
       const conducted = await conduct(connection, order, options, surroundings);
       if (conducted.kind === "recorded")
         handOn({ ...from, kind: "record", file: conducted.file });
@@ -127,6 +128,9 @@ export function reviewWithoutMessage(
   }, surroundings);
 }
 
+const HEAD_GONE =
+  "its head changed while it was read, or the code host does not hand it out yet.";
+
 /** What git or the other side said can name a folder of this computer, or an account. */
 function inPublic(why: NotCollected): string {
   switch (why.kind) {
@@ -137,8 +141,9 @@ function inPublic(why: NotCollected): string {
       });
     case "no code":
       return "its code cannot be fetched.";
-    case "not open":
     case "head gone":
+      return HEAD_GONE;
+    case "not open":
     case "no settings":
     case "other branch":
       return whyNotCollected(why);
@@ -156,7 +161,7 @@ function whyNotCollected(why: NotCollected): string {
         ? `it goes to ${showInvisible(why.branch)}, and whether that branch is reviewed is not known, because ${why.mistake}`
         : `it goes to ${showInvisible(why.branch)}, and that is neither the main branch nor one of the "branches" in ${SETTINGS_FILE}.`;
     case "head gone":
-      return "its head changed while it was read. The same command reads the new one.";
+      return `${HEAD_GONE} The same command reads it again.`;
     case "no settings":
       return why.problem;
     case "no code":

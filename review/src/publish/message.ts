@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { SafeText, type Part } from "../finding/clean/safe.ts";
 import type { Comment, Messages } from "../host/code-host.ts";
 import { patiently, type HostAnswer, type Patience } from "../host/request.ts";
@@ -6,9 +7,15 @@ import { BEGIN } from "./memory/record-line.ts";
 /** By this we know our message again. Nobody sees it on the page. */
 const MARK = "<!-- vizzori: review -->";
 
+/** And by this a comment that tells of something new. Each has a name of its own. */
+export const newsMark = (name: string): string =>
+  `<!-- vizzori: news ${name} -->`;
+const NEWS = /^<!-- vizzori: news (\w+) -->$/;
+export const isNews = (line: string): boolean => NEWS.test(line);
+
 const MAX_PAGES = 100;
 
-/** GitHub takes 65,536 characters. The rest is for the marks around quotations, and for broken lines. */
+/** GitHub takes 65,536 characters. The rest is for what a host counts in another way than we do. */
 const MAX_LENGTH = 62_000;
 
 /** About as much as fits into a line on the page of a pull request. */
@@ -27,6 +34,8 @@ export interface Found {
   readonly record: string;
   /** Later ones, by mistake: of two reviews at once, or one that the host carried out too late. */
   readonly others: readonly number[];
+  /** The names of our comments that tell of something new. */
+  readonly news: readonly string[];
 }
 
 /**
@@ -44,10 +53,20 @@ async function lookFor(
   messages: Messages,
   signal: AbortSignal,
 ): Promise<HostAnswer<Found | undefined>> {
-  const all = await allOfOurs(messages, (line) => line === MARK, signal);
+  const isMark = (line: string): boolean => line === MARK;
+  const all = await allOfOurs(
+    messages,
+    (line) => isMark(line) || isNews(line),
+    signal,
+  );
   if (!all.ok) return all;
-  const [ours, ...others] = all.value;
-  if (ours === undefined) return { ok: true, value: undefined };
+  const { comments, isAll } = all.value;
+  const [ours, ...others] = comments.filter(({ body }) =>
+    linesOf(body).some(isMark),
+  );
+  if (ours === undefined)
+    // It may be further on. To write another one would make two.
+    return isAll ? { ok: true, value: undefined } : TOO_MANY;
   // The last one: whoever added something above ours added no better one.
   const record = linesOf(ours.body).findLast((line) => line.startsWith(BEGIN));
   return {
@@ -56,16 +75,32 @@ async function lookFor(
       id: ours.id,
       record: record ?? "",
       others: others.map(({ id }) => id),
+      news: comments.flatMap(({ body }) =>
+        linesOf(body).flatMap((line) => NEWS.exec(line)?.[1] ?? []),
+      ),
     },
   };
 }
 
-/** The comments of this account that have such a line, the oldest first. */
+export const TOO_MANY = {
+  ok: false,
+  reason: "refused",
+  detail: "too many comments",
+} as const;
+
+export interface Ours {
+  /** The oldest first. */
+  readonly comments: readonly Comment[];
+  /** There are none further on. */
+  readonly isAll: boolean;
+}
+
+/** The comments of this account that have such a line. */
 export async function allOfOurs(
   messages: Messages,
   isMark: (line: string) => boolean,
   signal: AbortSignal,
-): Promise<HostAnswer<readonly Comment[]>> {
+): Promise<HostAnswer<Ours>> {
   const account = await messages.account(signal);
   if (!account.ok) return account;
   const ours: Comment[] = [];
@@ -79,12 +114,9 @@ export async function allOfOurs(
           author === account.value && linesOf(body).some(isMark),
       ),
     );
-    if (!more) return { ok: true, value: ours };
+    if (!more) return { ok: true, value: { comments: ours, isAll: true } };
   }
-  // It may be further on. To write another one would make two.
-  return ours.length === 0
-    ? { ok: false, reason: "refused", detail: "too many comments" }
-    : { ok: true, value: ours };
+  return { ok: true, value: { comments: ours, isAll: false } };
 }
 
 export type Written =
@@ -132,7 +164,7 @@ export async function writeMessage(
   const { value: id } = written;
   if (id === undefined) return MEANWHILE;
 
-  const after = await findMessage(messages, patience);
+  const after = await findWritten(messages, patience);
   // Ours is written, whatever became of the second look.
   const first = after.ok ? after.value : undefined;
   if (first !== undefined && first.others.length > 0) {
@@ -159,6 +191,24 @@ export async function writeMessage(
       };
 }
 
+/** Before each look. A host may need a moment until its list has what it took. */
+const PAUSES_MS = [0, 1_000, 3_000];
+
+/** Nothing when none comes from our account, although one was written. */
+async function findWritten(
+  messages: Messages,
+  patience: Patience,
+): Promise<HostAnswer<Found | undefined>> {
+  for (const pause of PAUSES_MS) {
+    await wait(pause, undefined, { signal: patience.signal }).catch(() => {
+      // Only a stop ends the pause early, and the next request says so.
+    });
+    const found = await findMessage(messages, patience);
+    if (!found.ok || found.value !== undefined) return found;
+  }
+  return { ok: true, value: undefined };
+}
+
 const MEANWHILE = {
   ok: true,
   value: { kind: "changed meanwhile" },
@@ -174,11 +224,13 @@ const linesOf = (body: string): readonly string[] => body.split(/\r?\n/);
 function textOf({ parts, record }: Message): SafeText {
   const all: readonly Part[] = [...parts, { ours: `${record}\n${MARK}` }];
   const taken = all.reduce(
-    (sum, part) => sum + ("ours" in part ? part.ours.length : MARKS),
+    (sum, part) => sum + BETWEEN + ("ours" in part ? part.ours.length : MARKS),
     0,
   );
   return SafeText.composing(all, { most: MAX_LENGTH - taken, width: WIDTH });
 }
 
-/** What the marks around one quotation take, with the lines between it and the next. */
+/** The empty line between a part and the next. */
+const BETWEEN = 2;
+/** What the marks around one quotation take, at most. */
 const MARKS = 40;

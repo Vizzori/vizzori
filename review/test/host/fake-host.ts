@@ -64,7 +64,9 @@ export type Trouble = (
   asked: Asked,
   /** Does what was asked. Whether its answer arrives is another matter. */
   carryOut: () => Reply,
-) => Reply | "hang up" | undefined;
+) => Said | Promise<Said>;
+
+type Said = Reply | "hang up" | undefined;
 
 export interface Reply {
   readonly status: number;
@@ -149,7 +151,7 @@ export async function startHost(
     }
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
+    const answer = async (): Promise<void> => {
       const one: Asked = {
         method: request.method ?? "",
         path: url.pathname + url.search,
@@ -159,10 +161,11 @@ export async function startHost(
       const text = Buffer.concat(chunks).toString("utf8");
       const carryOut = (): Reply =>
         answerOf(dialect, state, { ...one, url, body: bodyOf(text) });
-      const trouble = host.trouble(one, carryOut);
+      const trouble = await host.trouble(one, carryOut);
       if (trouble === "hang up") return void request.socket.destroy();
       send(response, trouble ?? carryOut());
-    });
+    };
+    request.on("end", () => void answer());
   });
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
@@ -223,6 +226,7 @@ function answerOf(dialect: Dialect, state: State, request: Request): Reply {
     };
   if (route === `GET ${dialect.comments}`) return pageOf(dialect, state, url);
   if (!writes) return { status: 403, body: { message: "read only" } };
+  if (isTooLong(body)) return TOO_LONG;
   if (route === `POST ${dialect.comments}`) {
     // Never one that was there before, also when that is gone.
     const id = 1_000 + state.written++;
@@ -244,6 +248,10 @@ function answerOf(dialect: Dialect, state: State, request: Request): Reply {
   comment.body = body;
   return { status: 200, body: dialect.showComment(comment) };
 }
+
+/** Of GitHub. GitLab takes more, and a message that fits here fits there. */
+const isTooLong = (body: string): boolean => body.length > 65_536;
+const TOO_LONG: Reply = { status: 422, body: { message: "Body is too long" } };
 
 /** Both hosts give thirty or twenty at a time, and at most a hundred. */
 function pageOf(dialect: Dialect, state: State, url: URL): Reply {

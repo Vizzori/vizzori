@@ -7,6 +7,7 @@ import {
   atLeast,
   listOf,
   objectOf,
+  oneOf,
   orNull,
   parseJson,
   TEXT,
@@ -100,16 +101,24 @@ export function readRecordLine(
     inflateRawSync(Buffer.from(text, "base64")).toString("utf8"),
   );
   if (NOW.holds(written)) {
-    const { beganAt, hasResult, shown } = written;
-    return { beganAt, hasResult, shown };
+    const { format: _format, ...memory } = written;
+    return memory;
   }
   if (BEFORE.holds(written)) {
     const { beganAt, shown } = written;
     return {
       beganAt,
-      // It did not say so. Nobody shall hear of a review that was done long ago.
-      hasResult: true,
-      shown: shown.map((one) => ({ ...one, missed: false })),
+      looks: [],
+      // It did not say so. Nobody shall hear of what was done long ago.
+      result: "told",
+      comment: "",
+      shown: shown.map((one) => ({
+        ...one,
+        by: [],
+        missed: false,
+        brought: 0,
+        told: true,
+      })),
     };
   }
   const { format } = FORMAT.holds(written) ? written : { format: 4 };
@@ -141,7 +150,7 @@ function shortened(shown: Shown, room: number): Shown {
 
 const FORMAT = atLeast({ format: WHOLE_NUMBER });
 
-type ShownBefore = Omit<Shown, "missed">;
+type ShownBefore = Omit<Shown, "by" | "missed" | "brought" | "told">;
 
 const SHOWN_BEFORE: Shape<ShownBefore> = {
   identity: TEXT,
@@ -173,9 +182,17 @@ function memoryOf<const Format extends number, T>(
 }
 
 const NOW = objectOf<Memory & Written<4, Shown>>({
-  ...memoryOf<4, Shown>(4, { ...SHOWN_BEFORE, missed: YES_OR_NO }),
-  hasResult: YES_OR_NO,
+  ...memoryOf<4, Shown>(4, {
+    ...SHOWN_BEFORE,
+    by: listOf(TEXT),
+    missed: YES_OR_NO,
+    brought: COUNT,
+    told: YES_OR_NO,
+  }),
+  looks: listOf(objectOf({ reviewer: TEXT, commit: COMMIT, beganAt: COUNT })),
+  result: oneOf(["none", "untold", "told"]),
+  comment: TEXT,
 });
 
-/** It did not say which of them were missed. */
+/** It did not say which of them were missed, nor what people heard of. */
 const BEFORE = objectOf(memoryOf<3, ShownBefore>(3, SHOWN_BEFORE));

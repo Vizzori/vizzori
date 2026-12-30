@@ -197,6 +197,39 @@ test("REVIEW-MISSING: the form of the answer has no place for who should help", 
   ]);
 });
 
+test.each([
+  ["nothing was found", [answer([A_TEST])]],
+  [
+    "a file was missing, also beside a finding",
+    [answer([{ ...ROUNDING, what: "file" }], DIVISION), YES],
+  ],
+])(
+  "REVIEW-MISSING: when %s, the message says above every fold that the reviewer did not have all",
+  async (_what, steps) => {
+    const desk = await pullRequestDesk("GitHub", steps);
+
+    expect((await desk.review()).code).toBe(0);
+
+    const [above = ""] = desk.message().split("<details>");
+    expect(above).toContain(
+      "\n- The agent did not have all it needed. What was missing stands below.\n",
+    );
+    expect(desk.message()).toContain("What the agent could not judge: 1");
+  },
+);
+
+test("REVIEW-MISSING: beside a finding that it does not put in doubt, what was missing stands only in the fold", async () => {
+  const desk = await pullRequestDesk("GitHub", [
+    answer([ROUNDING], DIVISION),
+    YES,
+  ]);
+
+  await desk.review();
+
+  expect(desk.message()).not.toContain("did not have all it needed");
+  expect(desk.message()).toContain("What the agent could not judge: 1");
+});
+
 test.each(HOSTS)(
   "REVIEW-UNTRUSTED: what the reviewer lacked carries no command and no mention into the message, on %s",
   async (name) => {

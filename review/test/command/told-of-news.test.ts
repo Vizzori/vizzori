@@ -1,8 +1,20 @@
 import { expect, test } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
 import { STRANGER } from "../host/fake-host.ts";
-import { pullRequestDesk } from "../host/pull-request-desk.ts";
-import { branchOf, DIVISION, findings, verdict } from "./command.ts";
+import {
+  pullRequestDesk,
+  type PullRequestDesk,
+} from "../host/pull-request-desk.ts";
+import {
+  branchOf,
+  DIVISION,
+  findings,
+  recordNamedIn,
+  start,
+  verdict,
+  type Ended,
+} from "./command.ts";
+import { outsideOf } from "./message.ts";
 
 const YES = verdict("confirmed");
 const about = (line: number, severity = "high"): object => ({
@@ -151,4 +163,127 @@ test("REVIEW-INCREMENTAL: a message whose record is lost tells nobody that all i
 
   expect(desk.message()).toContain("is not known");
   expect(desk.messages()).toHaveLength(1);
+});
+
+/** One of the two steps alone. */
+const begin = (desk: PullRequestDesk, ...args: string[]): Promise<Ended> =>
+  start(["review", ...args, "--pull-request", desk.host.link], {
+    folder: desk.folder,
+    environment: desk.environment,
+  }).ended;
+
+const recorded = async (desk: PullRequestDesk): Promise<string> =>
+  recordNamedIn(await begin(desk, "--no-message")).file;
+
+const newsIn = (desk: PullRequestDesk): readonly string[] =>
+  desk.messages().filter((body) => body.includes("<!-- vizzori: news "));
+
+test.each(HOSTS)(
+  "REVIEW-MESSAGE: of a serious finding of two reviews at once somebody is told, whichever writes last, on %s",
+  async (name) => {
+    const desk = await pullRequestDesk(
+      name,
+      [findings(), findings(about(1)), YES, findings(about(1)), YES],
+      branchOf({}, file),
+    );
+    await desk.review();
+    const older = await recorded(desk);
+    const newer = await recorded(desk);
+    // The newer one writes when the older one has written, and has not looked again.
+    desk.host.trouble = async ({ method }, carryOut) => {
+      if (method === "GET") return undefined;
+      desk.host.trouble = () => undefined;
+      const answer = carryOut();
+      expect((await begin(desk, "publish", "--record", newer)).code).toBe(0);
+      return answer;
+    };
+
+    const { code, err } = await begin(desk, "publish", "--record", older);
+
+    expect(code).toBe(1);
+    expect(err).toContain("a review that began later");
+    expect(newsIn(desk)).toEqual([
+      expect.stringContaining("a new finding of high severity"),
+    ]);
+  },
+);
+
+test.each(HOSTS)(
+  "REVIEW-MESSAGE: what could not be told is told by the next message, once, on %s",
+  async (name) => {
+    const desk = await pullRequestDesk(
+      name,
+      [findings(), ...[1, 2, 3].flatMap(() => [findings(about(1)), YES])],
+      branchOf({}, file),
+    );
+    await desk.review();
+    const fails = (): void => {
+      desk.host.trouble = ({ method }) =>
+        method === "POST" ? { status: 403 } : undefined;
+    };
+    fails();
+    const failed = await desk.review();
+    expect(failed.code).toBe(1);
+    const { file: record } = recordNamedIn(failed);
+    expect(newsIn(desk)).toEqual([]);
+
+    // Another review that fails to tell it, and one that does.
+    expect((await desk.review()).code).toBe(1);
+    desk.host.trouble = () => undefined;
+    expect((await desk.review()).code).toBe(0);
+    const told = newsIn(desk);
+    expect(told).toEqual([
+      expect.stringContaining("a new finding of high severity"),
+    ]);
+
+    // The first one is old by now.
+    expect((await begin(desk, "publish", "--record", record)).code).toBe(1);
+    expect(newsIn(desk)).toEqual(told);
+  },
+);
+
+test.each(HOSTS)(
+  "REVIEW-INCREMENTAL: a record that is published again says the same, and tells what it could not tell before, on %s",
+  async (name) => {
+    const desk = await pullRequestDesk(
+      name,
+      [
+        ...[findings(about(1, "low")), YES],
+        ...[findings(about(1, "low"), about(2)), YES, YES],
+      ],
+      branchOf({}, file),
+    );
+    await desk.review();
+    desk.host.trouble = ({ method }) =>
+      method === "POST" ? { status: 403 } : undefined;
+    const { file: record } = recordNamedIn(await desk.review());
+    desk.host.trouble = () => undefined;
+    const message = desk.message();
+    expect(message).toContain("**vizzori: 1 new finding.**");
+
+    for (const _ of ["told now", "and not once more"]) {
+      const { code } = await begin(desk, "publish", "--record", record);
+
+      expect(code).toBe(0);
+      expect(outsideOf(desk.message()).split("<!--")[0]).toBe(
+        outsideOf(message).split("<!--")[0],
+      );
+      expect(newsIn(desk)).toHaveLength(1);
+    }
+  },
+);
+
+test("REVIEW-MESSAGE: that a review is done is told later when it could not be told at once", async () => {
+  const desk = await pullRequestDesk("GitHub", [findings(), findings()]);
+  desk.host.state.labels = ["vizzori-skip"];
+  await desk.review();
+  desk.host.state.labels = [];
+  desk.host.trouble = ({ method }) =>
+    method === "POST" ? { status: 403 } : undefined;
+  expect((await desk.review()).code).toBe(1);
+  desk.host.trouble = () => undefined;
+
+  expect((await desk.review()).code).toBe(0);
+
+  expect(newsIn(desk)).toEqual([expect.stringContaining("the review is done")]);
 });

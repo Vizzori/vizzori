@@ -92,6 +92,8 @@ const ENGLISH = {
 
   stoppedEarly:
     "The agent was stopped before it had read all it wanted, to leave enough of the limits for checking what it found.",
+  lackedMuch:
+    "The agent did not have all it needed. What was missing stands below.",
   leftOut: (number: number, most: number): string =>
     `${number} more ${wereOrWas(number)} left out, because a review shows at most ${most}.`,
   /** One of these does not vanish in a number. */
@@ -115,12 +117,14 @@ const ENGLISH = {
   shownBefore: "**Shown before**",
   notLookedAt:
     "Nobody looked whether they are still there. The lines are those of the commit they were last found in.",
+  ofAnother:
+    'Those without "found again" were found by another reviewer, and this one has no say about them. Their lines are those of the commit they were last found in.',
   since: (commit: CommitSha, again: boolean | undefined): string =>
     `first shown for commit ${short(commit)}${again === true ? ", found again" : ""}`,
   notInFull: (number: number): string => `${number} more shown before`,
   missed: (number: number): string => `Not found again: ${number}`,
   nobodyKnowsWhy:
-    "The last review that took place did not find these again. Nobody checked why.",
+    "The reviewers that found these did not find them again. Nobody checked why.",
   more: (number: number): string => `and ${number} more`,
 
   checkChanged:

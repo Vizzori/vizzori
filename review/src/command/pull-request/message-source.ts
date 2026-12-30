@@ -25,8 +25,6 @@ export type MessageSource = FromSettings &
     | { readonly kind: "record"; readonly file: string }
     | (AboutCommit & {
         readonly kind: "reason";
-        /** The commit with the settings, when they were read. */
-        readonly settings: CommitSha | undefined;
         readonly reason: string;
       })
     /** Somebody asked for no review, with this label. */
@@ -52,6 +50,8 @@ export const NO_SETTINGS: FromSettings = {
 
 interface AboutCommit {
   readonly commit: CommitSha;
+  /** The commit with the settings, when they were read. */
+  readonly settings: CommitSha | undefined;
   /** When that review began, in milliseconds. An older one takes no place of a newer one. */
   readonly beganAt: number | undefined;
 }
@@ -81,6 +81,7 @@ const FROM_SETTINGS: Shape<FromSettings> = {
 };
 const ABOUT_COMMIT: Shape<AboutCommit> = {
   commit: COMMIT,
+  settings: maybe(COMMIT),
   beganAt: maybe(WHOLE_NUMBER),
 };
 
@@ -90,7 +91,6 @@ export const MESSAGE_SOURCE: Check<MessageSource> = anyOf(
     ...FROM_SETTINGS,
     ...ABOUT_COMMIT,
     kind: oneOf(["reason"]),
-    settings: maybe(COMMIT),
     reason: TEXT,
   }),
   atLeast({
@@ -120,8 +120,11 @@ export function optionsFor(source: MessageSource): readonly string[] {
 
 function aboutWhat(source: MessageSource): readonly string[] {
   if (source.kind === "record") return [`--record=${source.file}`];
-  const { commit, beganAt } = source;
-  const when = beganAt === undefined ? [] : [`--began-at=${beganAt}`];
+  const { commit, settings, beganAt } = source;
+  const more = [
+    ...(settings === undefined ? [] : [`--settings=${settings}`]),
+    ...(beganAt === undefined ? [] : [`--began-at=${beganAt}`]),
+  ];
   if (source.kind === "skipped")
     return [
       `--commit=${commit}`,
@@ -129,13 +132,7 @@ function aboutWhat(source: MessageSource): readonly string[] {
       ...(source.account === undefined
         ? []
         : [`--label-set-by=${source.account}`]),
-      ...when,
+      ...more,
     ];
-  const { reason, settings } = source;
-  return [
-    `--commit=${commit}`,
-    `--reason=${reason}`,
-    ...(settings === undefined ? [] : [`--settings=${settings}`]),
-    ...when,
-  ];
+  return [`--commit=${commit}`, `--reason=${source.reason}`, ...more];
 }

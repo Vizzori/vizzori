@@ -21,16 +21,17 @@ committed is not reviewed. Nothing in the repository changes.
 
 With a link to a pull request of GitHub or a merge request of GitLab, its code
 is fetched and reviewed, and the result goes into one message there. The next
-review of it writes over the same message, and a new finding of high or medium
-severity gets a comment of one line besides. One process reads the code and asks
+review of it writes over the same message, and a new finding of high severity
+gets a comment of one line besides. One process reads the code and asks
 the model, and another one writes the message. Neither gets the keys of the
 other.
 
 A repository can change how it is reviewed in .vizzori/review.yaml. The file is
 read from the main branch, or from the base when two branches are compared, and
 never from the change itself. It also names the label that skips a review, and
-the branches besides the main one to which a pull request may go. A file that
-cannot be read stops nothing: the last one that could be read is used.
+the branches besides the main one to which a pull request may go. When the file
+cannot be read, the last one that could be read is used. Only when nobody can
+tell which files it closes, there is no review.
 
   --time-limit <seconds>  stop earlier than the reviewer would by itself
   --record <file>         where the record of this run goes. Without it: a new
@@ -50,7 +51,7 @@ against the code again, and what looks like a key is cut out.
                           and --began-at <milliseconds since 1970>
   --skipped-by <label>    in place of a record: the label that skipped the
                           review. It needs --commit <commit>, too, and may have
-                          --label-set-by <account>
+                          the same as a reason and --label-set-by <account>
   --language <language>   of the message: en
   --settings-problem <text>  why older settings were used
   --check                 write nothing, only see whether the comments can be
@@ -278,7 +279,15 @@ function readPublish(args: readonly string[]): Options {
   if (account !== undefined && !ACCOUNT.holds(account))
     return wrong(`--label-set-by needs ${ACCOUNT.called}`);
   return LABEL.holds(label)
-    ? publish({ ...from, kind: "skipped", commit, label, account, beganAt })
+    ? publish({
+        ...from,
+        kind: "skipped",
+        commit,
+        settings,
+        label,
+        account,
+        beganAt,
+      })
     : wrong(`--skipped-by needs ${LABEL.called}`);
 }
 

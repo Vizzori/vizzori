@@ -37,7 +37,9 @@ function memoryOf(findings: number, words: number): Memory {
   });
   return {
     beganAt: 1_766_000_000_000,
-    hasResult: true,
+    looks: [{ reviewer: "bugs", commit: commit(1), beganAt: 1 }],
+    result: "told",
+    comment: "c0",
     shown: Array.from({ length: findings }, (_, at) => {
       const place = {
         path: `src/${at}.ts`,
@@ -50,7 +52,10 @@ function memoryOf(findings: number, words: number): Memory {
         marks: [hash(`line ${at}`).slice(0, 8), ""],
         first: commit(at),
         last: commit(at + 1),
+        by: ["bugs"],
         missed: false,
+        brought: 1_766_000_000_000,
+        told: false,
         links: [linkTo(at)],
         finding: {
           place,
@@ -99,9 +104,11 @@ test("ARCH-FINDING-IDENTITY: however many there are, words go and no finding doe
 test("ARCH-FINDING-IDENTITY: with more findings than there is room for, those not found again go first", () => {
   const { beganAt, shown } = memoryOf(2_000, 0);
   // Every second one is not found any more.
-  const memory = {
+  const memory: Memory = {
     beganAt,
-    hasResult: true,
+    looks: [],
+    result: "told",
+    comment: "c0",
     shown: shown.map((one, at) => ({ ...one, missed: at % 2 === 1 })),
   };
 
@@ -122,7 +129,9 @@ test("ARCH-FINDING-IDENTITY: of a finding that is not found again only its place
   const { line } = writeRecordLine(
     {
       beganAt,
-      hasResult: true,
+      looks: [],
+      result: "told",
+      comment: "c0",
       shown: shown.map((one) => ({ ...one, missed: true })),
     },
     sign,
@@ -135,7 +144,13 @@ test("ARCH-FINDING-IDENTITY: of a finding that is not found again only its place
 
 test("REVIEW-INCREMENTAL: an update reads what the version before it wrote, and accuses nobody", () => {
   const { beganAt, shown } = memoryOf(2, 5);
-  const before = shown.map((one) => ({ ...one, missed: undefined }));
+  const before = shown.map((one) => ({
+    ...one,
+    by: undefined,
+    missed: undefined,
+    brought: undefined,
+    told: undefined,
+  }));
   const written = (fields: object): string => {
     const text = deflateRawSync(JSON.stringify(fields)).toString("base64");
     return `<!-- vizzori: shown ${text} ${sign(text)} -->`;
@@ -143,7 +158,13 @@ test("REVIEW-INCREMENTAL: an update reads what the version before it wrote, and 
 
   expect(
     readRecordLine(written({ format: 3, beganAt, shown: before }), sign),
-  ).toEqual({ beganAt, hasResult: true, shown });
+  ).toEqual({
+    beganAt,
+    looks: [],
+    result: "told",
+    comment: "",
+    shown: shown.map((one) => ({ ...one, by: [], brought: 0, told: true })),
+  });
   expect(readRecordLine(written({ format: 9, beganAt }), sign)).toBe(
     "of another version",
   );
@@ -174,7 +195,13 @@ test("REVIEW-UNTRUSTED: what is no plain address does not come back as a link", 
     "/logout",
   ]) {
     const { line } = writeRecordLine(
-      { beganAt: 1, hasResult: true, shown: [{ ...one, links: [link] }] },
+      {
+        beganAt: 1,
+        looks: [],
+        result: "told",
+        comment: "c0",
+        shown: [{ ...one, links: [link] }],
+      },
       sign,
     );
     expect(readRecordLine(line, sign)).toBeUndefined();
