@@ -54,7 +54,7 @@ const PARTS: readonly (readonly [PartOfCheck, readonly RegExp[]])[] = [
   [
     "checks before merge",
     [
-      /(?:^|\/)\.husky(?:\/|$)/i,
+      /(?:^|\/)\.(?:husky|githooks)(?:\/|$)/i,
       /(?:^|\/)\.lintstagedrc(?:\.[^/.]+)?$/i,
       /^\.pre-commit-config\.ya?ml$/i,
       /^(?:\.config\/)?\.?lefthook\.(?:ya?ml|toml|json)$/i,

@@ -49,6 +49,7 @@ const PATHS: Readonly<Record<PartOfCheck, readonly string[]>> = {
   "checks before merge": [
     ".husky/pre-commit",
     "packages/till/.husky/pre-push",
+    ".githooks/pre-commit",
     ".lintstagedrc",
     "packages/till/.lintstagedrc.mjs",
     ".mergify.yml",
