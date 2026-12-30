@@ -299,7 +299,8 @@ reviewers:
 
 **Closed files.** Files that often hold secrets, such as `.env`, `*.pem` and `*.tfvars`, are shown to no
 model: not in the change, and not when a reviewer asks for one with a tool. A file that was
-moved or copied out of a closed place is closed as well. A reviewer hears how many there are, and not their
+moved or copied out of a closed place is closed as well. In a change too big for git to look for that, about a
+thousand new files, all new files are closed when it touches a closed one, and the result says so. A reviewer hears how many there are, and not their
 names; the result names those of the change to you. A replay closes them, too. The whole list stands in
 [`review/service.yaml`](review/service.yaml). A repository can close more, and can open none:
 

@@ -235,7 +235,7 @@ function nothingToReview({ settings, files }: Told): string {
 function notes(record: Told): string {
   const { settings, files, findings, dropped } = record;
   const { maskedKeys = 0, masked = [] } = record;
-  const { closed = [], closedAsked = [] } = files;
+  const { closed = [], closedInDoubt = 0, closedAsked = [] } = files;
   const read = new Set(files.read);
   const notRead = files.changed.filter((path) => !read.has(path));
   const others = findings
@@ -256,6 +256,7 @@ function notes(record: Told): string {
     named("Not read", notRead),
     named(`Left out by the settings of ${settings.id}`, files.leftOut),
     named("Closed, so no model saw it", closed),
+    closedInDoubt === 0 ? "" : onlyInDoubt(closedInDoubt),
     closedAsked.length === 0
       ? ""
       : `${count(closedAsked.length, "closed file")} that a model asked for ${were(closedAsked.length)} not opened.`,
@@ -267,6 +268,9 @@ function notes(record: Told): string {
     .filter((line) => line !== "")
     .join("\n");
 }
+
+export const onlyInDoubt = (number: number): string =>
+  `${count(number, "file")} ${number === 1 ? "is" : "are"} closed only because the change is too big to tell whether ${number === 1 ? "it holds" : "they hold"} what a closed file held.`;
 
 /** Never what stands there. */
 export const placesOf = (

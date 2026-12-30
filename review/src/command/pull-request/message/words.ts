@@ -6,7 +6,7 @@ import type { WhyNot } from "../../../record/record.ts";
 import type { Gone } from "../../../publish/memory/gone.ts";
 import type { RunLimits } from "../../../model/meter.ts";
 import { NEEDED } from "../../finding-text.ts";
-import { count, dollars, duration } from "../../report.ts";
+import { count, dollars, duration, onlyInDoubt } from "../../report.ts";
 
 /** In small letters, as a part of a sentence. */
 type Failure = Extract<WhyNot, { readonly kind: "failed" }>["reason"];
@@ -161,6 +161,7 @@ const ENGLISH = {
   notRead: "Not read",
   notCovered: "Left out by the settings",
   closed: "Closed, so no model saw it",
+  closedInDoubt: onlyInDoubt,
   closedAsked: (number: number): string =>
     `${count(number, "closed file")} that a model asked for ${wereOrWas(number)} not opened.`,
   /** Before a list of files and lines. */

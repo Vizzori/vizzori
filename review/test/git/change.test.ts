@@ -362,3 +362,46 @@ test("ARCH-NO-EXECUTION: what a closed file held stays closed when it is copied,
   for (const path of ["copy.txt", "elsewhere.txt", "part.txt"])
     expect(change.closed.files).toContain(path);
 });
+
+test("ARCH-NO-EXECUTION: in a change too big for git to look for what moved, a file that may hold what was closed is closed", async () => {
+  const repository = makeRepository();
+  const lines = (word: string, count: number): string =>
+    Array.from({ length: count }, (_, at) => `${word}_${at}=${word}\n`).join(
+      "",
+    );
+  const many = (folder: string, text: string): Files =>
+    Object.fromEntries(
+      Array.from({ length: 1_001 }, (_, at) => [
+        `${folder}/${at}.ts`,
+        `${text}(${at});\n`,
+      ]),
+    );
+  repository.write({
+    ...many("old", "gone"),
+    "src/a.ts": "one();\n",
+    "keys/gone.pem": lines("s3cret", 10),
+    "plain.txt": lines("pl4in", 10),
+  });
+  const base = repository.commit();
+  repository.git("rm", "-r", "--quiet", "old", "keys/gone.pem", "plain.txt");
+  repository.write({
+    ...many("new", "added"),
+    "src/a.ts": "two();\n",
+    "moved.txt": lines("s3cret", 11),
+    "keys/new.pem": lines("pl4in", 11),
+  });
+  const head = repository.commit();
+
+  const change = await changeOf(repository, base, head, { closed: ["keys"] });
+
+  expect(JSON.stringify(change)).not.toMatch(/s3cret|pl4in/);
+  expect(change.closed.files).toContain("moved.txt");
+  // It was there before and is there still.
+  expect(change.files.map(({ path }) => path)).toEqual(["src/a.ts"]);
+  expect(change.closedInDoubt).toBe(2 * 1_001 + 2);
+
+  // Where nothing closed is touched, nothing is in doubt.
+  const open = await changeOf(repository, base, head, { closed: ["other"] });
+  expect(open.closed.changed).toEqual([]);
+  expect(open.closedInDoubt).toBe(0);
+});

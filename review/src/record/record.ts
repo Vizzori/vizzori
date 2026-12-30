@@ -38,6 +38,8 @@ export interface RunRecord {
     readonly leftOut: readonly string[];
     /** Changed as well, and no model saw them. Records from before 2026-12-31 do not say it. */
     readonly closed?: readonly string[] | undefined;
+    /** So many of those only because the change is too big to tell what they hold. */
+    readonly closedInDoubt?: number | undefined;
     /** Closed files that an agent wanted to read, changed or not. */
     readonly closedAsked?: readonly string[] | undefined;
     readonly read: readonly string[];

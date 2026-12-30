@@ -12,6 +12,8 @@ export interface Change {
   /** Files that changed as well, and that the patterns leave out. */
   readonly leftOut: readonly string[];
   readonly closed: ClosedFiles;
+  /** So many of them only because the change is too big to tell whether they hold what was closed. */
+  readonly closedInDoubt: number;
 }
 
 export interface ListedFile {
@@ -102,6 +104,8 @@ export async function readChange(
   const all = parseList(names.toString("utf8"));
   const shut = new Set([...(before ?? []), ...(after ?? [])]);
   closeWhatIsAlike(shut, [...all, ...parseList(alike.toString("utf8"))]);
+  const doubted = inDoubt(shut, all);
+  for (const path of doubted) shut.add(path);
   const changed = all.filter((file) =>
     namesOf(file).some((name) => shut.has(name)),
   );
@@ -132,6 +136,7 @@ export async function readChange(
         files: new Set([...(after ?? []), ...closed]),
         changed,
       },
+      closedInDoubt: doubted.length,
     },
   };
 }
@@ -150,6 +155,36 @@ function closeWhatIsAlike(
       if (shut.has(path) && status === "moved") shut.add(before);
     }
   }
+}
+
+/**
+ * Git compares every new file with every one that is gone or changed. Above this number times itself it
+ * finds only what is exactly the same, and does not say so. We name the number, so that we know it.
+ */
+const MOST_COMPARED = 1_000;
+
+/**
+ * The files that may hold what a closed one held, or held what a closed one holds, when git did not look:
+ * all that are new, when something closed is gone or changed, and all that are gone, when something
+ * closed is new.
+ */
+function inDoubt(
+  shut: ReadonlySet<string>,
+  files: readonly ListedFile[],
+): readonly string[] {
+  const came = files.filter(({ status }) => /^(added|moved)$/.test(status));
+  const were = files.filter(({ status }) => status !== "added");
+  if (came.length * were.length <= MOST_COMPARED ** 2) return [];
+  const only = (status: ListedFile["status"]): readonly string[] =>
+    files
+      .filter((file) => file.status === status && !shut.has(file.path))
+      .map(({ path }) => path);
+  return [
+    ...(were.some(({ path, before = path }) => shut.has(before))
+      ? only("added")
+      : []),
+    ...(came.some(({ path }) => shut.has(path)) ? only("deleted") : []),
+  ];
 }
 
 const namesOf = ({ path, before }: ListedFile): readonly string[] =>
@@ -225,6 +260,7 @@ async function compare(
         "-z",
         "--raw",
         "--find-renames",
+        `-l${MOST_COMPARED}`,
         ...options,
         base,
         head.commit,

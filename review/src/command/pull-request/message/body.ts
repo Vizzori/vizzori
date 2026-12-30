@@ -281,7 +281,7 @@ function detailsOf(
   if (about.kind !== "record") return [{ ours }, { ours: words.noAnswers }];
   const { record } = about;
   const { outcome, files, findings, maskedKeys = 0, masked = [] } = record;
-  const { closed = [], closedAsked = [] } = files;
+  const { closed = [], closedInDoubt = 0, closedAsked = [] } = files;
   const dropped = record.dropped.filter(
     ({ proposal }) => !NEVER_SILENT.some((kind) => kind === proposal.kind),
   );
@@ -328,6 +328,7 @@ function detailsOf(
         : [
             words.dropped(numbered(dropped.map(({ why }) => words.drops[why]))),
           ]),
+      ...(closedInDoubt === 0 ? [] : [words.closedInDoubt(closedInDoubt)]),
       ...(closedAsked.length === 0
         ? []
         : [words.closedAsked(closedAsked.length)]),

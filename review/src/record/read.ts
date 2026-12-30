@@ -218,6 +218,7 @@ const TOLD: Check<Told> = atLeast<Told>({
     changed: NAMES,
     leftOut: NAMES,
     closed: maybe(NAMES),
+    closedInDoubt: maybe(COUNT),
     closedAsked: maybe(NAMES),
     read: NAMES,
     stoppedEarly: maybe(YES_OR_NO),

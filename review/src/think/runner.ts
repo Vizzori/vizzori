@@ -236,6 +236,7 @@ function without(
       changed: change?.files.map(({ path }) => path) ?? [],
       leftOut: change?.leftOut ?? [],
       closed: change?.closed.changed.map(({ path }) => path) ?? [],
+      closedInDoubt: change?.closedInDoubt ?? 0,
       ...reading,
     },
     findings: [],

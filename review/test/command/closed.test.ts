@@ -154,6 +154,33 @@ test("ARCH-SINGLE-EGRESS: the message says where the hidden keys stand, also in 
   expect(message).not.toContain("ghp_a7Bq");
 });
 
+test("ARCH-NO-EXECUTION: the result says how many files are closed only because the change is too big", async () => {
+  const many = (folder: string, text: string) =>
+    Object.fromEntries(
+      Array.from({ length: 1_001 }, (_, at) => [
+        `${folder}/${at}.ts`,
+        `${text}(${at});\n`,
+      ]),
+    );
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings()],
+    branchOf(
+      { ...many("src", "before"), ".env": "A=1\n" },
+      { ...many("src", "after"), ...many("new", "added"), ".env": "A=2\n" },
+    ),
+  );
+
+  const { code, out } = await desk.review();
+
+  expect(code).toBe(0);
+  const said =
+    "1001 files are closed only because the change is too big to tell whether they hold what a closed file held.";
+  expect(out).toContain(said);
+  expect(unbroken(desk.message())).toContain(said);
+  expect(JSON.stringify(desk.run.requests())).not.toContain("added(");
+});
+
 test("REVIEW-MESSAGE: a change of closed files only is not called an empty one", async () => {
   const desk = await pullRequestDesk(
     "GitHub",
