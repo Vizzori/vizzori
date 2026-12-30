@@ -48,6 +48,9 @@ function cleanParagraph(texts: readonly UntrustedText[]): readonly string[] {
   return whole === each.join("\n") ? each : [whole];
 }
 
+const MAX_ROW = 10;
+const LONG_ROW = new RegExp(`\`{${MAX_ROW + 1},}`, "g");
+
 /**
  * Takes away what a host would carry out or pass on. The documentation of neither host says that a
  * quotation protects from a command or a mention, and other programs that watch a pull request read
@@ -56,6 +59,9 @@ function cleanParagraph(texts: readonly UntrustedText[]): readonly string[] {
 function clean(text: string): string {
   return (
     withoutKeys(showInvisible(text.replace(/\r\n?/g, "\n")))
+      // The marks around the quotation are one more than the longest row in it. A row of hundreds
+      // would take that room twice more, and the host would refuse the message.
+      .replace(LONG_ROW, `${"`".repeat(MAX_ROW)}…`)
       // A command, such as `/approve`, counts at the start of a line.
       .replace(/^([^\S\n]*)(?=\/)/gm, "$1· ")
       // A name after a letter is an address of a mailbox, and calls nobody.

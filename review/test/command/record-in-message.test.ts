@@ -190,6 +190,23 @@ test("REVIEW-MESSAGE: findings too long for a host are cut, and none of them is 
   });
 });
 
+test("REVIEW-MESSAGE: a row of marks as long as a finding does not make the message too long", async () => {
+  const long = five.map((one, at) => ({
+    ...one,
+    problem: `${"`".repeat(1_000 + at)} ${"very ".repeat(8_000)}bad.`,
+  }));
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings(...long), YES, YES, YES, YES, YES],
+    branchOf({}, { "a.ts": fiveLines }),
+  );
+
+  expect((await desk.review()).code).toBe(0);
+
+  expect(desk.message().length).toBeLessThan(65_536);
+  expect(desk.message()).toContain(`${"`".repeat(10)}… very very`);
+});
+
 test("REVIEW-MESSAGE: a review that began earlier does not write over a later one", async () => {
   const desk = await pullRequestDesk("GitHub", [...found, findings()]);
   const begin = (...args: string[]) =>
