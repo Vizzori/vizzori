@@ -2,8 +2,8 @@ import type { Fact, Item, Step } from "../flow.ts";
 import type { Because, Entry, Outcome, Run } from "../journal.ts";
 import { factsOf, ruleFor, type Standing } from "../rules.ts";
 
-/** Restarts in a row before a run that is lost each time counts as one that broke. */
-const RESTARTS = 2;
+/** So often in a row a run may be lost. Then it counts as failed, and nothing starts it once more. */
+const LOSSES = 3;
 
 /** Where one of the equal parts of a step stands, by the journal alone. */
 export type Branch =
@@ -57,7 +57,7 @@ export function standingOf(
   if (outcome.status === "cancelled")
     return { state: "over", end: usable(tries) ? "partial" : "failed" };
   const again = { state: "waits", number: run.number + 1, after: run } as const;
-  if (outcome.status === "lost" && lostInARow(tries) <= RESTARTS)
+  if (outcome.status === "lost" && lostInARow(tries) < LOSSES)
     return { ...again, because: "restart" };
 
   let end: "ok" | "partial" = outcome.status === "ok" ? "ok" : "partial";
@@ -87,6 +87,7 @@ export function standingOf(
 
   /** Only forward: each reaction of a list is used once in a branch, and the end stays the end. */
   function placeIn(rule: Standing["rule"]): number {
+    if (lostInARow(tries) >= LOSSES) return rule.do.length - 1;
     const used = tries
       .flatMap((one) => one.reacted)
       .filter((one) => ruleFor(step, one).rule === rule && one.do === "repeat");

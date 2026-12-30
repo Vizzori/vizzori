@@ -305,18 +305,23 @@ test("ARCH-CORE-JOURNAL: a late answer is refused, and the journal says so", () 
   expect(next(flow, journal, late)).toEqual([]);
 });
 
-test("ARCH-CORE-RESTART: a run that is lost with every restart is not begun for ever", () => {
-  const lost = { status: "lost", microDollars: 0 } as const;
-  const journal = played(looking(), terms(["a"]), { a: [lost] });
-  expect(runsIn(journal)).toEqual([
-    "look.a/1",
-    "look.a/2",
-    "look.a/3",
-    "look.a/4",
-    "tell/1",
-  ]);
-  expect(endIn(journal)).toBe("failed");
-});
+test.each<[string, readonly Rule[]]>([
+  ["nobody wrote a rule", []],
+  ["a rule repeats", [{ when: "broke", do: ["repeat", "repeat", "fail"] }]],
+])(
+  "ARCH-CORE-RESTART: a run that was lost three times in a row has failed, also when %s",
+  (_, rules) => {
+    const lost = { status: "lost", microDollars: 0 } as const;
+    const journal = played(looking(rules), terms(["a"]), { a: [lost] });
+    expect(runsIn(journal)).toEqual([
+      "look.a/1",
+      "look.a/2",
+      "look.a/3",
+      "tell/1",
+    ]);
+    expect(endIn(journal)).toBe("failed");
+  },
+);
 
 test("ARCH-CORE-JOURNAL: the same end, said twice, is heard once", () => {
   const flow = looking();

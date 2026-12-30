@@ -164,6 +164,7 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
   const before = new Set<string>();
   const places = new Map<string, number>();
   const stepOf = (id: string) => flow.steps.findIndex((one) => one.id === id);
+  const losses = new Map<string, number>();
   let latest = -1;
   let stopped = false;
   for (const entry of journal) {
@@ -174,12 +175,18 @@ function problemsIn(flow: Flow, journal: readonly Entry[]): readonly string[] {
       if (place < (places.get(list) ?? 0)) problems.push(`${list} went back`);
       places.set(list, place);
     }
+    if (entry.kind === "ended") {
+      const branch = branchOf(entry.run);
+      const lost = entry.outcome.status === "lost";
+      losses.set(branch, lost ? (losses.get(branch) ?? 0) + 1 : 0);
+    }
     if (entry.kind !== "planned") continue;
     const { run, from, because } = entry;
     const name = nameOf(run);
     const wrong = (what: string) => problems.push(`${name} ${what}`);
     if (stopped) wrong("starts after the stop");
     if (before.has(name)) wrong("starts twice");
+    if ((losses.get(branchOf(run)) ?? 0) > 2) wrong("was lost three times");
     if (!from.every((one) => before.has(one))) wrong("grew out of nothing");
     if (run.number > 1) {
       const last = nameOf({ ...run, number: run.number - 1 });
