@@ -4,7 +4,7 @@ import {
   type Language,
 } from "../../collect/settings/repository/wishes.ts";
 import type { CommitSha } from "../../git/commit.ts";
-import { COMMIT } from "../../host/code-host.ts";
+import { ACCOUNT, COMMIT } from "../../host/code-host.ts";
 import {
   anyOf,
   atLeast,
@@ -30,7 +30,12 @@ export type MessageSource = FromSettings &
         readonly reason: string;
       })
     /** Somebody asked for no review, with this label. */
-    | (AboutCommit & { readonly kind: "skipped"; readonly label: string })
+    | (AboutCommit & {
+        readonly kind: "skipped";
+        readonly label: string;
+        /** Who set it, when the host says so. */
+        readonly account: string | undefined;
+      })
   );
 
 export interface FromSettings {
@@ -93,6 +98,7 @@ export const MESSAGE_SOURCE: Check<MessageSource> = anyOf(
     ...ABOUT_COMMIT,
     kind: oneOf(["skipped"]),
     label: LABEL,
+    account: maybe(ACCOUNT),
   }),
 );
 
@@ -117,7 +123,14 @@ function aboutWhat(source: MessageSource): readonly string[] {
   const { commit, beganAt } = source;
   const when = beganAt === undefined ? [] : [`--began-at=${beganAt}`];
   if (source.kind === "skipped")
-    return [`--commit=${commit}`, `--skipped-by=${source.label}`, ...when];
+    return [
+      `--commit=${commit}`,
+      `--skipped-by=${source.label}`,
+      ...(source.account === undefined
+        ? []
+        : [`--label-set-by=${source.account}`]),
+      ...when,
+    ];
   const { reason, settings } = source;
   return [
     `--commit=${commit}`,

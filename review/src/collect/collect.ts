@@ -4,7 +4,7 @@ import type { CommitSha } from "../git/commit.ts";
 import type { GitProgram } from "../git/process.ts";
 import { fetchInto } from "../git/remote/fetch.ts";
 import { findCommit, openSnapshot, type Snapshot } from "../git/snapshot.ts";
-import type { PullRequestPlace } from "../host/code-host.ts";
+import { ACCOUNT, type PullRequestPlace } from "../host/code-host.ts";
 import { patiently, type HostProblem, type Patience } from "../host/request.ts";
 import type { Release } from "../reviewer/release.ts";
 import {
@@ -20,7 +20,13 @@ export type Collected =
       readonly base: CommitSha;
       readonly settings: Usable;
       /** Somebody asked for no review, with the label of the settings. */
-      readonly skipped: boolean;
+      readonly skipped:
+        | {
+            readonly label: string;
+            /** Who set it, when the host says so. */
+            readonly account: string | undefined;
+          }
+        | undefined;
       readonly fromFork: boolean;
     }
   | { readonly ok: false; readonly why: NotCollected };
@@ -61,6 +67,14 @@ export async function collect(
   const { signal } = patience;
   const kept = keptCode(state, place);
   const where = { folder: kept.folder, program };
+  const whoSet = async (label: string): Promise<string | undefined> => {
+    // Without a name the message says the rest all the same.
+    const who = await patiently(
+      () => place.whoLabelled(key, label, signal),
+      patience,
+    );
+    return who.ok && ACCOUNT.holds(who.value) ? who.value : undefined;
+  };
   for (let time = 1; time <= MOST_READS; time++) {
     const read = await patiently(() => place.read(key, signal), patience);
     if (!read.ok) return missing({ kind: "not read", problem: read });
@@ -104,7 +118,10 @@ export async function collect(
     const { wishes, mistake } = settings;
     if (baseBranch !== mainBranch && !goesThere(baseBranch, wishes))
       return missing({ kind: "other branch", branch: baseBranch, mistake });
-    const skipped = hasLabel(labels, wishes);
+    const { skipLabel: label } = wishes;
+    const skipped = hasLabel(labels, wishes)
+      ? { label, account: await whoSet(label) }
+      : undefined;
     return { ok: true, head: snapshot, base, settings, skipped, fromFork };
   }
   return missing({ kind: "head gone" });

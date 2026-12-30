@@ -125,6 +125,37 @@ export async function ask<T>(
   }
 }
 
+const MOST_PAGES = 20;
+
+/** The last one in a list that is meant. No host says in which order its events come. */
+export async function lastEvent<T extends { readonly id: number }>(
+  api: Api,
+  path: string,
+  {
+    list,
+    isMeant,
+  }: {
+    readonly list: Check<readonly T[]>;
+    readonly isMeant: (one: T) => boolean;
+  },
+  signal: AbortSignal,
+): Promise<HostAnswer<T | undefined>> {
+  let last: T | undefined;
+  for (let page = 1; page <= MOST_PAGES; page++) {
+    const request = {
+      method: "GET",
+      path: `${path}?per_page=100&page=${page}`,
+    } as const;
+    const answer = await ask(api, request, list, signal);
+    if (!answer.ok) return answer;
+    for (const one of answer.value.said)
+      if (isMeant(one) && one.id > (last?.id ?? 0)) last = one;
+    if (!answer.value.more) return { ok: true, value: last };
+  }
+  // The newest may be further on, and a wrong name is worse than none.
+  return { ok: true, value: undefined };
+}
+
 export const WITH_ID = atLeast({ id: WHOLE_NUMBER });
 
 /** For a request of whose answer only the number matters: of an account, or of what was written. */

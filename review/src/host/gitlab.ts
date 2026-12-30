@@ -14,7 +14,7 @@ import {
   type FindPullRequest,
   type Messages,
 } from "./code-host.ts";
-import { ask, askForId, WITH_ID, type Api } from "./request.ts";
+import { ask, askForId, lastEvent, WITH_ID, type Api } from "./request.ts";
 
 const MERGE_REQUEST = atLeast({
   state: TEXT,
@@ -25,6 +25,15 @@ const MERGE_REQUEST = atLeast({
   source_project_id: orNull(WHOLE_NUMBER),
   target_project_id: WHOLE_NUMBER,
 });
+const LABEL_EVENTS = listOf(
+  atLeast({
+    id: WHOLE_NUMBER,
+    action: TEXT,
+    user: orNull(atLeast({ username: TEXT })),
+    // Nothing when somebody deleted the label since.
+    label: orNull(atLeast({ name: TEXT })),
+  }),
+);
 const TOKEN = atLeast({ scopes: listOf(TEXT) });
 const ARCHIVED = atLeast({ archived: YES_OR_NO });
 const PROJECT = atLeast({ default_branch: BRANCH });
@@ -33,7 +42,8 @@ const NOTES = listOf(
 );
 
 /**
- * Source: https://docs.gitlab.com/api (merge_requests, notes, projects, users), read on 2026-12-28. A project
+ * Source: https://docs.gitlab.com/api (merge_requests, notes, projects, resource_label_events,
+ * users), read on 2026-12-28 and 2026-12-30. A project
  * may lie in groups within groups, and its whole path, encoded, stands for its number.
  */
 export const onGitLab: FindPullRequest = (host, path) => {
@@ -78,6 +88,20 @@ export const onGitLab: FindPullRequest = (host, path) => {
         fromFork: source_project_id !== target_project_id,
       };
       return { ok: true, value };
+    },
+    async whoLabelled(key, wanted, signal) {
+      const last = await lastEvent(
+        apiFor(key),
+        `${mergeRequest}/resource_label_events`,
+        {
+          list: LABEL_EVENTS,
+          isMeant: ({ action, label }) =>
+            action === "add" &&
+            label?.name.toLowerCase() === wanted.toLowerCase(),
+        },
+        signal,
+      );
+      return last.ok ? { ok: true, value: last.value?.user?.username } : last;
     },
     messages: (key) => ({
       ...messagesOf(

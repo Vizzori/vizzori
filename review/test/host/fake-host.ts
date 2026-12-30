@@ -23,6 +23,12 @@ export interface Comment {
 export const VIZZORI = 7;
 export const STRANGER = 8;
 
+export interface Labelled {
+  readonly label: string;
+  readonly account: string;
+  readonly removed?: boolean;
+}
+
 /** What the server knows about its one pull request. A test may change it. */
 export interface State {
   readonly comments: Comment[];
@@ -31,6 +37,8 @@ export interface State {
   baseBranch: string;
   mainBranch: string;
   labels: readonly string[];
+  /** Who set which label, and who took one away, the oldest first. */
+  labelled: readonly Labelled[];
   fromFork: boolean | "gone";
   archived: boolean;
   /** What the token that writes may do, or nothing when the host does not say. */
@@ -99,6 +107,7 @@ export async function startHost(
     baseBranch: "main",
     mainBranch: "main",
     labels: [],
+    labelled: [],
     fromFork: false,
     archived: false,
     scopes: undefined,
@@ -201,6 +210,14 @@ function answerOf(dialect: Dialect, state: State, request: Request): Reply {
     };
   if (route === `GET ${dialect.api}/user`)
     return { status: 200, body: { id: writes ? VIZZORI : 6, login: "it" } };
+  if (route === `GET ${dialect.labelEvents}`)
+    return {
+      status: 200,
+      // No order is promised, so this is the wrong one.
+      body: state.labelled
+        .map((one, at) => dialect.showLabelled(one, at + 1))
+        .toReversed(),
+    };
   if (route === `GET ${dialect.comments}`) return pageOf(dialect, state, url);
   if (!writes) return { status: 403, body: { message: "read only" } };
   if (route === `POST ${dialect.comments}`) {

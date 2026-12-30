@@ -300,6 +300,30 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(desk.message()).toContain("**vizzori: 1 finding.**");
   });
 
+  test("REVIEW-ROUND: the message names the account that set the label, and calls nobody", async () => {
+    const desk = await pullRequestDesk(name, []);
+    const { state } = desk.host;
+    state.labels = ["vizzori-skip"];
+    state.labelled = [
+      { label: "Vizzori-Skip", account: "first" },
+      { label: "vizzori-skip", account: "first", removed: true },
+      { label: "vizzori-skip", account: "sam.till" },
+      { label: "bug", account: "other" },
+    ];
+
+    expect((await desk.review()).code).toBe(0);
+    expect(onlySaid(desk)).toContain("The account `sam.till` set it.");
+
+    state.labelled = [{ label: "vizzori-skip", account: "`@all` /merge" }];
+    expect((await desk.review()).code).toBe(0);
+    expect(onlySaid(desk)).toContain("which skips the review. Without");
+
+    desk.host.trouble = ({ path }) =>
+      /events/.test(path) ? { status: 403 } : undefined;
+    expect((await desk.review()).code).toBe(0);
+    expect(onlySaid(desk)).toContain("which skips the review. Without");
+  });
+
   test("REVIEW-ROUND: whoever starts the review hears that it comes from a fork", async () => {
     const desk = await pullRequestDesk(name, []);
     desk.host.state.labels = ["vizzori-skip"];

@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { isCommitSha } from "../git/commit.ts";
+import { ACCOUNT } from "../host/code-host.ts";
 import { LABEL, LANGUAGE } from "../collect/settings/repository/wishes.ts";
 import type {
   FromSettings,
@@ -48,7 +49,8 @@ against the code again, and what looks like a key is cut out.
                           --commit <commit>, and may have --settings <commit>
                           and --began-at <milliseconds since 1970>
   --skipped-by <label>    in place of a record: the label that skipped the
-                          review. It needs --commit <commit>, too
+                          review. It needs --commit <commit>, too, and may have
+                          --label-set-by <account>
   --language <language>   of the message: en
   --settings-problem <text>  why older settings were used
   --check                 write nothing, only see whether the comments can be
@@ -224,13 +226,14 @@ function readPublish(args: readonly string[]): Options {
       settings: { type: "string" },
       "began-at": { type: "string" },
       "skipped-by": { type: "string" },
+      "label-set-by": { type: "string" },
       language: { type: "string" },
       "settings-problem": { type: "string" },
     },
   });
   const { "pull-request": link, check, record, reason } = values;
   const { commit, settings, "began-at": began } = values;
-  const { language, "skipped-by": label } = values;
+  const { language, "skipped-by": label, "label-set-by": account } = values;
   if (link === "") return wrong("--pull-request needs a link");
   const given = [check || undefined, record, reason, label].filter(
     (one) => one !== undefined,
@@ -272,8 +275,10 @@ function readPublish(args: readonly string[]): Options {
       reason,
       beganAt,
     });
+  if (account !== undefined && !ACCOUNT.holds(account))
+    return wrong(`--label-set-by needs ${ACCOUNT.called}`);
   return LABEL.holds(label)
-    ? publish({ ...from, kind: "skipped", commit, label, beganAt })
+    ? publish({ ...from, kind: "skipped", commit, label, account, beganAt })
     : wrong(`--skipped-by needs ${LABEL.called}`);
 }
 

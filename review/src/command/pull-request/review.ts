@@ -91,13 +91,13 @@ export function reviewWithoutMessage(
       if (mistake !== undefined) tell(olderSettings(mistake));
       if (collected.fromFork)
         tell("It comes from a fork: its author may have no rights here.\n");
-      if (skipped) {
-        const { skipLabel: label } = wishes;
+      if (skipped !== undefined) {
+        const { label } = skipped;
         handOn({
           ...from,
           kind: "skipped",
           commit: head.commit,
-          label,
+          ...skipped,
           beganAt,
         });
         return { code: 0, err: `Not reviewed: it has the label ${label}.\n` };

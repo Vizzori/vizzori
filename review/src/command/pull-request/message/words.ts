@@ -70,8 +70,8 @@ const ENGLISH = {
     `Commit ${short(commit)} was not reviewed: ${reason}`,
   whyInBox: (commit: CommitSha): string =>
     `Commit ${short(commit)} was not reviewed. Why:`,
-  skipped: (label: string): string =>
-    `This pull request has the label \`${label}\`, which skips the review. Without the label, the next review happens.`,
+  skipped: (label: string, account: string | undefined): string =>
+    `This pull request has the label \`${label}\`, which skips the review.${account === undefined ? "" : ` The account \`${account}\` set it.`} Without the label, the next review happens.`,
   olderSettings: (used: CommitSha | "the release" | undefined): string => {
     const which =
       used === undefined

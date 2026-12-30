@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http";
-import type { Comment, State } from "./fake-host.ts";
+import type { Comment, Labelled, State } from "./fake-host.ts";
 
 export const HOSTS = ["GitHub", "GitLab"] as const;
 export type HostName = (typeof HOSTS)[number];
@@ -14,12 +14,14 @@ export interface Dialect {
   readonly project: string;
   readonly pullRequest: string;
   readonly comments: string;
+  readonly labelEvents: string;
   readonly change: { readonly method: string; readonly path: string };
   tokenOf(headers: IncomingHttpHeaders): string;
   /** GitHub says in a header what a classic token may do. */
   scopesIn(scopes: readonly string[]): Readonly<Record<string, string>>;
   showPullRequest(state: State): object;
   showComment(comment: Comment): object;
+  showLabelled(one: Labelled, id: number): object;
   inOrder(all: readonly Comment[], asked: URLSearchParams): readonly Comment[];
 }
 
@@ -37,6 +39,7 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
     project: "/api/v3/repos/shop/till",
     pullRequest: "/api/v3/repos/shop/till/pulls/12",
     comments: "/api/v3/repos/shop/till/issues/12/comments",
+    labelEvents: "/api/v3/repos/shop/till/issues/12/events",
     change: {
       method: "PATCH",
       path: "/api/v3/repos/shop/till/issues/comments",
@@ -72,6 +75,12 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       user: { id: author, login: `user-${author}` },
       html_url: `https://github.example/shop/till/pull/12#issuecomment-${id}`,
     }),
+    showLabelled: ({ label, account, removed = false }, id) => ({
+      id,
+      event: removed ? "unlabeled" : "labeled",
+      actor: { id: 9, login: account },
+      label: { name: label, color: "ededed" },
+    }),
     // Always by the number, the oldest first.
     inOrder: (all) => all,
   },
@@ -83,6 +92,8 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
     project: "/api/v4/projects/group%2Fshop%2Ftill",
     pullRequest: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12",
     comments: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
+    labelEvents:
+      "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/resource_label_events",
     change: {
       method: "PUT",
       path: "/api/v4/projects/group%2Fshop%2Ftill/merge_requests/12/notes",
@@ -105,6 +116,12 @@ export const DIALECTS: Readonly<Record<HostName, Dialect>> = {
       body,
       system: false,
       author: { id: author, username: `user-${author}` },
+    }),
+    showLabelled: ({ label, account, removed = false }, id) => ({
+      id,
+      action: removed ? "remove" : "add",
+      user: { id: 9, username: account },
+      label: { id: 3, name: label },
     }),
     // The newest first, unless the oldest are asked for.
     inOrder: (all, asked) =>

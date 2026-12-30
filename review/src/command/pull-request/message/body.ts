@@ -36,8 +36,12 @@ export type About =
       readonly run: string | undefined;
     }
   | { readonly kind: "reason"; readonly reason: string }
-  /** By a label, whose name can mean nothing else in a message. */
-  | { readonly kind: "skipped"; readonly label: string };
+  /** By a label. Neither its name nor the one of the account can mean anything else in a message. */
+  | {
+      readonly kind: "skipped";
+      readonly label: string;
+      readonly account: string | undefined;
+    };
 
 /**
  * The message, from the top to the bottom. Outside a quotation stands only what we know ourselves: no
@@ -84,7 +88,7 @@ function headed(telling: Telling, words: Words): Headed {
     case "skipped":
       return {
         headline: words.notReviewed,
-        parts: [{ ours: words.skipped(about.label) }],
+        parts: [{ ours: words.skipped(about.label, about.account) }],
       };
   }
 }

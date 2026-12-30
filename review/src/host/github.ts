@@ -2,6 +2,7 @@ import type { Key } from "../access/access.ts";
 import {
   atLeast,
   listOf,
+  maybe,
   orNull,
   TEXT,
   WHOLE_NUMBER,
@@ -15,7 +16,7 @@ import {
   type Messages,
   type Rights,
 } from "./code-host.ts";
-import { ask, askForId, WITH_ID, type Api } from "./request.ts";
+import { ask, askForId, lastEvent, WITH_ID, type Api } from "./request.ts";
 
 const PULL_REQUEST = atLeast({
   state: TEXT,
@@ -27,6 +28,14 @@ const PULL_REQUEST = atLeast({
   }),
   labels: listOf(atLeast({ name: TEXT })),
 });
+const EVENTS = listOf(
+  atLeast({
+    id: WHOLE_NUMBER,
+    event: TEXT,
+    actor: maybe(orNull(atLeast({ login: TEXT }))),
+    label: maybe(atLeast({ name: TEXT })),
+  }),
+);
 const REPOSITORY = atLeast({ archived: YES_OR_NO });
 const COMMENTS = listOf(
   atLeast({
@@ -36,7 +45,8 @@ const COMMENTS = listOf(
   }),
 );
 
-/** Source: https://docs.github.com/en/rest (pulls, issues/comments, users), read on 2026-12-28. */
+/** Source: https://docs.github.com/en/rest (pulls, issues/comments, issues/events, users), read on
+ * 2026-12-28 and 2026-12-30. */
 export const onGitHub: FindPullRequest = (host, path) => {
   const [, project, digits] =
     /^([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,8})(?:\/|$)/.exec(path) ?? [];
@@ -71,6 +81,20 @@ export const onGitHub: FindPullRequest = (host, path) => {
         fromFork: head.repo?.id !== base.repo.id,
       };
       return { ok: true, value };
+    },
+    async whoLabelled(key, wanted, signal) {
+      const last = await lastEvent(
+        apiFor(key),
+        `/repos/${project}/issues/${number}/events`,
+        {
+          list: EVENTS,
+          isMeant: ({ event, label }) =>
+            event === "labeled" &&
+            label?.name.toLowerCase() === wanted.toLowerCase(),
+        },
+        signal,
+      );
+      return last.ok ? { ok: true, value: last.value?.actor?.login } : last;
     },
     messages: (key) => ({
       ...messagesOf({ project, number }, apiFor(key)),

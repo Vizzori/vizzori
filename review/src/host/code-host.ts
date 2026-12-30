@@ -47,6 +47,12 @@ export interface PullRequestPlace {
     key: Key,
     signal: AbortSignal,
   ) => Promise<HostAnswer<PullRequest>>;
+  /** The account that set this label last. Nothing when the host does not say it. */
+  readonly whoLabelled: (
+    key: Key,
+    label: string,
+    signal: AbortSignal,
+  ) => Promise<HostAnswer<string | undefined>>;
   readonly messages: (key: Key) => Messages;
   /** A page with the code. By the commit: after the next push the branch has other lines. */
   readonly linkToLines: (lines: Lines) => string;
@@ -108,6 +114,13 @@ export const COMMIT: Check<CommitSha> = {
   called: "the full name of a commit",
   holds: (value): value is CommitSha =>
     typeof value === "string" && isCommitSha(value),
+};
+
+/** It comes into a message, so it is made of what means nothing there. */
+export const ACCOUNT: Check<string> = {
+  called: "the name of an account",
+  holds: (value): value is string =>
+    typeof value === "string" && /^[\w.-]{1,255}(?:\[bot\])?$/.test(value),
 };
 
 /** It becomes a part of what git is asked for, so it must not mean more than a name there. */
