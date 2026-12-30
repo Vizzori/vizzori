@@ -55,7 +55,10 @@ export type Told = Pick<
   readonly sources: Pick<RunRecord["sources"], "file"> & {
     readonly mode: Pick<RunRecord["sources"]["mode"], "from">;
   };
-  readonly dropped: readonly Pick<Dropped, "why">[];
+  readonly dropped: readonly (Pick<Dropped, "why"> & {
+    /** The word of a model. It may be no kind of ours. */
+    readonly proposal: { readonly kind?: string | undefined };
+  })[];
 };
 
 /** Nothing when it is no record, or one of another format. */
@@ -228,6 +231,7 @@ const TOLD: Check<Told> = atLeast<Told>({
         "no failure named",
         "cannot be read",
       ]),
+      proposal: atLeast({ kind: maybe(TEXT) }),
     }),
   ),
   missing: maybe(listOf(MISSING)),

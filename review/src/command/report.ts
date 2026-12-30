@@ -166,21 +166,36 @@ function whatWasLeftOut({
  * What nobody confirmed is no defect, so this says neither where it is nor what it claims. The kind
  * is one of ours, and no word of a model.
  */
-function whatIsNotSilent({ findings }: Told): readonly string[] {
+function whatIsNotSilent({ findings, dropped }: Told): readonly string[] {
   return NEVER_SILENT.flatMap((kind) => {
+    const unchecked = dropped.filter(({ proposal }) => proposal.kind === kind);
     const verdicts = findings
       .filter(({ finding }) => finding.kind === kind)
       .map(({ verification }) => verification.kind)
       .filter((verdict) => verdict !== "confirmed");
     const number = verdicts.length;
     const what = `${kind.replace("-", " ")} finding`;
-    return number === 0
-      ? []
-      : [
-          `${count(number, what)} ${were(number)} not confirmed: ${numbered(verdicts)}. ${inTheRecord(number)}`,
-        ];
+    return [
+      ...(number === 0
+        ? []
+        : [
+            `${count(number, what)} ${were(number)} not confirmed: ${numbered(verdicts)}. ${inTheRecord(number)}`,
+          ]),
+      ...(unchecked.length === 0
+        ? []
+        : [
+            `${count(unchecked.length, what)} ${were(unchecked.length)} dropped before the second agent saw ${unchecked.length === 1 ? "it" : "them"}: ${whyDropped(unchecked)}. ${inTheRecord(unchecked.length)}`,
+          ]),
+    ];
   });
 }
+
+const whyDropped = (dropped: Told["dropped"]): string =>
+  numbered(dropped.map(({ why }) => WHY[why]));
+
+/** One that has a line of its own, by its kind. */
+const isNeverSilent = (kind: string | undefined): boolean =>
+  NEVER_SILENT.some((one) => one === kind);
 
 const were = (number: number): string => (number === 1 ? "was" : "were");
 
@@ -235,16 +250,19 @@ function notes(record: Told): string {
   const notRead = files.changed.filter((path) => !read.has(path));
   const others = findings
     // Those have a line of their own.
-    .filter(({ finding }) => !NEVER_SILENT.includes(finding.kind))
+    .filter(({ finding }) => !isNeverSilent(finding.kind))
     .map(({ verification }) => verification.kind)
     .filter((kind) => kind === "refuted" || kind === "unsure");
+  const silent = dropped.filter(
+    ({ proposal }) => !isNeverSilent(proposal.kind),
+  );
   return [
     others.length === 0
       ? ""
       : `Not confirmed, and only in the record: ${numbered(others)}.`,
-    dropped.length === 0
+    silent.length === 0
       ? ""
-      : `Dropped, and only in the record: ${numbered(dropped.map(({ why }) => WHY[why]))}.`,
+      : `Dropped, and only in the record: ${whyDropped(silent)}.`,
     named("Not read", notRead),
     named(`Left out by the settings of ${settings.id}`, files.leftOut),
     named("Closed, so no model saw it", closed),

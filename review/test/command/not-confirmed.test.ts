@@ -63,6 +63,35 @@ describe("REVIEW-VERIFIED: a finding about security or data loss does not vanish
     );
   });
 
+  test("one that the program dropped is named by its kind, and why", async () => {
+    const { severity: _severity, ...unranked } = SECURITY;
+    const far = { from_line: 99, to_line: 99 };
+    const desk = await deskWith([
+      findings(
+        { ...SECURITY, ...far },
+        { ...SECURITY, failure: null },
+        unranked,
+        { ...DATA_LOSS, ...far },
+        { ...DIVISION, ...far },
+      ),
+    ]);
+
+    const { out } = await desk.review();
+
+    expect(out).toContain(
+      [
+        "No findings, read 1 of 1 files.",
+        "3 security findings were dropped before the second agent saw them: 1 that nobody can read, 1 outside the diff, 1 that did not say how the code fails. They are in the record.",
+        "1 data loss finding was dropped before the second agent saw it: 1 outside the diff. It is in the record.",
+        "",
+      ].join("\n"),
+    );
+    expect(out).toContain(
+      "Dropped, and only in the record: 1 outside the diff.\n",
+    );
+    expect(out).not.toContain("Anybody gets in.");
+  });
+
   test("a confirmed one is a finding like any other", async () => {
     const desk = await deskWith([findings(SECURITY), verdict("confirmed")]);
 
