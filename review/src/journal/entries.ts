@@ -124,8 +124,11 @@ type OfKind<Kind> = Extract<Entry, { readonly kind: Kind }>;
 
 type ObjectOf = <T>(shape: Shape<T>) => Check<T>;
 
+/** An object of an entry, and the fields that we know of it. */
+type Known = (value: object, shape: object) => void;
+
 /** An object that may have more fields than we know: a later release wrote them, and they are passed over. */
-function passingOver<T>(shape: Shape<T>): Check<T> {
+function passingOver<T>(shape: Shape<T>, know: Known): Check<T> {
   const known = (value: unknown): unknown =>
     typeof value === "object" && value !== null && !Array.isArray(value)
       ? Object.fromEntries(
@@ -135,7 +138,12 @@ function passingOver<T>(shape: Shape<T>): Check<T> {
   const strict = strictly(shape);
   return {
     called: strict.called,
-    holds: (value): value is T => strict.holds(known(value)),
+    holds: (value): value is T => {
+      const holds = strict.holds(known(value));
+      if (holds && typeof value === "object" && value !== null)
+        know(value, shape);
+      return holds;
+    },
     inside: (value) => strict.inside?.(known(value)),
   };
 }
@@ -322,8 +330,34 @@ const WRITTEN = formsWith(strictly);
 export const ENTRY: Check<Entry> = WRITTEN.entry;
 /** How a run ended, as whoever did the work says it. */
 export const OUTCOME: Check<Outcome> = WRITTEN.outcome;
-/** What can be read: also what a later release wrote, as long as only fields are new in it. */
-export const READABLE: Check<Entry> = formsWith(passingOver).entry;
+
+/**
+ * Reads what may also be of a later release, as long as only fields are new in it. They are left out,
+ * wherever they are: parts of an entry are written again in later ones, and what is passed over here
+ * would be refused there. What comes out can always be written.
+ */
+export function readEntry(value: unknown): Entry | undefined {
+  const known = new Map<unknown, object>();
+  const { entry } = formsWith((shape) =>
+    passingOver(shape, (one, of) => known.set(one, of)),
+  );
+  const without = (one: unknown): unknown => {
+    if (Array.isArray(one)) return one.map(without);
+    if (typeof one !== "object" || one === null) return one;
+    const shape = known.get(one);
+    return Object.fromEntries(
+      Object.entries(one)
+        .filter(([name]) => shape === undefined || Object.hasOwn(shape, name))
+        .map(([name, field]) => [name, without(field)]),
+    );
+  };
+  const read = entry.holds(value) ? without(value) : undefined;
+  return ENTRY.holds(read) ? read : undefined;
+}
+
+/** For what cannot be read. */
+export const problemInReading = (value: unknown): string =>
+  problemOf(value, formsWith((shape) => passingOver(shape, () => {})).entry);
 
 /** What is wrong with something that is no entry. It names the field, and never what is in it. */
 export function problemOf(value: unknown, check: Check<Entry> = ENTRY): string {

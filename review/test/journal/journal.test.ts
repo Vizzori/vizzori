@@ -1,10 +1,13 @@
 import { describe, expect, onTestFinished, test } from "vitest";
 import { Key } from "../../src/access/access.ts";
+import { lead, type Led } from "../../src/decider/lead.ts";
 import {
   CASES,
   PLAYED_TERMS,
   playCase,
+  standInFor,
 } from "../../src/decider/review/cases.ts";
+import { REVIEW } from "../../src/decider/review/flow.ts";
 import type { Entry, Origin, Outcome } from "../../src/flow/journal.ts";
 import {
   journalOf,
@@ -17,6 +20,8 @@ import {
   type Shift,
 } from "../../src/journal/postgres/shift.ts";
 import { makeDatabase, NO_POSTGRES, through, using } from "./test-database.ts";
+import { OUTCOME } from "../../src/journal/entries.ts";
+import { standIn, type StandIn } from "../decider/stand-in.ts";
 import { peopleOf } from "../../src/journal/people.ts";
 import { NoSession } from "../../src/journal/postgres/session.ts";
 import { poolerTo } from "./pooler.ts";
@@ -392,6 +397,77 @@ describe.skipIf(NO_POSTGRES)("an entry from a later release", () => {
       await other.write([PLANNED]);
     },
   );
+});
+
+/** Leads a review by the case in which all goes well. */
+function leadIt(task: Task, { shift }: Core, behind?: StandIn): Led {
+  const journal = [...entriesOf(task)];
+  const { answer } = standInFor(CASES["all-well"]);
+  const { door } = behind ?? standIn(({ run }) => answer(run, journal));
+  return lead(
+    {
+      flows: [REVIEW],
+      door,
+      write: async (entries) => {
+        const tag = await task.write(entries);
+        journal.push(...entries);
+        return tag;
+      },
+      fits: (value) => OUTCOME.holds(value),
+      leads: shift.leads,
+      alive: () => {},
+      graceMs: 20,
+      answerMs: 100,
+    },
+    task,
+  );
+}
+
+describe.skipIf(NO_POSTGRES)("a field from a later release", () => {
+  test("ARCH-CORE-DATABASE: it is passed over wherever it is, the task is led to its end, and nobody writes it again", async () => {
+    const { core, owner } = await makeDatabase();
+    const one = await coreOn(core);
+    await one.journal.begin(WORK, PLAYED_TERMS);
+    const run = { ...PLANNED.run, machine: "m1" };
+    const later = [
+      { ...PLANNED, run, colour: "red" },
+      {
+        kind: "ended",
+        run,
+        outcome: {
+          status: "ok",
+          microDollars: 0,
+          handed: [{ item: "f1", from: [], colour: "red" }],
+        },
+      },
+      {
+        kind: "planned",
+        run: { step: "look", item: "bugs", number: 1, machine: "m1" },
+        from: ["collect/1"],
+        because: "flow",
+        limit: { microDollars: 500_000, timeMs: 600_000, tokens: 9 },
+      },
+    ];
+    await one.shift.do((database, { number }) =>
+      database.ask(
+        `insert into core.entries (task, number, entry, form, shift)
+         select 1, 1 + place, entry, 1, $2
+         from jsonb_array_elements($1::jsonb) with ordinality as new (entry, place)`,
+        [JSON.stringify(later), number],
+      ),
+    );
+    const [task] = await one.journal.open();
+    if (!task) throw new Error("it can be read");
+    const ends = await leadIt(task, one).ended;
+    expect(ends.at(-1)).toEqual({ kind: "closed", end: "ok" });
+    const again = await using(owner, (database) =>
+      database.ask(
+        "select number from core.entries where entry::text ~ 'machine|colour|tokens'",
+      ),
+    );
+    expect(again).toHaveLength(later.length);
+    expect(JSON.stringify(task.entries)).not.toMatch(/machine|colour|tokens/);
+  });
 });
 
 const SHA256 = "0".repeat(64);

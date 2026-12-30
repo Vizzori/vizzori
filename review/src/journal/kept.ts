@@ -3,7 +3,13 @@ import { termsOf } from "../flow/engine/reading.ts";
 import type { Entry, Origin } from "../flow/journal.ts";
 import type { Written } from "../flow/written.ts";
 import { objectOf, TEXT, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
-import { ENTRY, FORM, problemOf, READABLE } from "./entries.ts";
+import {
+  ENTRY,
+  FORM,
+  problemInReading,
+  problemOf,
+  readEntry,
+} from "./entries.ts";
 import type { Database } from "./postgres/database.ts";
 import type { Row } from "./postgres/shift.ts";
 
@@ -57,24 +63,21 @@ export async function readEntries(
   );
   const entries: Written[] = [];
   for (const [at, row] of rows.entries()) {
-    const { number, form, entry, ...stamp } = checked(row, ROW);
-    const problem =
-      number === at + 1
-        ? whyUnreadable(form, entry)
-        : `entry ${at + 1} is not there`;
-    if (problem !== undefined || !READABLE.holds(entry))
-      return { ok: false, problem: `entry ${number}: ${problem}` };
+    const { number, form, entry: given, ...stamp } = checked(row, ROW);
+    const not = (problem: string): Kept => ({
+      ok: false,
+      problem: `entry ${number}: ${problem}`,
+    });
+    if (number !== at + 1) return not(`entry ${at + 1} is not there`);
+    if (form > FORM)
+      return not(`it has form ${form}, and this release reads up to ${FORM}`);
+    const entry = readEntry(given);
+    if (entry === undefined) return not(problemInReading(given));
     entries.push({ entry, ...stamp });
   }
   return entries[0]?.entry.kind === "begun"
     ? { ok: true, entries }
     : { ok: false, problem: "it does not say how it began" };
-}
-
-function whyUnreadable(form: number, entry: unknown): string | undefined {
-  if (form > FORM)
-    return `it has form ${form}, and this release reads up to ${FORM}`;
-  return READABLE.holds(entry) ? undefined : problemOf(entry, READABLE);
 }
 
 /** Until the settings name a time zone. */
