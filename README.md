@@ -83,6 +83,27 @@ export VIZZORI_HOST_WRITE_TOKEN=...             # reads and writes comments
 node <this repository>/review/src/cli.ts review --pull-request <link>
 ```
 
+**What the tokens need.** This is what we know of the hosts. Nobody has tried it yet:
+
+| | reads | writes | what the second one can do besides |
+|---|---|---|---|
+| GitHub, fine-grained token or app | Contents: read, Pull requests: read | Pull requests: read and write | reviews, and changes of the text and the labels of a pull request |
+| GitHub, classic token | `repo`, or none for a public repository | `repo`, or `public_repo` | everything its account may do with code. Take another one |
+| GitLab, token of a project | `read_api` and `read_repository`, as Reporter | `api`, as Reporter | all that a Reporter may do. GitLab has no right only for comments |
+
+Give each of them to an account made for vizzori, and not to a person. `vizzori review publish --check
+--pull-request <link>` says what the host tells about the second one, and writes nothing.
+
+The token of an app of GitHub or of a CI job works with two more variables:
+
+```bash
+export VIZZORI_HOST_ACCOUNT_ID=...              # the number of the account its comments have
+export VIZZORI_RECORD_KEY=...                   # long random words that stay the same when the token changes
+```
+
+The host does not tell such a program who it is. With the number of a wrong account no review would find the
+message of the one before, so the command ends with an error when its own message is not from there.
+
 The link is to a pull request on GitHub or a merge request on GitLab. Both tokens go to the address in
 `VIZZORI_HOST_URL` and nowhere else: a link to another host is refused.
 
@@ -99,24 +120,39 @@ each of them is given. It is no wall: on one computer, a program of the same per
   `password`, long random words. This is a net and no proof: a password of plain words with no name beside it
   stays. Sometimes it cuts too much, such as the full name of a commit. The record has the whole text.
 
-**Above the quotation** one line leads to the code: the number of each finding, and a link to its lines in the
-commit that was reviewed. Removed lines are shown in the commit where the branch began. It says `(no link)` when
+**The message** begins with what came out, that an AI wrote it, and that it is advice and blocks nothing. Each
+finding has a heading with its kind, its severity and a link to its lines in the commit that was reviewed, and
+below it a quotation with the words of the model. How it was reviewed, and what it cost, is folded at the end. Removed lines are shown in the commit where the branch began. It says `(no link)` when
 the name of the file looks like a key or could lead elsewhere, and when there are too many links for one message.
+The name of a file stands in the heading only when it is made of letters, digits and `. _ -`.
+
+A confirmed finding about security or data loss is never only counted. When there are more findings than a review
+shows, it still has a line with its place.
 
 **After another push** the message does not repeat itself. What people saw before stands below what is new, once,
-with the commit it was first shown for and whether this review found it again. It takes no place of a new
-finding, and nobody claims that it was fixed. What you see in the terminal is about this one review.
+with the commit it was first shown for. What this review did not find again is one line each, folded: nobody
+checked why, so nobody claims that it was fixed. Neither takes the place of a new finding. When there is no room
+left to remember all, those not found again are forgotten first, and the message says how many. What you see in the terminal is about this one review.
 
 A finding is known again by its file, its kind and the text of its lines without spaces. So it may move, come
 in other words, and point at a few lines more or less: at least half of the lines have to be the same. When its
 lines are written anew, it is a new one. So it is when it is about more than 60 lines and points at other ones.
 
-What was shown lies in the message itself, in a line that the page does not show. The line is signed with the
-key that writes. Somebody who changes or removes it cannot hide a finding by that: the next review says that it
+A code host tells nobody when a message changes. So a new finding of high or medium severity gets a comment of
+one line that leads to the message. Nothing else does.
+
+When two reviews of one pull request run at the same time, the one that began later wins, whichever ends first.
+Should both write a first message, the second becomes one line that leads to the first.
+
+What was shown lies in the message itself, in a line that the page does not show. The line is signed with
+`VIZZORI_RECORD_KEY`, or with the key that writes when there is none. Somebody who changes or removes it cannot hide a finding by that: the next review says that it
 does not know what was shown before, and shows all it finds. The same happens after you change that key.
 
-**When a pull request changes the check** that would have caught a mistake in it, the first line of the message
-says **changed the check**, and below it stand the files, for a person to look at. These are the settings of
+**When a review breaks,** the message says that it did not happen for this commit, and why, also when the code
+could not be fetched or the process was killed. Before the commit is known, only the terminal says it.
+
+**When a pull request changes the check** that would have caught a mistake in it, the message says
+**Changed the check** below the findings and names the files, for a person to look at. These are the settings of
 vizzori, who must review (`CODEOWNERS`), instructions for agents such as `CLAUDE.md`, the CI, checks before a
 merge such as hooks and linters, the setup of the tests, and tests that were changed, deleted or moved. A test that is only added sets no mark. The review itself stays the same.
 
@@ -136,10 +172,11 @@ A program that starts this one with a channel (`fork` of Node.js) gets the pause
 begins, to start nothing else in the meantime:
 
 ```json
-{ "kind": "pause", "asks": "the code host", "until": 1798470000000 }
+{ "kind": "pause", "asks": "the code host", "key": "k3Jd82LmQx0aZ7Wp", "until": 1798470000000 }
 ```
 
-`asks` is `the code host` or `the model`, and `until` is in milliseconds since 1970. When git is refused while it
+`asks` is `the code host` or `the model`. `key` tells the key that was turned away from others, and opens
+nothing: whoever has several of them goes on with the rest. And `until` is in milliseconds since 1970. When git is refused while it
 fetches the code, nobody hears of a pause: the command ends.
 
 Such a program stops the review with the message `"stop"`, or by closing the channel. The review then ends as
@@ -163,6 +200,9 @@ without it:
 
 ```yaml
 version: 1
+language: en                  # of the message. There is no other one yet
+skipLabel: vizzori-skip       # a pull request with this label is not reviewed
+branches: []                  # besides the main one, such as [develop, "release/*"]
 reviewers:
   bugs:
     mode: on                  # or off
@@ -179,10 +219,14 @@ reviewers:
   nothing more and has to answer with what it has found. The message says so. Findings that nobody verified
   are not shown, so without this a reviewer that reads for long would be paid for in vain.
 - **The file is read from the main branch,** from its newest commit. What a pull request writes into it
-  counts after the merge. A pull request that goes to another branch, one that is not a part of the main
-  one, is not reviewed, and the message says so.
+  counts after the merge.
+- **A pull request to another branch than the main one** is reviewed when `branches` names that branch, by the
+  settings of the main one. `*` stands for a part of a name, and `**` for a whole rest with its slashes. Without
+  that it is not reviewed, and hears nothing.
+- **The label skips the next reviews,** and the message says so. Everybody who may set a label can do that.
 - **When you compare two branches yourself,** the file of the base counts.
-- **A mistake in it stops the review.** The message names the line. Nothing in the file is ever passed over.
+- **A mistake in it stops nothing.** The last file on the main branch that could be read counts, or the values
+  above when there never was one, and the message names the line. No part of a file with a mistake is used.
 - **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files, such as
   `package-lock.json` and `go.sum`, and generated ones stay out, whatever the file says.
 
