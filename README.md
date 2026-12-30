@@ -111,7 +111,8 @@ export VIZZORI_HOST_WRITE_TOKEN=...             # reads and writes comments
 node <this repository>/review/src/cli.ts review --pull-request <link>
 ```
 
-**What the tokens need.** This is what we know of the hosts. Nobody has tried it yet:
+**What the tokens need.** This table was written from memory. **Nobody has tried it on a real code host,** so
+check it on yours before you rely on it:
 
 | | reads | writes | what the second one can do besides |
 |---|---|---|---|
