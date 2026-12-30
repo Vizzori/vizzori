@@ -13,7 +13,7 @@ import {
   type PullRequestDesk,
 } from "../host/pull-request-desk.ts";
 import { TOKEN } from "../model/names.ts";
-import { PAUSE_OF_AN_HOUR, type Raw } from "../model/stub.ts";
+import { PAUSE_OF_AN_HOUR, type Raw, type StubStep } from "../model/stub.ts";
 import { DIVISION, findings, start, verdict, type Started } from "./command.ts";
 import { PATIENCE_MS } from "../patience.ts";
 
@@ -89,6 +89,22 @@ describe("REVIEW-MESSAGE: a host that gets too many requests gets its pause, and
     // The review is paid for once.
     expect(desk.run.requests()).toHaveLength(2);
     expect(out).toContain(DIVISION.problem);
+  });
+
+  test("the model gets its whole pause, too, however short our own are", async () => {
+    const slowDown: StubStep = {
+      kind: "error",
+      status: 429,
+      retryAfterSeconds: 4,
+    };
+    const desk = await pullRequestDesk("GitHub", [slowDown, ...found]);
+    const started = performance.now();
+
+    const { code } = await desk.review();
+
+    expect(code).toBe(0);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(4_000);
+    expect(desk.run.requests()).toHaveLength(3);
   });
 
   test("the pull request is read after the pause as well", async () => {

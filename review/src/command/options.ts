@@ -108,9 +108,11 @@ an account made for vizzori:
 
 Three are for special cases:
   VIZZORI_FETCH_MINUTES     how long the code may take to fetch. Without it: 30
-  VIZZORI_PAUSE_PERCENT     how long vizzori waits before it asks once more, in percent
-                            of what it does by itself. Without it: 100. A pause
-                            that a host or a model asks for stays as long as it is
+  VIZZORI_PAUSE_PERCENT     for tests: how long vizzori waits before it asks once
+                            more, in percent of what it does by itself, from 1 to
+                            1000. Without it: 100. Below that it asks sooner than
+                            a host or a model expects. A pause that one of them
+                            asks for stays as long as it is
   VIZZORI_ALLOW_HTTP        1 allows an address without https that is not on this
                             computer. The key and the code can be read on the way
 

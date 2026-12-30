@@ -41,7 +41,8 @@ history; the last revision that has it is `ec0ccfe`.
 ## Try it
 
 Needs Node.js 22.23.3 or newer, and Git 2.45 or newer. Git is taken from the `PATH`, and never from the current
-folder or the repository there: a branch under review could bring a program of that name.
+folder or the repository there: a branch under review could bring a program of that name. A network path such as
+`\\server\tools` does not count either.
 
 ```bash
 cd review
@@ -206,8 +207,12 @@ does not know what was shown before, and shows all it finds. The same happens af
 
 **When a review breaks,** the message says that it did not happen for this commit, and why, also when the code
 could not be fetched or the process was killed. After a push, the git of a code host may be some seconds behind.
-The command waits for it up to twelve seconds, and then says that there was no review. With `VIZZORI_PAUSE_PERCENT=200`
-it waits twice as long, here and wherever it asks once more by itself. Before the commit is known, only the terminal says it.
+The command waits for it up to twelve seconds, and then says that there was no review. Before the commit is known, only the terminal says it.
+
+`VIZZORI_PAUSE_PERCENT` is there for tests. It changes every pause that vizzori takes by itself before it asks once
+more: a whole number from 1 to 1000, and 100 without it. Below 100 a code host or a model is asked again sooner than
+it expects, and may refuse more. A host whose git is far behind can need more than 100. A pause that a host or a
+model asks for is never shortened.
 
 **When a pull request changes the check** that would have caught a mistake in it, the message says
 **Changed the check** below the findings and names the files, for a person to look at. These are the settings of
