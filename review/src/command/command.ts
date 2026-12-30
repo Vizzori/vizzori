@@ -27,8 +27,10 @@ export async function answerTo(
   const limit = readFetchLimit(environment);
   if (!limit.ok) return withoutGit(read.kind, limit.problem);
   const program = gitOf(surroundings);
-  // Everything below needs git. An old one fails in the middle, and what it says misleads.
-  const problem = await gitProblem({ folder, program }, cancel);
+  // An old one fails in the middle, and what it says misleads.
+  const problem = needsGit(read)
+    ? await gitProblem({ folder, program }, cancel)
+    : undefined;
   if (problem !== undefined) return withoutGit(read.kind, problem);
   switch (read.kind) {
     case "review":
@@ -49,6 +51,11 @@ export async function answerTo(
       return replaySet(read.options, surroundings);
   }
 }
+
+/** That git does not work may be the reason why there was no review, and the message has to say it. */
+const needsGit = (read: Options): boolean =>
+  read.kind !== "check" &&
+  !(read.kind === "publish" && read.source.kind === "reason");
 
 function withoutGit(kind: Options["kind"], problem: string): Answer {
   return kind === "review" || kind === "review of a pull request"
