@@ -700,6 +700,19 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     expect(old.shift.leads.reason).toBeInstanceOf(Replaced);
   });
 
+  test("ARCH-CORE-DATABASE: a shift that has ended does not begin again by itself, whatever still wants to write", async () => {
+    const { core } = await makeDatabase();
+    const { shift, journal } = await coreOn(core);
+    const task = await journal.begin(WORK, PLAYED_TERMS);
+    await shift.end();
+    expect(shift.leads.aborted).toBe(true);
+    await expect(task.write([PLANNED])).rejects.toThrow("the shift has ended");
+    // Nobody keeps this one waiting.
+    const next = await coreOn(core);
+    expect(next.waited).toEqual([]);
+    expect(entriesOf((await next.journal.open())[0])).toHaveLength(1);
+  });
+
   test("ARCH-CORE-DATABASE: a core does not begin to lead in the middle of a write of the one before it", async () => {
     const { core } = await makeDatabase();
     const old = await coreOn(core);

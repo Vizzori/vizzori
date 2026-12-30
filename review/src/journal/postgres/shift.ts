@@ -31,7 +31,10 @@ export interface Shift {
    * asked for again, so doing it twice must be the same as once.
    */
   do<T>(work: (database: Database, row: Row) => Promise<T>): Promise<T>;
-  /** Is aborted once this core knows that another one leads, with `Replaced` as the reason. */
+  /**
+   * Is aborted once this core knows that another one leads, with `Replaced` as the reason, or once the
+   * shift has ended.
+   */
   readonly leads: AbortSignal;
   end(): Promise<void>;
 }
@@ -120,7 +123,10 @@ export async function beginShift(place: Place): Promise<Shift> {
   const inTurn = <T>(
     work: (database: Database, row: Row) => Promise<T>,
   ): Promise<T> => {
-    const done = before.then(() => untilDone(work));
+    // Otherwise it would connect again, and lead although nobody knows of it any more.
+    const done = ending
+      ? Promise.reject(new Error("the shift has ended"))
+      : before.then(() => untilDone(work));
     // Whoever asked for it hears that it failed. The next one goes on all the same.
     before = done.catch((error: unknown) => {
       if (error instanceof Replaced) leads.abort(error);
@@ -162,6 +168,7 @@ export async function beginShift(place: Place): Promise<Shift> {
     leads: leads.signal,
     end: async () => {
       ending = true;
+      leads.abort(new Error("the shift has ended"));
       clearTimeout(sign);
       await before;
       await database.close();
