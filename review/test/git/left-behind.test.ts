@@ -7,6 +7,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { divides } from "../command/command.ts";
 import { READ_TOKEN } from "../host/fake-host.ts";
 import { setAge, shelf } from "./shelf.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const ONE_FETCH = fileURLToPath(new URL("one-fetch.ts", import.meta.url));
 
@@ -66,7 +67,7 @@ test("a git whose review was killed changes nothing any more, however long it ru
     ],
     { stdio: "ignore", windowsHide: true },
   );
-  await vi.waitFor(() => expect(way.waiting()).toBe(1), 15_000);
+  await vi.waitFor(() => expect(way.waiting()).toBe(1), PATIENCE_MS);
   killed.kill("SIGKILL");
   await new Promise((resolve) => killed.once("close", resolve));
   setAge(`${folder}.lock`, 2 * 60_000);
@@ -74,7 +75,7 @@ test("a git whose review was killed changes nothing any more, however long it ru
   const fetching = fetch("refs/one", { from: "refs/heads/main" });
   expect(await fetching).toEqual({ ok: true });
   way.letGo();
-  await vi.waitFor(() => expect(way.open()).toBe(0), 15_000);
+  await vi.waitFor(() => expect(way.open()).toBe(0), PATIENCE_MS);
   // It may still write what it got.
   await new Promise((resolve) => setTimeout(resolve, 1_000));
 
@@ -88,7 +89,7 @@ test("whoever was taken for dead, and was not, touches neither the code nor the 
   const lock = `${folder}.lock`;
   const way = await slowWay(url);
   const fetching = fetch("refs/one", { at: way.url });
-  await vi.waitFor(() => expect(way.waiting()).toBe(1), 15_000);
+  await vi.waitFor(() => expect(way.waiting()).toBe(1), PATIENCE_MS);
 
   writeFileSync(lock, "somebody else");
   setAge(lock, 30_000);

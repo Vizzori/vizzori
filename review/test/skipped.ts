@@ -35,7 +35,8 @@ export function lineAbout(skipped: readonly Why[]): string | undefined {
 
 /**
  * Ends a run of the tests with what it did not look at. Without that line green looks like all of it.
- * In CI there is a database, so there a journal that nobody tested is a failure.
+ * In CI there is a database, so there a journal that nobody tested is a failure, and so is a test that
+ * does not say why it was left out. A shell that ignores Ctrl+C is not ours to change: that is a warning.
  */
 export class SkippedReporter implements Reporter {
   onTestRunEnd(modules: readonly TestModule[]): void {
@@ -44,7 +45,15 @@ export class SkippedReporter implements Reporter {
       .map(whySkipped);
     const line = lineAbout(skipped);
     if (line !== undefined) process.stdout.write(`${line}\n`);
-    if (process.env["CI"] !== undefined && skipped.includes("no Postgres"))
+    if (
+      process.env["GITHUB_ACTIONS"] !== undefined &&
+      skipped.includes("Ctrl+C")
+    )
+      process.stdout.write(`::warning::${lineAbout(skipped)}\n`);
+    if (
+      process.env["CI"] !== undefined &&
+      (skipped.includes("no Postgres") || skipped.includes("unknown"))
+    )
       process.exitCode = 1;
   }
 }

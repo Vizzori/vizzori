@@ -6,6 +6,7 @@ import { VIZZORI } from "../host/fake-host.ts";
 import { pullRequestDesk } from "../host/pull-request-desk.ts";
 import { DIVISION, findings, recordNamedIn, verdict } from "./command.ts";
 import { pressCtrlC } from "./ctrl-c.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
 
@@ -63,7 +64,10 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
       { ...findings(), delayMs: 1_000 },
     ]);
     const { ended } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+    await vi.waitFor(
+      () => expect(desk.run.requests()).toHaveLength(1),
+      PATIENCE_MS,
+    );
 
     rmSync(join(desk.state, "runs"), { recursive: true });
 
@@ -79,11 +83,14 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
       { kind: "nothing", then: "silence" },
     ]);
     const { process: running } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 15_000);
+    await vi.waitFor(
+      () => expect(desk.run.requests()).toHaveLength(1),
+      PATIENCE_MS,
+    );
 
     running.kill("SIGKILL");
 
-    await vi.waitFor(() => expect(desk.run.waiting()).toBe(0), 10_000);
+    await vi.waitFor(() => expect(desk.run.waiting()).toBe(0), PATIENCE_MS);
     expect(desk.run.requests()).toHaveLength(1);
     expect(desk.messages()).toEqual([]);
   });
@@ -93,7 +100,10 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
       { kind: "nothing", then: "silence" },
     ]);
     const { process: running } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 15_000);
+    await vi.waitFor(
+      () => expect(desk.run.requests()).toHaveLength(1),
+      PATIENCE_MS,
+    );
 
     running.kill("SIGKILL");
 
@@ -104,7 +114,7 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
       expect(JSON.parse(readFileSync(join(runs, file), "utf8"))).toMatchObject({
         outcome: { kind: "stopped", by: "cancelled" },
       });
-    }, 10_000);
+    }, PATIENCE_MS);
     expect(desk.messages()).toEqual([]);
   });
 
@@ -131,7 +141,7 @@ describe.each(HOSTS)("%s: the message, when something breaks", (name) => {
       const { process: running, ended } = desk.start();
       await vi.waitFor(
         () => expect(desk.run.requests()).toHaveLength(1),
-        10_000,
+        PATIENCE_MS,
       );
 
       await pressCtrlC(running);

@@ -20,12 +20,13 @@ import type { Reach } from "../../src/think/tools/answers.ts";
 import type { ToolAnswer } from "../../src/think/tools/tool.ts";
 import { readOnlyTools } from "../../src/think/read-only-tools.ts";
 import { WINDOWS } from "../windows.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const PATH = process.env["PATH"] ?? "";
 
 export const GIT: GitProgram = {
   ...findGit(PATH, tmpdir()),
-  timeLimitMs: 20_000,
+  timeLimitMs: PATIENCE_MS,
   outside: readOutside({}),
 };
 
@@ -57,7 +58,7 @@ export function makeRepository(): TestRepository {
       cwd: folder,
       input,
       encoding: "utf8",
-      timeout: 20_000,
+      timeout: PATIENCE_MS,
       env: {
         PATH,
         GIT_CONFIG_GLOBAL: NO_FILE,

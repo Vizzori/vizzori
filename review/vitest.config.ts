@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { PATIENCE_MS } from "./test/patience.ts";
 import { SkippedReporter } from "./test/skipped.ts";
 
 export default defineConfig({
@@ -15,9 +16,9 @@ export default defineConfig({
     ],
     // Many tests start the command as a process, some of them several times, and on a busy computer
     // that takes seconds. A test about time measures it itself; this only ends one that hangs.
-    testTimeout: 60_000,
+    testTimeout: 3 * PATIENCE_MS,
     // Removing a database or a folder waits for the disk like everything else.
-    hookTimeout: 60_000,
+    hookTimeout: 3 * PATIENCE_MS,
     // Each of those processes starts git in turn. More at once is not faster, and starves the rest.
     maxWorkers: "50%",
     // No test reaches a real model. If our own address were ever lost, the SDK would go to the

@@ -8,6 +8,7 @@ import { onTestFinished } from "vitest";
 import { TOKEN } from "../model/names.ts";
 import { startStub, type Say, type Script, type Stub } from "../model/stub.ts";
 import { makeRepository, type TestRepository } from "../think/repository.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const CLI = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
 
@@ -37,7 +38,7 @@ export function start(
     cwd: where.folder,
     env: { PATH: process.env["PATH"] ?? "", ...where.environment },
     stdio: ["ignore", "pipe", "pipe", ...(hear ? ["ipc" as const] : [])],
-    timeout: 20_000,
+    timeout: PATIENCE_MS,
     // On Windows this gives it a console of its own. Ctrl+C there must not reach the tests.
     windowsHide: true,
   });

@@ -9,6 +9,7 @@ import {
   emptyFolder,
   recordNamedIn,
 } from "../command/command.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const CLI = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
 
@@ -27,7 +28,10 @@ test("ARCH-RUN-RECORD: a step that is told to stop still writes what it cost", a
     },
     stop.signal,
   );
-  await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 15_000);
+  await vi.waitFor(
+    () => expect(desk.run.requests()).toHaveLength(1),
+    PATIENCE_MS,
+  );
 
   stop.abort();
 
@@ -67,7 +71,7 @@ test("a step is asked by a word to stop, and ended when it has not after 15 seco
     },
     stop.signal,
   ).catch(ended);
-  await vi.waitFor(() => expect(said).toBe("ready;"), 10_000);
+  await vi.waitFor(() => expect(said).toBe("ready;"), PATIENCE_MS);
   // Only the wait for the step. What the test waits for goes by the real time.
   const wait = vi.spyOn(globalThis, "setTimeout");
 
@@ -75,7 +79,7 @@ test("a step is asked by a word to stop, and ended when it has not after 15 seco
 
   const [end, graceMs] = wait.mock.calls[0] ?? [];
   wait.mockRestore();
-  await vi.waitFor(() => expect(said).toBe("ready;word stop;"), 10_000);
+  await vi.waitFor(() => expect(said).toBe("ready;word stop;"), PATIENCE_MS);
   expect(graceMs).toBe(15_000);
   expect(ended).not.toHaveBeenCalled();
   end?.();

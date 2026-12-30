@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import type { TestProject } from "vitest/node";
 import { WINDOWS } from "../windows.ts";
+import { PATIENCE_MS } from "../patience.ts";
 import { pressCtrlC } from "./ctrl-c.ts";
 
 declare module "vitest" {
@@ -20,7 +21,7 @@ export default async function setup(project: TestProject): Promise<void> {
 
 const LISTENS = `
 process.on("SIGINT", () => process.exit(7));
-setTimeout(() => {}, 5_000);
+setTimeout(() => {}, ${PATIENCE_MS});
 process.stdout.write("ready");`;
 
 async function tryIt(): Promise<boolean> {

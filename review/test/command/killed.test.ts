@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { BRANCHES, deskWith, start } from "./command.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 test("ARCH-RUN-RECORD: a review that is killed leaves what it cost until then", async () => {
   const desk = await deskWith([
@@ -13,7 +14,10 @@ test("ARCH-RUN-RECORD: a review that is killed leaves what it cost until then", 
     { kind: "nothing", then: "silence" },
   ]);
   const { process: running, ended } = desk.start();
-  await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(2), 15_000);
+  await vi.waitFor(
+    () => expect(desk.run.requests()).toHaveLength(2),
+    PATIENCE_MS,
+  );
 
   running.kill("SIGKILL");
   await ended;
@@ -46,7 +50,10 @@ test("ARCH-RUN-RECORD: a record that cannot be written takes nothing of what the
     environment: desk.environment,
     hear: () => undefined,
   });
-  await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(2), 15_000);
+  await vi.waitFor(
+    () => expect(desk.run.requests()).toHaveLength(2),
+    PATIENCE_MS,
+  );
   const [unfinished = ""] = readdirSync(desk.records);
   // Nothing can take the name of a folder, so the last step of writing the record fails.
   const inTheWay = join(desk.records, unfinished.replace(".unfinished", ""));

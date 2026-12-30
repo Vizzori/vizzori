@@ -11,6 +11,7 @@ import {
   same,
   SECRET,
 } from "./replay-desk.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const two = () => [
   oldPullRequest("apples").entry,
@@ -198,7 +199,7 @@ describe("REVIEW-FAIL-LOUD: what was not compared is not counted as missed", () 
       const { process: running, ended } = desk.replay("--runs", "1");
       await vi.waitFor(
         () => expect(desk.run.requests()).toHaveLength(3),
-        10_000,
+        PATIENCE_MS,
       );
 
       await pressCtrlC(running);

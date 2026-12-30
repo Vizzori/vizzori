@@ -8,6 +8,7 @@ import { divides, emptyFolder } from "../command/command.ts";
 import { DIALECTS } from "../host/dialects.ts";
 import { READ_TOKEN, startHost } from "../host/fake-host.ts";
 import { GIT, type TestRepository } from "../think/repository.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const { signal } = new AbortController();
 export const HOUR_MS = 60 * 60_000;
@@ -23,7 +24,7 @@ export async function shelf(repository: TestRepository = divides()) {
     url,
     fetch: (
       name: string,
-      { limitMs = 20_000, from = "refs/heads/my-branch", at = url } = {},
+      { limitMs = PATIENCE_MS, from = "refs/heads/my-branch", at = url } = {},
     ) =>
       fetchInto(
         {

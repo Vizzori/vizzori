@@ -12,6 +12,7 @@ import { openSnapshot } from "../../src/git/snapshot.ts";
 import { findGit } from "../../src/git/version/find.ts";
 import { GIT, makeRepository, toolsAt } from "./repository.ts";
 import { WINDOWS } from "../windows.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 test("ARCH-NO-EXECUTION: a link out of the repository leads nowhere", async () => {
   const repository = makeRepository();
@@ -231,11 +232,11 @@ test.skipIf(WINDOWS)(
       const file = join(repository.folder, "pid");
       return existsSync(file) && Number(readFileSync(file, "utf8"));
       // On a busy computer a process takes more than a second to start.
-    }, 10_000);
+    }, PATIENCE_MS);
     stop.abort(new Error("a new push arrived"));
 
     await expect(opening).rejects.toThrow("a new push arrived");
-    await vi.waitUntil(() => !isRunning(pid), 10_000);
+    await vi.waitUntil(() => !isRunning(pid), PATIENCE_MS);
   },
 );
 

@@ -16,6 +16,7 @@ import {
   type Ended,
 } from "./command.ts";
 import { pressCtrlC } from "./ctrl-c.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 /** Why there was no review. It is said where errors go, and nothing looks like a result. */
 function whyNot({ code, out, err }: Ended): string {
@@ -145,7 +146,10 @@ test.skipIf(!inject("hearsCtrlC"))(
   async () => {
     const desk = await deskWith([{ kind: "nothing", then: "silence" }]);
     const { process: running, ended } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+    await vi.waitFor(
+      () => expect(desk.run.requests()).toHaveLength(1),
+      PATIENCE_MS,
+    );
 
     await pressCtrlC(running);
     const asked = performance.now();
@@ -247,7 +251,10 @@ describe("REVIEW-FAIL-LOUD: a review without a record does not count", () => {
     };
     const desk = await deskWith([slow, verdict("confirmed")]);
     const { ended } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+    await vi.waitFor(
+      () => expect(desk.run.requests()).toHaveLength(1),
+      PATIENCE_MS,
+    );
 
     rmSync(desk.records, { recursive: true });
 

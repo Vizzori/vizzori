@@ -1,6 +1,7 @@
 import { execFile, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import { WINDOWS } from "../windows.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 /**
  * Windows has no signals: `kill` ends a process there at once, whatever it is called. What a person
@@ -30,6 +31,6 @@ export async function pressCtrlC(child: ChildProcess): Promise<void> {
   await promisify(execFile)(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-Command", script],
-    { timeout: 20_000, windowsHide: true },
+    { timeout: PATIENCE_MS, windowsHide: true },
   );
 }

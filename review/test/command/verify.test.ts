@@ -12,6 +12,7 @@ import {
   type Desk,
 } from "./command.ts";
 import { pressCtrlC } from "./ctrl-c.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const OTHER = { ...DIVISION, problem: "Other words.", severity: "medium" };
 const THIRD = { ...DIVISION, problem: "Third words.", severity: "low" };
@@ -242,7 +243,10 @@ describe("a finding whose verification failed is not shown", () => {
       reads,
     ]);
     const { ended } = desk.start();
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(3), 10_000);
+    await vi.waitFor(
+      () => expect(desk.run.requests()).toHaveLength(3),
+      PATIENCE_MS,
+    );
 
     rmSync(join(desk.repository.folder, ".git", "objects"), {
       recursive: true,
@@ -365,7 +369,7 @@ describe("REVIEW-LIMITS: the second agent spends from the limits of the review",
       const { process: running, ended } = desk.start();
       await vi.waitFor(
         () => expect(desk.run.requests()).toHaveLength(3),
-        10_000,
+        PATIENCE_MS,
       );
 
       await pressCtrlC(running);

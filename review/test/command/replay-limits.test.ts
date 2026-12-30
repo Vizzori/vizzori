@@ -5,6 +5,7 @@ import { PAUSE_OF_AN_HOUR, wire, type StubStep } from "../model/stub.ts";
 import { findings } from "./command.ts";
 import { pressCtrlC } from "./ctrl-c.ts";
 import { oldPullRequest, replayDesk } from "./replay-desk.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
   const two = () => [
@@ -84,7 +85,7 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
       const { process: running, ended } = desk.replay("--runs", "2");
       await vi.waitFor(
         () => expect(desk.run.requests()).toHaveLength(2),
-        10_000,
+        PATIENCE_MS,
       );
 
       await pressCtrlC(running);
@@ -105,7 +106,10 @@ describe("REVIEW-LIMITS: a replay spends no more than it was given", () => {
     };
     const desk = await replayDesk([slow, findings()], two());
     const { ended } = desk.replay("--runs", "1");
-    await vi.waitFor(() => expect(desk.run.requests()).toHaveLength(1), 10_000);
+    await vi.waitFor(
+      () => expect(desk.run.requests()).toHaveLength(1),
+      PATIENCE_MS,
+    );
 
     rmSync(join(desk.folder, "results"), { recursive: true });
 

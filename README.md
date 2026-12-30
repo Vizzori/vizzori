@@ -40,7 +40,8 @@ history; the last revision that has it is `ec0ccfe`.
 
 ## Try it
 
-Needs Node.js 22.23.3 or newer, and Git 2.45 or newer.
+Needs Node.js 22.23.3 or newer, and Git 2.45 or newer. Git is taken from the `PATH`, and never from the current
+folder or the repository there: a branch under review could bring a program of that name.
 
 ```bash
 cd review

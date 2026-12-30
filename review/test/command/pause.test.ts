@@ -15,6 +15,7 @@ import {
 import { TOKEN } from "../model/names.ts";
 import { PAUSE_OF_AN_HOUR, type Raw } from "../model/stub.ts";
 import { DIVISION, findings, start, verdict, type Started } from "./command.ts";
+import { PATIENCE_MS } from "../patience.ts";
 
 const found = [findings(DIVISION), verdict("confirmed")];
 
@@ -172,7 +173,7 @@ describe("ARCH-PAUSE-PASSED-ON: whoever starts reviews hears of a pause while it
     const began = Date.now();
     const { process: running, ended, heard } = startHeard(desk);
 
-    await vi.waitFor(() => expect(heard).toHaveLength(1), 15_000);
+    await vi.waitFor(() => expect(heard).toHaveLength(1), PATIENCE_MS);
 
     expect(running.exitCode).toBeNull();
     expect(heard).toEqual([
