@@ -55,7 +55,8 @@ export function endOf(
  */
 export const canPass = (outcome: Outcome | undefined): boolean =>
   outcome?.status === "lost" ||
-  (outcome?.status === "failed" && outcome.cause === "broke");
+  (outcome?.status === "failed" &&
+    (outcome.cause === "broke" || outcome.cause === "pause"));
 
 const pricedIn = (run: Run, journal: readonly Entry[]) =>
   journal.find(

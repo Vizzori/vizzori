@@ -1,8 +1,14 @@
 /**
  * Why a run gave less than it was asked for, or nothing. A program says it, never an agent. `broke`:
- * somebody it needs did not answer.
+ * somebody it needs did not answer. `pause`: they answered, and asked to come back later.
  */
-export const CAUSES = ["broke", "refused", "limit", "unreadable"] as const;
+export const CAUSES = [
+  "broke",
+  "pause",
+  "refused",
+  "limit",
+  "unreadable",
+] as const;
 export type Cause = (typeof CAUSES)[number];
 
 /** Which limit a run reached. `task-time` is that of the whole task. */

@@ -453,6 +453,24 @@ test("ARCH-CORE-RESTART: a run that was lost three times in a row may start agai
   ]);
 });
 
+test("CORE-TASK: a pause that somebody asked for is not answered with a repeat at once, but with another try", () => {
+  const paused = { status: "failed", cause: "pause", microDollars: 0 } as const;
+  const journal = counting({ "look.b": [paused, ok()] });
+  expect(kindsIn(journal)).toEqual([
+    "look.a/1",
+    "look.b/1",
+    "count/1",
+    "check.of-a/1",
+    "waits 600000",
+    "tell/1",
+    "look.b/2",
+    // What came of it is new for the program behind it.
+    "count/2",
+    "tell/2",
+    "ok",
+  ]);
+});
+
 /** Nobody can say yet what it cost. */
 const UNANSWERED = {
   status: "failed",
