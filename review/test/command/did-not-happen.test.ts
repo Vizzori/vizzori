@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { StubStep } from "../model/stub.ts";
 import {
   BRANCHES,
+  branchOf,
   deskWith,
   divides,
   DIVISION,
@@ -87,8 +88,31 @@ describe("REVIEW-FAIL-LOUD: the reason is named, and the record has it", () => {
 
     const ended = await desk.review();
 
-    expect(whyNot(ended)).toMatch("limit of 40 answers");
-    expect(desk.run.requests()).toHaveLength(40);
+    // It was told twice that nothing more comes, and then it could call no tool.
+    expect(whyNot(ended)).toMatch(/cannot be read\.\s+it calls tools and may/);
+    expect(desk.run.requests()).toHaveLength(27);
+    expect(desk.run.requests().at(-1)?.body).toMatchObject({
+      tool_choice: { type: "none" },
+    });
+  });
+
+  test("REVIEW-LIMITS: no answer comes before the last one it may give", async () => {
+    const step = reads({ input: 10, output: 10 });
+    const desk = await deskWith(
+      [step, step, step],
+      branchOf(
+        {
+          ".vizzori/review.yaml":
+            "reviewers: { bugs: { limits: { turns: 2 } } }\n",
+        },
+        { "src/price.ts": "share = total / count;\n" },
+      ),
+    );
+
+    const ended = await desk.review();
+
+    expect(whyNot(ended)).toMatch("limit of 2 answers");
+    expect(desk.run.requests()).toHaveLength(2);
   });
 
   test("REVIEW-LIMITS: the time runs out", async () => {
