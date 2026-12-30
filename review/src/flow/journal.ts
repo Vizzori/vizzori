@@ -1,4 +1,12 @@
-import type { Cause, Item, Missing, Reaction, Verdict, When } from "./flow.ts";
+import type {
+  Cause,
+  Item,
+  LimitKind,
+  Missing,
+  Reaction,
+  Verdict,
+  When,
+} from "./flow.ts";
 
 /** One start of one agent or program: the step, which of its equal parts, and the number. */
 export interface Run {
@@ -58,12 +66,14 @@ export type Outcome =
   | (Came & {
       readonly status: "partial";
       readonly cause: Cause;
-      readonly about?: string;
+      /** Which limit it was, when it was one. */
+      readonly about?: LimitKind;
     })
   | (Spent & {
       readonly status: "failed";
       readonly cause: Cause;
-      readonly about?: string;
+      /** Which limit it was, when it was one. */
+      readonly about?: LimitKind;
     })
   | (Spent & {
       readonly status: "cancelled";

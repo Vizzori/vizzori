@@ -299,9 +299,13 @@ describe.skipIf(NO_POSTGRES)("an entry from a later release", () => {
 const SHA256 = "0".repeat(64);
 const NOT_FOR_IT: Readonly<Record<string, Entry>> = {
   "the name of a file": ended({
-    status: "failed",
-    cause: "broke",
-    about: "src/pay.ts",
+    status: "ok",
+    handed: [{ item: "f1", about: "src/pay.ts", from: [] }],
+    microDollars: 0,
+  }),
+  "the name of a file without an ending": ended({
+    status: "ok",
+    left: [{ item: "Dockerfile", why: "outside the diff" }],
     microDollars: 0,
   }),
   "a sentence of an agent": ended({
@@ -314,9 +318,30 @@ const NOT_FOR_IT: Readonly<Record<string, Entry>> = {
     handed: [{ item: "if (a) b();", from: [] }],
     microDollars: 0,
   }),
-  "a key": ended({
+  // Each of the length and the letters that a real one has.
+  "a key of a model": ended({
     status: "ok",
-    kept: { record: "sk-live/0123456789", sha256: SHA256 },
+    kept: {
+      record: `sk-ant-api03-${"aB3dE6gH9j".repeat(5)}`,
+      sha256: SHA256,
+    },
+    microDollars: 0,
+  }),
+  "a key of a code host": ended({
+    status: "ok",
+    handed: [{ item: `ghp_${"aB3dE6".repeat(6)}`, from: [] }],
+    microDollars: 0,
+  }),
+  "another key of a code host": ended({
+    status: "ok",
+    handed: [
+      { item: "f1", about: "glpat" + "-aB3dE6gH9jK2mN5pQ8sT", from: [] },
+    ],
+    microDollars: 0,
+  }),
+  "a key in small letters": ended({
+    status: "ok",
+    left: [{ item: `sk-${"a3b6c9".repeat(5)}`, why: "unsure" }],
     microDollars: 0,
   }),
 };
@@ -330,7 +355,9 @@ describe.skipIf(NO_POSTGRES)("what is not for the journal", () => {
       const task = await journal.begin(WORK, PLAYED_TERMS);
       const refused = task.write([PLANNED, entry]);
       await expect(refused).rejects.toThrow(/^not for the journal: outcome\./);
-      await expect(refused).rejects.not.toThrow(/pay|if \(a|sk-live/);
+      await expect(refused).rejects.not.toThrow(
+        /pay|Docker|if \(a|sk-|ghp|glpat/,
+      );
       const [open] = await journal.open();
       expect(entriesOf(open).slice(1)).toEqual([]);
     },
@@ -343,6 +370,7 @@ describe.skipIf(NO_POSTGRES)("what is not for the journal", () => {
     const entry = ended({
       status: "ok",
       kept: { record: "T1-look-bugs-1", sha256: SHA256 },
+      handed: [{ item: "0123456789abcdef".repeat(2), from: ["look.bugs.2/1"] }],
       microDollars: 7,
     });
     await task.write([PLANNED, entry]);

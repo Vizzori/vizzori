@@ -1,4 +1,4 @@
-import { CAUSES, MISSING, type Item } from "../flow/flow.ts";
+import { CAUSES, LIMITS, MISSING, type Item } from "../flow/flow.ts";
 import {
   WHY_NOT,
   type Entry,
@@ -29,20 +29,36 @@ function written(called: string, pattern: RegExp): Check<string> {
 }
 
 /**
- * Entries cannot be deleted, so nothing gets in that somebody may have to delete: no name of a file,
- * no code, no sentence of an agent. These patterns let through what our own programs write.
+ * Entries cannot be deleted, so nothing gets in that somebody may have to delete: no key, no name of a
+ * file, no code, no sentence of an agent. These patterns let through what our own programs write, and
+ * not more: a key has capital letters, or an underscore, or a longer row of letters and digits.
  */
+const WORD_ALONE = "[a-z]{1,24}(?:-[a-z0-9]{1,12}){0,3}";
+/** A word, a letter with its number, or the identity of a finding. One of its parts has a number more. */
+const ONE_OF_SEVERAL = `(?:${WORD_ALONE}|[a-z]\\d{1,6}|[0-9a-f]{32})(?:\\.\\d{1,4})?`;
 const NAME = written(
-  "a short name without dots and slashes",
-  /^[\w-]{1,64}(?:\.\d{1,4})?$/,
+  "a short word in small letters",
+  new RegExp(`^${WORD_ALONE}$`),
+);
+const ITEM = written(
+  "a short word in small letters, or the identity of a finding",
+  new RegExp(`^${ONE_OF_SEVERAL}$`),
 );
 const BRANCH = written(
   "the name of a step or of a branch",
-  /^[\w-]{1,64}(?:\.[\w-]{1,64}(?:\.\d{1,4})?)?$/,
+  new RegExp(`^${WORD_ALONE}(?:\\.${ONE_OF_SEVERAL})?$`),
 );
 const RUN_NAME = written(
   "the name of a run, such as look.bugs/1",
-  /^[\w-]{1,64}(?:\.[\w-]{1,64}(?:\.\d{1,4})?)?\/[1-9]\d{0,5}$/,
+  new RegExp(`^${WORD_ALONE}(?:\\.${ONE_OF_SEVERAL})?/[1-9]\\d{0,5}$`),
+);
+const TASK = written(
+  "the name of a task, such as T42, or played",
+  /^(?:T[1-9]\d{0,9}|played)$/,
+);
+const RECORD = written(
+  "the name of a record, such as T42-look-bugs-1",
+  /^T[1-9]\d{0,9}(?:-[a-z0-9]{1,32}){1,6}$/,
 );
 const WORDS = written("a few plain words", /^[a-z][a-z ,-]{0,79}$/);
 const PERSON = written("the id of a person", /^p-[0-9a-f]{32}$/);
@@ -132,16 +148,17 @@ interface Forms {
 function formsWith(objectOf: ObjectOf): Forms {
   const RUN = objectOf<Run>({
     step: NAME,
-    item: maybe(NAME),
+    item: maybe(ITEM),
     number: WHOLE_NUMBER,
   });
   const RUNS = listOf(RUN_NAME);
   const CAUSE = oneOf(CAUSES);
+  const LIMITED = maybe(oneOf(LIMITS));
   const WHEN = oneOf([...CAUSES, "missing", "unsure"]);
   const LIMIT = objectOf({ microDollars: AMOUNT, timeMs: AMOUNT });
 
   const SPENT = {
-    kept: maybe(objectOf({ record: NAME, sha256: SHA256 })),
+    kept: maybe(objectOf({ record: RECORD, sha256: SHA256 })),
     microDollars: maybe(AMOUNT),
   };
   const CAME = {
@@ -149,9 +166,9 @@ function formsWith(objectOf: ObjectOf): Forms {
     missing: maybe(listOf(oneOf(MISSING))),
     verdict: maybe(oneOf(["confirmed", "refuted", "unsure"])),
     handed: maybe(
-      listOf(objectOf<Handed>({ item: NAME, about: maybe(NAME), from: RUNS })),
+      listOf(objectOf<Handed>({ item: ITEM, about: maybe(NAME), from: RUNS })),
     ),
-    left: maybe(listOf(objectOf({ item: NAME, why: WORDS }))),
+    left: maybe(listOf(objectOf({ item: ITEM, why: WORDS }))),
     numbers: maybe(eachOf(WORDS, AMOUNT)),
   };
 
@@ -162,13 +179,13 @@ function formsWith(objectOf: ObjectOf): Forms {
     partial: objectOf<Ended<"partial">>({
       status: oneOf(["partial"]),
       cause: CAUSE,
-      about: maybe(NAME),
+      about: LIMITED,
       ...CAME,
     }),
     failed: objectOf<Ended<"failed">>({
       status: oneOf(["failed"]),
       cause: CAUSE,
-      about: maybe(NAME),
+      about: LIMITED,
       ...SPENT,
     }),
     cancelled: objectOf<Ended<"cancelled">>({
@@ -182,14 +199,14 @@ function formsWith(objectOf: ObjectOf): Forms {
   const outcome = variantOf<Outcome>("status", OUTCOMES);
 
   const TERMS = objectOf<Terms>({
-    task: NAME,
+    task: TASK,
     flow: objectOf({ name: NAME, version: WHOLE_NUMBER }),
     microDollars: AMOUNT,
     atOnce: WHOLE_NUMBER,
     limits: eachOf(BRANCH, LIMIT),
     lists: eachOf(
       NAME,
-      listOf(objectOf<Item>({ item: NAME, about: maybe(NAME) })),
+      listOf(objectOf<Item>({ item: ITEM, about: maybe(NAME) })),
     ),
   });
 
@@ -235,7 +252,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     "not started": objectOf<OfKind<"not started">>({
       kind: oneOf(["not started"]),
       step: NAME,
-      item: maybe(NAME),
+      item: maybe(ITEM),
       from: RUNS,
       why: oneOf(WHY_NOT),
     }),

@@ -2,6 +2,16 @@
 export const CAUSES = ["broke", "refused", "limit", "unreadable"] as const;
 export type Cause = (typeof CAUSES)[number];
 
+/** Which limit a run reached. `task-time` is that of the whole task. */
+export const LIMITS = [
+  "turns",
+  "time",
+  "money",
+  "session",
+  "task-time",
+] as const;
+export type LimitKind = (typeof LIMITS)[number];
+
 /** What an agent can say it was missing. Everything else counts as "other". */
 export const MISSING = [
   "file",
