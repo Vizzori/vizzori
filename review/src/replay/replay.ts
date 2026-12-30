@@ -12,15 +12,18 @@ import { fileFor, readPastRuns, runOf, type PastRun } from "./results.ts";
 import type { KnownBug, OldPullRequest } from "./set.ts";
 
 export interface ReplayOrder {
-  /** As the service has it, whatever the old repositories have for settings. */
-  readonly reviewer: Reviewer;
-  readonly pullRequests: readonly OldPullRequest[];
+  readonly pullRequests: readonly OrderedPullRequest[];
   /** How often each pull request is reviewed. One run says little: the next may say something else. */
   readonly runs: number;
   /** In millionths of a dollar, for this call. */
   readonly budget: number;
   /** Where the results of this reviewer are. */
   readonly folder: string;
+}
+
+export interface OrderedPullRequest extends OldPullRequest {
+  /** The same one for all, as the service has it. Only the files that are closed to it differ. */
+  readonly reviewer: Reviewer;
 }
 
 export interface Replayed {
@@ -67,7 +70,7 @@ export type OnRun = (id: string, round: number, record: RunRecord) => void;
  */
 export async function runReplay(
   connection: ModelConnection,
-  { reviewer, pullRequests, runs, budget, folder }: ReplayOrder,
+  { pullRequests, runs, budget, folder }: ReplayOrder,
   cancel: AbortSignal,
   onRun: OnRun,
 ): Promise<Replayed> {
@@ -87,7 +90,6 @@ export async function runReplay(
     }),
   );
   const added: PastRun[] = [];
-  const most = reviewer.definition.limits.microDollars;
   let left = budget;
 
   const goOn = async (): Promise<ReplayStop | undefined> => {
@@ -95,8 +97,9 @@ export async function runReplay(
       for (const tally of tallies) {
         if (tally.runs.length >= round) continue;
         if (cancel.aborted) return { kind: "cancelled" };
+        const { id, head, base, reviewer, next: number } = tally;
+        const most = reviewer.definition.limits.microDollars;
         if (left < most) return { kind: "budget" };
-        const { id, head, base, next: number } = tally;
         const place = await takePlace(join(folder, fileFor(id, number)));
         if (!place.ok) return { kind: "no record", problem: place.problem };
         tally.next += 1;
