@@ -68,10 +68,14 @@ export const onGitHub: FindPullRequest = (host, path) => {
   };
 };
 
-/** GitHub itself has its programming interface elsewhere, a server of a company below its address. */
+/**
+ * GitHub itself has its programming interface elsewhere, and so has a company that GitHub gave an
+ * address of its own. A server of a company has it below its address.
+ */
 export function apiOf(host: string): string {
-  return host === "https://github.com"
-    ? "https://api.github.com"
+  const { hostname } = new URL(host);
+  return hostname === "github.com" || hostname.endsWith(".ghe.com")
+    ? `https://api.${hostname}`
     : `${host}/api/v3`;
 }
 

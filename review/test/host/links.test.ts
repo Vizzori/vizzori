@@ -16,12 +16,22 @@ function placeOf(host: string, link: string) {
   return read.ok ? read.access.place : read.problem;
 }
 
-test("GitHub has its programming interface at another address than a company's own server", () => {
-  expect(apiOf("https://github.com")).toBe("https://api.github.com");
-  expect(apiOf("https://git.example.com")).toBe(
-    "https://git.example.com/api/v3",
-  );
-});
+test.each([
+  ["https://github.com", "https://api.github.com"],
+  // As a person may type it.
+  ["https://GitHub.com", "https://api.github.com"],
+  // A company at GitHub with an address of its own.
+  ["https://shop.ghe.com", "https://api.shop.ghe.com"],
+  // And one with a server of its own.
+  ["https://git.example.com", "https://git.example.com/api/v3"],
+  ["https://ghe.com.example.com", "https://ghe.com.example.com/api/v3"],
+  ["https://example.com/git", "https://example.com/git/api/v3"],
+])(
+  "REVIEW-MESSAGE: %s has its programming interface at %s",
+  (host, address) => {
+    expect(apiOf(host)).toBe(address);
+  },
+);
 
 test("git fetches from the host of the environment", () => {
   expect(
