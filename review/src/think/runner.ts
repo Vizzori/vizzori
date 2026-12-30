@@ -13,6 +13,7 @@ import {
   type VerifiedFinding,
 } from "../record/record.ts";
 import {
+  noteSpending,
   storeRecord,
   type RecordPlace,
   type StoreProblem,
@@ -55,7 +56,12 @@ export async function runReview(
   const started = performance.now();
   const { head, base } = order;
   const { definition, sources } = order.reviewer;
-  const meter = startMeter(definition.limits, cancel);
+  const meter = noteSpending(startMeter(definition.limits, cancel), place, {
+    startedAt,
+    repository: head.gitFolder,
+    base,
+    head: head.commit,
+  });
   const result = await review(connection, order, meter);
   const attempts = meter.attempts();
   const { microDollars, costKnown } = meter.spent();

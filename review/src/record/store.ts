@@ -1,11 +1,13 @@
+import { writeFileSync } from "node:fs";
 import { access, mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { RunMeter } from "../model/meter.ts";
 import type { RunRecord } from "./record.ts";
 
 /** Where the record of one run goes. */
 export interface RecordPlace {
   readonly file: string;
-  /** What is written until it is whole. If it stays, the run was killed. */
+  /** What is written until it is whole. If it stays, the run was killed, and it says what it cost. */
   readonly unfinished: string;
 }
 
@@ -34,6 +36,44 @@ export async function takePlace(
   }
 }
 
+/**
+ * A meter that also writes down at once what each request cost. Nobody can say it afterwards when the
+ * process is killed.
+ */
+export function noteSpending(
+  meter: RunMeter,
+  { unfinished }: RecordPlace,
+  about: Pick<RunRecord, "startedAt" | "repository" | "base" | "head">,
+): RunMeter {
+  const note = (): void => {
+    const { microDollars } = meter.spent();
+    const spending = {
+      ...about,
+      microDollars,
+      // One more request may be under way.
+      costKnown: false,
+      attempts: meter.attempts(),
+    };
+    try {
+      // Not a new file: when somebody removed the place, the end of the run says so. The text only
+      // gets longer, so nothing is left behind it.
+      writeFileSync(unfinished, `${JSON.stringify(spending, null, 2)}\n`, {
+        flag: "r+",
+      });
+    } catch {
+      // The place is gone or full. The run learns that when it stores its record.
+    }
+  };
+  note();
+  return {
+    ...meter,
+    record(attempt) {
+      meter.record(attempt);
+      note();
+    },
+  };
+}
+
 /** Afterwards the whole record is in its place, or there is none. */
 export async function storeRecord(
   { file, unfinished }: RecordPlace,
@@ -42,7 +82,10 @@ export async function storeRecord(
   try {
     const handle = await open(unfinished, "r+");
     try {
-      await handle.writeFile(`${JSON.stringify(record, null, 2)}\n`);
+      const text = `${JSON.stringify(record, null, 2)}\n`;
+      await handle.writeFile(text);
+      // What was noted on the way is under it.
+      await handle.truncate(Buffer.byteLength(text));
       await handle.sync();
     } finally {
       await handle.close();

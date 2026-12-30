@@ -65,9 +65,10 @@ second agent said about each finding and why, what the reviewer said was missing
 previous version, what the change is meant to do, something that has to be run. The result names up to five of
 these things below the findings. Nobody acts on it yet.
 
-A record that ends in `.unfinished` is from a review that still runs, or was killed. Then what it cost is not known. On Windows
-that is so also for a pull request, when its command is killed, such as in the Task Manager: the review ends with
-it. On other systems the review notices that, stops and still writes its record. Ctrl+C is no such end.
+A record that ends in `.unfinished` is from a review that still runs, or was killed. It holds only what the review
+cost until then, without a request that was under way. When the command for a pull request is killed, such as in the
+Task Manager, the review in its other process notices that, stops and still writes a whole record. Ctrl+C is no such
+end: every review writes its record then.
 
 On Windows nobody else can read the records and the fetched code only because the folder lies in your profile. If
 you set `XDG_STATE_HOME` to a folder directly on a drive, other accounts can read and change what is in it.
@@ -86,7 +87,7 @@ node <this repository>/review/src/cli.ts review --pull-request <link>
 The link is to a pull request on GitHub or a merge request on GitLab. Both tokens go to the address in
 `VIZZORI_HOST_URL` and nowhere else: a link to another host is refused.
 
-**In the network of a company** three variables of Node.js show the way out, and git goes the same way when it
+**In the network of a company** these variables of Node.js show the way out, and git goes the same way when it
 fetches the code. It reads no settings of its own, so `http.proxy` of git has no say.
 
 ```bash
