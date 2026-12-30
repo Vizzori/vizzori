@@ -1,4 +1,4 @@
-import { heldIn, stopIn } from "../flow/engine/reading.ts";
+import { stopIn, unpricedIn } from "../flow/engine/reading.ts";
 import type { Entry, Origin, Stopped, Terms } from "../flow/journal.ts";
 import type { Span, Stamp, Written } from "../flow/written.ts";
 import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
@@ -124,7 +124,7 @@ export function journalOf(shift: Shift): Journal {
         journal.push(...more);
         if (!isOver(journal)) return tag;
         led.delete(name);
-        if (heldIn(journal).length > 0) priced.add(name);
+        if (unpricedIn(journal).length > 0) priced.add(name);
         else priced.delete(name);
         return tag;
       },
@@ -172,7 +172,10 @@ export function journalOf(shift: Shift): Journal {
       if (priced.has(`T${number}`)) continue;
       const kept = await readEntries(database, number);
       // One that nobody can read counts with all of its money, and is over all the same.
-      if (kept.ok && heldIn(kept.entries.map(({ entry }) => entry)).length > 0)
+      if (
+        kept.ok &&
+        unpricedIn(kept.entries.map(({ entry }) => entry)).length > 0
+      )
         found.push(await taskOf(database, number, current, kept.entries));
     }
     return found;

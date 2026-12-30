@@ -151,8 +151,8 @@ export async function answersLate(
 }
 
 /**
- * What a run cost that failed because somebody did not answer. They are asked until they do, and for
- * `forMs` at most: then nobody can say it. Without an answer when it was `over` before.
+ * What a run cost that ended without a price. Whoever did it is asked until they say it, and for `forMs`
+ * at most: then nobody can say it. Without an answer when it was `over` before.
  */
 export async function costLater(
   { door, fits, answerMs, graceMs }: Way,

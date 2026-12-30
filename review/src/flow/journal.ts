@@ -125,8 +125,8 @@ export interface Terms {
    */
   readonly pausesMs: readonly number[];
   /**
-   * So long the core asks what a run cost that failed because somebody did not answer. After that its
-   * whole limit counts as spent, so that the wait for the next try has an end.
+   * So long the core asks what a run cost that ended without a price. After that its whole limit counts
+   * as spent, so that the wait for the next try has an end.
    */
   readonly askCostMs: number;
   /** How many runs go on at the same time. */

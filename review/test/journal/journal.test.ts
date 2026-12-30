@@ -244,6 +244,35 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     expect((await whole.begin(newer, terms)).is).toBe("to lead");
   });
 
+  test("ARCH-CORE-MONEY: a run that was cancelled without a price counts in the day with what is said later, also after a restart", async () => {
+    const { core } = await makeDatabase();
+    const one = await coreOn(core);
+    const terms = {
+      ...PLAYED_TERMS,
+      microDollars: 1_000,
+      microDollarsADay: 1_500,
+    };
+    const task = await one.journal.begin(WORK, terms);
+    await task.write([
+      { ...PLANNED, limit: { microDollars: 900, timeMs: 1 } },
+      ended({ status: "cancelled", microDollars: undefined }),
+      closed,
+    ]);
+    // Whoever led it asks already.
+    expect((await one.whole.open()).unpriced).toEqual([]);
+    const newer = { ...WORK, version: "decade" };
+    expect(await one.whole.begin(newer, terms)).toMatchObject({ spent: 900 });
+    await one.shift.end();
+
+    const { whole } = await coreOn(core);
+    const { unpriced } = await whole.open();
+    expect(unpriced.map(({ name }) => name)).toEqual(["T1"]);
+    await unpriced[0]?.write([
+      { kind: "priced", run: PLANNED.run, microDollars: 100 },
+    ]);
+    expect((await whole.begin(newer, terms)).is).toBe("to lead");
+  });
+
   test("ARCH-CORE-MONEY: a task that nobody can read counts in the day with its own money, and not with that of the next one", async () => {
     const { owner, core } = await makeDatabase();
     const { whole, journal } = await coreOn(core);

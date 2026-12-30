@@ -122,8 +122,8 @@ export async function hasNewer(
 }
 
 /**
- * The tasks that are over and in which a run ended without a price for a reason that can pass, and nobody
- * has said since what it cost. The engine has the last word on whether it is still asked for.
+ * The tasks that are over and in which a run ended without a price, whatever it ended for, and nobody has
+ * said since what it cost. The engine has the last word on whether it is still asked for.
  */
 export async function withoutPrice(
   database: Database,
@@ -131,7 +131,6 @@ export async function withoutPrice(
   const rows = await database.ask(
     `select distinct task as number from core.entries as ended
      where entry ->> 'kind' = 'ended' and not (entry -> 'outcome' ? 'microDollars')
-       and (entry #>> '{outcome,status}' = 'lost' or entry #>> '{outcome,cause}' in ('broke', 'pause'))
        and exists (
          select from core.entries where task = ended.task and entry ->> 'kind' = 'closed'
        ) and not exists (

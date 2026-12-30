@@ -82,17 +82,17 @@ export function hasNoPrice(run: Run, journal: readonly Entry[]): boolean {
 }
 
 /**
- * The runs whose limit is held: they failed because somebody did not answer, and that one may still say
- * what they cost.
+ * The runs that ended without a price, for whatever reason, and nobody has said it since. Until somebody
+ * does, each counts with its whole limit.
  */
-export const heldIn = (journal: readonly Entry[]): readonly Run[] =>
+export const unpricedIn = (journal: readonly Entry[]): readonly Run[] =>
   journal.flatMap((entry) =>
-    entry.kind === "ended" &&
-    canPass(entry.outcome) &&
-    hasNoPrice(entry.run, journal)
-      ? [entry.run]
-      : [],
+    entry.kind === "ended" && hasNoPrice(entry.run, journal) ? [entry.run] : [],
   );
+
+/** Those of them that failed because somebody did not answer. The next try waits for what they cost. */
+export const heldIn = (journal: readonly Entry[]): readonly Run[] =>
+  unpricedIn(journal).filter((run) => canPass(endOf(run, journal)));
 
 /** Which try of the task this is. */
 export interface Try {

@@ -20,6 +20,7 @@ import type { Flow } from "../../src/flow/flow.ts";
 import {
   nameOf,
   type Entry,
+  type Outcome,
   type Stopped,
   type Terms,
 } from "../../src/flow/journal.ts";
@@ -409,6 +410,47 @@ test("ARCH-CORE-MONEY: what the runs of a task cost is asked for also after it w
   expect(after.task.calls).toEqual([]);
 });
 
+test.each<readonly [string, Outcome]>([
+  ["was cancelled", { status: "cancelled", microDollars: undefined }],
+  [
+    "nobody could stop",
+    { status: "cancelled", stop: "not confirmed", microDollars: undefined },
+  ],
+  [
+    "reached its limit",
+    {
+      status: "failed",
+      cause: "limit",
+      about: "time",
+      microDollars: undefined,
+    },
+  ],
+  ["did its work", { status: "ok", microDollars: undefined }],
+])(
+  "ARCH-CORE-MONEY: what a run cost that %s is asked for like any other, also after a restart, and then that is what counts",
+  async (_name, outcome) => {
+    const run = { step: "look", item: "bugs", number: 1 };
+    const terms = {
+      ...termsFor({ reviewers: [{ name: "bugs" }] }),
+      task: "played",
+    };
+    const limit = { microDollars: 2_000_000, timeMs: 60_000 };
+    const { led, calls } = reviewOf(CASES["all-well"], {
+      begun: [
+        { kind: "begun", terms },
+        { kind: "planned", run, from: [], because: "flow", limit },
+        { kind: "stopped", stopped: { by: "a newer task" } },
+        { kind: "ended", run, outcome },
+        { kind: "closed", end: "stopped" },
+      ],
+      way: (door) => ({ ...door, cost: async () => ({ microDollars: 30 }) }),
+    });
+    expect(countedIn(await led.ended)).toBe(2_000_000);
+    expect(countedIn(await led.priced)).toBe(30);
+    expect(calls).toEqual([]);
+  },
+);
+
 test("ARCH-CORE-MONEY: the asking after the end of a task has an end, too", async () => {
   const { task } = withoutGateway(undefined, 150);
   await expect.poll(() => task.log).toContain("ended message/1");
@@ -756,9 +798,11 @@ const NAMING = "played/look.naming/1/tag";
 
 /** The way to the first run of one reviewer breaks: these calls fail so many times. */
 function breaking(
-  calls: Partial<Record<"listen" | "result" | "state" | "stop", number>>,
+  calls: Partial<
+    Record<"listen" | "result" | "state" | "stop" | "cost", number>
+  >,
 ): (door: Door) => Door {
-  const left = { listen: 0, result: 0, state: 0, stop: 0, ...calls };
+  const left = { listen: 0, result: 0, state: 0, stop: 0, cost: 0, ...calls };
   const pass = (call: keyof typeof left, name: string): void => {
     if (name !== NAMING || left[call] === 0) return;
     left[call] -= 1;
@@ -777,6 +821,10 @@ function breaking(
     state: async (name) => {
       pass("state", name);
       return door.state(name);
+    },
+    cost: async (name) => {
+      pass("cost", name);
+      return door.cost(name);
     },
     stop: async (name) => {
       pass("stop", name);
@@ -905,7 +953,8 @@ test.each<[string, Parameters<typeof breaking>[0]]>([
       // One that ends by itself says so when it is asked, also when nobody could listen to it.
       unlike: ({ name }) =>
         name === NAMING && calls.listen ? "works on" : undefined,
-      way: breaking(calls),
+      // Nor does anybody say what it cost.
+      way: breaking({ ...calls, cost: ALWAYS }),
     });
     const journal = await task.led.ended;
     expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);

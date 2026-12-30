@@ -1,11 +1,11 @@
 import { next, type Happened } from "../flow/engine/engine.ts";
 import {
-  heldIn,
   isLate,
   stopIn,
   termsOf,
   tryIn,
   underWay,
+  unpricedIn,
 } from "../flow/engine/reading.ts";
 import { haltedBy, lateIn } from "../flow/engine/why-not.ts";
 import type { Flow } from "../flow/flow.ts";
@@ -108,7 +108,7 @@ export function lead(all: Work, begun: Begun): Led {
   const asked = new Set<string>();
   /** Beside all else: a repeat that still fits does not wait for it. */
   const askCosts = (): void => {
-    for (const run of heldIn(journal)) {
+    for (const run of unpricedIn(journal)) {
       const name = nameOutside(run);
       if (asked.has(name)) continue;
       asked.add(name);
@@ -216,7 +216,7 @@ export function lead(all: Work, begun: Begun): Led {
   const ended = toTheEnd();
   const priced = ended
     .then(async () => {
-      await hearUntil(() => heldIn(journal).length === 0);
+      await hearUntil(() => unpricedIn(journal).length === 0);
       return journal;
     })
     .finally(() => allPriced.abort());
