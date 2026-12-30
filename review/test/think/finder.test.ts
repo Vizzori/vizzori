@@ -82,7 +82,7 @@ async function outcomeOf(...findings: readonly object[]) {
   const { connection } = await fakeModel([answer(...findings)]);
   const { end } = await proposeFindings(connection, input, meterOf());
   if (end.kind !== "answered") throw new Error(end.kind);
-  return checkProposals(end.value.proposals, {
+  return checkProposals(end.value, {
     kinds: input.definition.kinds,
     change: input.change,
   });
@@ -178,11 +178,10 @@ describe("a finding goes from the model through the check", () => {
 });
 
 describe("REVIEW-FAIL-LOUD: no list of findings is not an empty list", () => {
-  const { severity: _severity, ...unranked } = DIVISION;
   const unreadable: readonly (readonly [string, Step])[] = [
     ["plain words", say("I found no problems.")],
     ["another shape", say("{}")],
-    ["a list with half of a finding", answer(DIVISION, unranked)],
+
     ["a line that is no number", answer({ ...DIVISION, from_line: "11" })],
     ["a severity nobody knows", answer({ ...DIVISION, severity: "awful" })],
   ];
@@ -200,6 +199,91 @@ describe("REVIEW-FAIL-LOUD: no list of findings is not an empty list", () => {
       value: { proposals: [] },
     });
     expect(run.requests()).toHaveLength(2);
+  });
+
+  test("REVIEW-LIMITS: a finding with a field nobody can read is dropped by its kind, and the others are not paid for again", async () => {
+    const { severity: _severity, ...unranked } = DIVISION;
+    const { run, connection } = await fakeModel([
+      answer(
+        { ...unranked, kind: "security" },
+        DIVISION,
+        { ...DIVISION, from_line: "11" },
+        { ...DIVISION, from_line: 0 },
+        { ...DIVISION, note: "a field too many" },
+        ["words"],
+      ),
+    ]);
+    const input = await divides();
+
+    const { end } = await proposeFindings(connection, input, meterOf());
+
+    expect(run.requests()).toHaveLength(1);
+    if (end.kind !== "answered") throw new Error(end.kind);
+    const { kinds } = input.definition;
+    const { kept, dropped } = checkProposals(end.value, {
+      kinds,
+      change: input.change,
+    });
+    expect(kept).toHaveLength(2);
+    expect(dropped).toMatchObject([
+      {
+        why: "cannot be read",
+        proposal: {
+          kind: "security",
+          detail: "severity must be one of high, medium, low",
+        },
+      },
+      { why: "cannot be read", proposal: { kind: "correctness" } },
+      { why: "cannot be read", proposal: { kind: undefined } },
+      { why: "outside the diff" },
+    ]);
+  });
+
+  test("REVIEW-LIMITS: an answer in which no finding can be read is asked for once more, and then the review did not happen", async () => {
+    const bad = answer({ ...DIVISION, severity: "awful" });
+    const { run, connection } = await fakeModel([bad, bad]);
+
+    const { end } = await proposeFindings(
+      connection,
+      await divides(),
+      meterOf(),
+    );
+
+    expect(end).toMatchObject({
+      kind: "failed",
+      reason: "answer unreadable",
+      detail:
+        "no finding can be read: severity must be one of high, medium, low",
+    });
+    expect(run.requests()).toHaveLength(2);
+  });
+
+  test("what is missing in a form nobody can read stays, and costs no finding", async () => {
+    const { connection } = await fakeModel([
+      say(
+        JSON.stringify({
+          findings: [DIVISION],
+          missing: [{ why: "No schema.", path: 7 }, "words"],
+        }),
+      ),
+    ]);
+
+    const { end } = await proposeFindings(
+      connection,
+      await divides(),
+      meterOf(),
+    );
+
+    expect(end).toMatchObject({
+      kind: "answered",
+      value: {
+        proposals: [{}],
+        missing: [
+          { what: "other", why: { untrusted: "No schema." } },
+          { what: "other" },
+        ],
+      },
+    });
   });
 
   test("the review did not happen when every answer was like that", async () => {
@@ -418,9 +502,7 @@ describe("what the model gets", () => {
     if (end.kind !== "answered") throw new Error(end.kind);
     const { kinds } = input.definition;
     const { change } = input;
-    expect(
-      checkProposals(end.value.proposals, { kinds, change }).kept,
-    ).toHaveLength(1);
+    expect(checkProposals(end.value, { kinds, change }).kept).toHaveLength(1);
   });
 });
 

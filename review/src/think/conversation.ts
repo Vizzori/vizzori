@@ -1,10 +1,9 @@
 import type { KeyMask } from "../finding/clean/keys.ts";
 import { showInvisible } from "../finding/untrusted.ts";
-import { askModel, type ModelConnection } from "../model/ask.ts";
+import { askModel, type ModelConnection, type Reply } from "../model/ask.ts";
 import type { RunMeter, Stop } from "../model/meter.ts";
 import {
   failed,
-  type Answer,
   type Message,
   type ModelFailure,
   type Question,
@@ -69,23 +68,39 @@ export async function converse<T>(
       );
       continue;
     }
-    const end =
-      reply.kind === "answered" ? readWith(form, reply.answer) : reply;
-    if (end.kind !== "failed" || end.reason !== "answer unreadable") return end;
+    const read = readWith(form, reply);
+    if (!read.again) return read.end;
     // The same question again. What could not be read does not become a part of the conversation.
     unreadable += 1;
-    if (unreadable >= connection.paidAttempts) return end;
+    if (unreadable >= Math.min(read.most, connection.paidAttempts))
+      return read.end;
   }
 }
 
+/** The end, or one after which the question is worth asking again, so many times at most. */
 function readWith<T>(
   form: AnswerForm<T>,
-  { model, text }: Answer,
-): ConversationEnd<T> {
+  reply: Reply,
+):
+  | { readonly again: false; readonly end: ConversationEnd<T> }
+  | {
+      readonly again: true;
+      readonly end: ConversationEnd<T>;
+      readonly most: number;
+    } {
+  if (reply.kind !== "answered")
+    return reply.kind === "failed" && reply.reason === "answer unreadable"
+      ? { again: true, end: reply, most: Infinity }
+      : { again: false, end: reply };
+  const { model, text } = reply.answer;
   const read = form.read(text);
   return read.ok
-    ? { kind: "answered", model, value: read.value }
-    : failed("answer unreadable", read.problem);
+    ? { again: false, end: { kind: "answered", model, value: read.value } }
+    : {
+        again: true,
+        end: failed("answer unreadable", read.problem),
+        most: read.onceMore === true ? 2 : Infinity,
+      };
 }
 
 /** So many tools work at the same time. Each may be a process of git. */

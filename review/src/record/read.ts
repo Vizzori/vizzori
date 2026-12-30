@@ -222,7 +222,12 @@ const TOLD: Check<Told> = atLeast<Told>({
   selection: atLeast({ shown: listOf(SELECTED), leftOut: listOf(SELECTED) }),
   dropped: listOf(
     atLeast({
-      why: oneOf(["another kind", "outside the diff", "no failure named"]),
+      why: oneOf([
+        "another kind",
+        "outside the diff",
+        "no failure named",
+        "cannot be read",
+      ]),
     }),
   ),
   missing: maybe(listOf(MISSING)),

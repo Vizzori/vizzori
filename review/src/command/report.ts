@@ -263,6 +263,7 @@ const WHY: Readonly<Record<Dropped["why"], string>> = {
   "another kind": "of another kind",
   "outside the diff": "outside the diff",
   "no failure named": "that did not say how the code fails",
+  "cannot be read": "that nobody can read",
 };
 
 /** How often each of them is there, in the order they first appear. */

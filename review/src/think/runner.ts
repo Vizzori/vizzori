@@ -170,8 +170,8 @@ async function think(
     const input = { definition, change, head, onClosed, mask };
     const { end, ...reading } = await proposeFindings(connection, input, meter);
     if (end.kind !== "answered") return without(end, change, reading);
-    const { proposals, missing } = end.value;
-    const { kept, dropped } = checkProposals(proposals, { kinds, change });
+    const { missing } = end.value;
+    const { kept, dropped } = checkProposals(end.value, { kinds, change });
     const findings = await verifyFindings(
       connection,
       { verifier, change, head, onClosed, mask },

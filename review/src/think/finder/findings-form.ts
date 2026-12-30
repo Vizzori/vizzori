@@ -5,24 +5,25 @@ import {
   type Level,
   type Place,
   type Proposal,
+  type Unreadable,
 } from "../../finding/finding.ts";
 import { missingOf, NEEDS, type Missing } from "../../finding/missing.ts";
 import {
-  listOf,
-  maybe,
-  objectOf,
+  fits,
   oneOf,
+  problemWith,
   TEXT,
-  WHOLE_NUMBER,
   type Check,
   type Shape,
 } from "../../shape/shape.ts";
 import type { AnswerSchema } from "../../model/question.ts";
-import { readAnswer, type AnswerForm } from "../answer-form.ts";
+import { parseAnswer, type AnswerForm } from "../answer-form.ts";
 
 /** What a reviewer answers. Nobody has checked the proposals yet. */
 export interface ReviewerAnswer {
   readonly proposals: readonly Proposal[];
+  /** Findings with a field nobody can read. The others of the same answer count. */
+  readonly unreadable: readonly Unreadable[];
   readonly missing: readonly Missing[];
 }
 
@@ -56,7 +57,7 @@ const PROPERTIES: Readonly<Record<keyof Written, object>> = {
   },
   from_line: {
     type: "integer",
-    description: "The first line, by its number in the change.",
+    description: "The first line, by its number in the change, from 1 on.",
   },
   to_line: {
     type: "integer",
@@ -127,43 +128,36 @@ const object = (
   additionalProperties: false,
 });
 
+const NUMBER: Check<number> = {
+  called: "a whole number",
+  holds: (value): value is number => Number.isSafeInteger(value),
+};
+
 const TEXT_OR_NULL: Check<string | null> = {
   called: "text or null",
   holds: (value): value is string | null => value === null || TEXT.holds(value),
 };
 
-interface Answered {
-  readonly findings: readonly Written[];
-  readonly missing: readonly WrittenNeed[] | undefined;
-}
+const FINDING: Shape<Written> = {
+  path: TEXT,
+  side: oneOf(SIDES),
+  // Any whole number. One that is no line of the diff drops the finding, and says so.
+  from_line: NUMBER,
+  to_line: NUMBER,
+  // Any word. One we do not know drops the finding, and the others stay.
+  kind: TEXT,
+  problem: TEXT,
+  failure: TEXT_OR_NULL,
+  consequence: TEXT,
+  severity: oneOf(LEVELS),
+  confidence: oneOf(LEVELS),
+};
 
-const ANSWER: Shape<Answered> = {
-  findings: listOf(
-    objectOf<Written>({
-      path: TEXT,
-      side: oneOf(SIDES),
-      from_line: WHOLE_NUMBER,
-      to_line: WHOLE_NUMBER,
-      // Any word. One we do not know drops the finding, and the others stay.
-      kind: TEXT,
-      problem: TEXT,
-      failure: TEXT_OR_NULL,
-      consequence: TEXT,
-      severity: oneOf(LEVELS),
-      confidence: oneOf(LEVELS),
-    }),
-  ),
-  // The schema wants it. Findings are not thrown away because a model forgot it all the same.
-  missing: maybe(
-    listOf(
-      objectOf<WrittenNeed>({
-        why: TEXT,
-        path: TEXT_OR_NULL,
-        // Any word. One we do not know becomes `other`.
-        what: TEXT,
-      }),
-    ),
-  ),
+const NEED: Shape<WrittenNeed> = {
+  why: TEXT,
+  path: TEXT_OR_NULL,
+  // Any word. One we do not know becomes `other`.
+  what: TEXT,
 };
 
 export const FINDINGS_FORM: AnswerForm<ReviewerAnswer> = {
@@ -172,20 +166,80 @@ export const FINDINGS_FORM: AnswerForm<ReviewerAnswer> = {
     missing: { type: "array", items: object(NEED_PROPERTIES) },
   }),
   read(text) {
-    const read = readAnswer(text, ANSWER, WORDS);
-    if (!read.ok) return read;
-    const { findings, missing = [] } = read.value;
+    const answer = parseAnswer(text, WORDS);
+    const findings = fieldOf(answer, "findings");
+    if (!Array.isArray(findings))
+      return { ok: false, problem: "findings must be a list" };
+    const read = findings.map((one: unknown) => readFinding(one));
+    const proposals = read.flatMap((one) => (one.ok ? [one.proposal] : []));
+    const unreadable = read.flatMap((one) => (one.ok ? [] : [one.unreadable]));
+    const [first] = unreadable;
+    // An answer like that was paid for. What is good in it stays, and nobody pays for it again.
+    if (first !== undefined && proposals.length === 0)
+      return {
+        ok: false,
+        problem: `no finding can be read: ${first.detail}`,
+        onceMore: true,
+      };
+    // The schema wants it. Findings are not thrown away because a model forgot it all the same.
+    const missing = fieldOf(answer, "missing");
     return {
       ok: true,
       value: {
-        proposals: findings.map(proposalOf),
-        missing: missing.map(({ what, path, why }) =>
-          missingOf(what, path, why),
-        ),
+        proposals,
+        unreadable,
+        missing: Array.isArray(missing) ? missing.map(needOf) : [],
       },
     };
   },
 };
+
+function readFinding(
+  item: unknown,
+):
+  | { readonly ok: true; readonly proposal: Proposal }
+  | { readonly ok: false; readonly unreadable: Unreadable } {
+  const written = onlyFieldsOf(item, FINDING);
+  if (fits(written, FINDING))
+    return { ok: true, proposal: proposalOf(written) };
+  const kind = fieldOf(item, "kind");
+  return {
+    ok: false,
+    unreadable: {
+      kind: typeof kind === "string" ? kind : undefined,
+      detail: problemWith(written, FINDING) ?? "it cannot be read",
+    },
+  };
+}
+
+/** What a program cannot read stays for a person, as `other`. */
+function needOf(item: unknown): Missing {
+  const written = onlyFieldsOf(item, NEED);
+  if (fits(written, NEED))
+    return missingOf(written.what, written.path, written.why);
+  const why = fieldOf(item, "why");
+  return missingOf(
+    "other",
+    null,
+    typeof why === "string"
+      ? why
+      : "The reviewer named it in a form nobody can read.",
+  );
+}
+
+/** A field too many says nothing about the others. */
+function onlyFieldsOf<T>(item: unknown, shape: Shape<T>): unknown {
+  return typeof item === "object" && item !== null
+    ? Object.fromEntries(
+        Object.entries(item).filter(([name]) => Object.hasOwn(shape, name)),
+      )
+    : item;
+}
+
+const fieldOf = (value: unknown, name: string): unknown =>
+  typeof value === "object" && value !== null
+    ? new Map<string, unknown>(Object.entries(value)).get(name)
+    : undefined;
 
 const WORDS: readonly string[] = [
   "side",

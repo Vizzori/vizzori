@@ -20,7 +20,10 @@ export function checkProposal(
   { kinds, change }: Allowed,
 ):
   | { readonly ok: true; readonly finding: Finding }
-  | { readonly ok: false; readonly why: Dropped["why"] } {
+  | {
+      readonly ok: false;
+      readonly why: Exclude<Dropped["why"], "cannot be read">;
+    } {
   const kind = kinds.find((one) => one === proposal.kind);
   const { failure } = proposal;
   if (kind === undefined) return { ok: false, why: "another kind" };

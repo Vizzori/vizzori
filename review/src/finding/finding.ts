@@ -79,8 +79,17 @@ function compare(one: string, other: string): number {
 export const VERDICTS = ["confirmed", "refuted", "unsure"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
-/** A proposal that plain code dropped. */
-export interface Dropped {
-  readonly proposal: Proposal;
-  readonly why: "another kind" | "outside the diff" | "no failure named";
+/** A finding of which a field is missing or is not what it must be. */
+export interface Unreadable {
+  /** The word of the model, if it wrote one. */
+  readonly kind: string | undefined;
+  readonly detail: string;
 }
+
+/** What plain code dropped, before anybody checked it. */
+export type Dropped =
+  | {
+      readonly proposal: Proposal;
+      readonly why: "another kind" | "outside the diff" | "no failure named";
+    }
+  | { readonly proposal: Unreadable; readonly why: "cannot be read" };
