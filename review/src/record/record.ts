@@ -49,6 +49,11 @@ export interface RunRecord {
   readonly dropped: readonly Dropped[];
   /** What the reviewer said it lacked. Records from before 2026-12-30 do not say it. */
   readonly missing?: readonly Missing[] | undefined;
+  /**
+   * How many different texts that look like a key were hidden from the model. The texts themselves are
+   * nowhere. Records from before 2026-12-31 do not say it.
+   */
+  readonly maskedKeys?: number | undefined;
   readonly attempts: readonly Attempt[];
   readonly tokens: Tokens;
   readonly microDollars: number;

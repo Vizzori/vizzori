@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
+import { startMask } from "../../src/finding/clean/keys.ts";
 import { isCommitSha, type CommitSha } from "../../src/git/commit.ts";
 import { NO_FILE, type GitProgram } from "../../src/git/process.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
@@ -132,6 +133,7 @@ export const EVERYTHING: Reach = {
   closed: { patterns: [], files: new Set() },
   onRead: () => {},
   onClosed: () => {},
+  mask: startMask(),
 };
 
 /** Calls a tool the way the model does: by its name, with whatever input it made up. */

@@ -1,3 +1,4 @@
+import { startMask } from "../../finding/clean/keys.ts";
 import { createHash } from "node:crypto";
 import type { ModelConnection } from "../../model/ask.ts";
 import type { RunMeter } from "../../model/meter.ts";
@@ -99,6 +100,7 @@ export function askWhetherSame(
         ),
       ],
       tools: [],
+      mask: startMask(),
       form: formFor(list.length),
     },
     meter,

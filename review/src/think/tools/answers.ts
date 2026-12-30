@@ -1,5 +1,6 @@
 import { type RepoPath, shownPath } from "../../git/path.ts";
 import type { ClosedFiles } from "../../git/change/closed.ts";
+import type { KeyMask } from "../../finding/clean/keys.ts";
 import type { ToolAnswer } from "./tool.ts";
 
 /** Lines of a file that the model has seen. */
@@ -14,6 +15,8 @@ export interface Reach {
   readonly closed: Pick<ClosedFiles, "patterns" | "files">;
   readonly onRead: (reading: Reading) => void;
   readonly onClosed: (path: string) => void;
+  /** For every line of a file, before anything of it is cut off. */
+  readonly mask: KeyMask;
 }
 
 export const BAD_PATH: ToolAnswer = {

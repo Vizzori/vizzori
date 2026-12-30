@@ -93,3 +93,40 @@ test("REVIEW-OUTBOUND: a change of closed files only costs nothing, and does not
   );
   expect(desk.run.requests()).toEqual([]);
 });
+
+test("REVIEW-OUTBOUND: a key in an open file is hidden from both agents, and the result counts it without its text", async () => {
+  const token = `ghp_${"a7Bq2Zx9".repeat(5)}`;
+  const old = "correct-horse-1";
+  const desk = await deskWith(
+    [
+      calls(
+        { tool: "read_file", input: { path: "src/old.ts" } },
+        { tool: "search", input: { pattern: "password" } },
+      ),
+      findings(DIVISION),
+      verdict("confirmed"),
+    ],
+    branchOf(
+      { "src/old.ts": `connect({ password: "${old}" });\n` },
+      { "src/price.ts": `const key = "${token}";\nshare = total / count;\n` },
+    ),
+  );
+
+  const ended = await desk.review();
+
+  expect(ended.code).toBe(0);
+  const sent = desk.run.requests().map(({ body }) => JSON.stringify(body));
+  for (const body of sent) {
+    expect(body).not.toContain(token);
+    expect(body).not.toContain(old);
+    expect(body).toContain('+ 1 | const key = \\"[looks like a key]\\";');
+    expect(body).toContain("+ 2 | share = total / count;");
+  }
+  expect(ended.out).toContain(
+    "2 texts that look like a key were hidden from the model.",
+  );
+  const { record, text } = recordNamedIn(ended);
+  expect(record).toMatchObject({ maskedKeys: 2 });
+  expect(text).not.toContain(token);
+  expect(text).not.toContain(old);
+});

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { startMask } from "../finding/clean/keys.ts";
 import { byRank } from "../finding/finding.ts";
 import type { CommitSha } from "../git/commit.ts";
 import { readChange, type Change } from "../git/change/change.ts";
@@ -92,6 +93,7 @@ export function instructionsHash(
     closed: { patterns: [], files: new Set() },
     onRead: () => {},
     onClosed: () => {},
+    mask: startMask(),
   }).map(({ name, description, inputSchema }) => [
     name,
     description,
@@ -114,6 +116,7 @@ type Result = Pick<
   | "selection"
   | "dropped"
   | "missing"
+  | "maskedKeys"
 >;
 
 async function review(
@@ -122,14 +125,19 @@ async function review(
   meter: RunMeter,
 ): Promise<Result> {
   if (order.reviewer.definition.mode === "off") return without({ kind: "off" });
+  const mask = startMask();
   const asked = new Set<string>();
   const onClosed = (path: string): void => void asked.add(path);
   const { files, ...result } = await think(
     connection,
-    { ...order, onClosed },
+    { ...order, onClosed, mask },
     meter,
   );
-  return { ...result, files: { ...files, closedAsked: [...asked] } };
+  return {
+    ...result,
+    files: { ...files, closedAsked: [...asked] },
+    maskedKeys: mask.count(),
+  };
 }
 
 /** What both agents make of the change. */
@@ -140,7 +148,8 @@ async function think(
     base,
     reviewer: { definition },
     onClosed,
-  }: ReviewOrder & Pick<Reach, "onClosed">,
+    mask,
+  }: ReviewOrder & Pick<Reach, "onClosed" | "mask">,
   meter: RunMeter,
 ): Promise<Result> {
   let change: Change | undefined;
@@ -157,14 +166,14 @@ async function think(
     if (change.files.length === 0)
       return without({ kind: "nothing to review" }, change);
 
-    const input = { definition, change, head, onClosed };
+    const input = { definition, change, head, onClosed, mask };
     const { end, ...reading } = await proposeFindings(connection, input, meter);
     if (end.kind !== "answered") return without(end, change, reading);
     const { proposals, missing } = end.value;
     const { kept, dropped } = checkProposals(proposals, { kinds, change });
     const findings = await verifyFindings(
       connection,
-      { verifier, change, head, onClosed },
+      { verifier, change, head, onClosed, mask },
       // From here on in this order. The run may reach a limit before the second agent saw all of them.
       kept.toSorted(byRank),
       meter,

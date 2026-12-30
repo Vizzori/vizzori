@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { startMask } from "../../src/finding/clean/keys.ts";
 import { readChange } from "../../src/git/change/change.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import { checkProposals } from "../../src/think/finder/check.ts";
@@ -39,7 +40,13 @@ async function reviewOf(before: Files, after: Files): Promise<FinderInput> {
     signal,
   );
   if (!change.ok) throw new Error(change.reason);
-  return { definition, change: change.change, head, onClosed: () => {} };
+  return {
+    definition,
+    change: change.change,
+    head,
+    onClosed: () => {},
+    mask: startMask(),
+  };
 }
 
 const LINES = Array.from({ length: 30 }, (_, at) => `line${at + 1}();`);

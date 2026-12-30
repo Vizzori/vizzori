@@ -58,9 +58,8 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
             `${name} is a submodule. Its files are in another repository and cannot be read.`,
           );
         case "link": {
-          const target = (await readObject(snapshot, entry, signal)).toString(
-            "utf8",
-          );
+          const content = await readObject(snapshot, entry, signal);
+          const target = reach.mask.hide(content.toString("utf8"));
           return yes(
             `${name} is a symbolic link. It is not followed. Its target:\n${shorten(target, MAX_LINE_LENGTH)}`,
           );
@@ -76,7 +75,8 @@ export function readFileTool(snapshot: Snapshot, reach: Reach): Tool {
             );
           }
           const { from_line: from = 1, to_line: to = Infinity } = input;
-          const shown = showLines(name, content.toString("utf8"), { from, to });
+          const text = reach.mask.hide(content.toString("utf8"));
+          const shown = showLines(name, text, { from, to });
           if (shown.lines !== undefined) reach.onRead({ path, ...shown.lines });
           return shown.answer;
         }

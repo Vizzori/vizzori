@@ -1,3 +1,4 @@
+import type { KeyMask } from "../finding/clean/keys.ts";
 import { showInvisible } from "../finding/untrusted.ts";
 import { askModel, type ModelConnection } from "../model/ask.ts";
 import type { RunMeter, Stop } from "../model/meter.ts";
@@ -23,6 +24,7 @@ export interface Task<T> extends Omit<
   readonly texts: readonly string[];
   readonly tools: readonly Tool[];
   readonly form: AnswerForm<T>;
+  readonly mask: KeyMask;
 }
 
 export type ConversationEnd<T> =
@@ -35,17 +37,16 @@ export type ConversationEnd<T> =
  *
  * All that belongs to the conversation is made here and gone at its end, so reviews that run at the
  * same time share nothing. The text and what the tools read may come from a stranger, so invisible
- * characters are marked on the way to the model. A tool that breaks is an exception: the model must
- * not hear of it as if the code were like that.
+ * characters are marked on the way to the model, and a key that somebody let through is hidden here.
+ * A tool that breaks is an exception: the model must not hear of it as if the code were like that.
  */
 export async function converse<T>(
   connection: ModelConnection,
-  { texts, form, ...task }: Task<T>,
+  { texts, form, mask, ...task }: Task<T>,
   meter: RunMeter,
 ): Promise<ConversationEnd<T>> {
-  const messages: Message[] = [
-    { kind: "task", texts: texts.map(showInvisible) },
-  ];
+  const show = (text: string): string => showInvisible(mask.hideNamed(text));
+  const messages: Message[] = [{ kind: "task", texts: texts.map(show) }];
   let unreadable = 0;
   for (;;) {
     const question = { ...task, answerSchema: form.schema, messages };
@@ -61,7 +62,10 @@ export async function converse<T>(
         return { kind: "stopped", by: meter.stop() ?? "cancelled" };
       messages.push(
         { kind: "answer", answer },
-        { kind: "tool results", results },
+        {
+          kind: "tool results",
+          results: results.map((one) => ({ ...one, text: show(one.text) })),
+        },
       );
       continue;
     }
@@ -124,7 +128,7 @@ async function runTool(
     };
   }
   const { ok, text } = await tool.run(input, signal);
-  return { callId: id, ok, text: showInvisible(text) };
+  return { callId: id, ok, text };
 }
 
 /** What an exception in the middle of a run means for its record. */

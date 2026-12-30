@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { startMask } from "../../src/finding/clean/keys.ts";
 import { openSnapshot } from "../../src/git/snapshot.ts";
 import type { AnswerForm } from "../../src/think/answer-form.ts";
 import { converse, type Task } from "../../src/think/conversation.ts";
@@ -43,6 +44,7 @@ function taskWith(
     texts: [text],
     tools,
     form: ANY_TEXT,
+    mask: startMask(),
   };
 }
 

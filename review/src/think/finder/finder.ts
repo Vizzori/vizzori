@@ -1,3 +1,4 @@
+import type { KeyMask } from "../../finding/clean/keys.ts";
 import type { Change } from "../../git/change/change.ts";
 import type { Snapshot } from "../../git/snapshot.ts";
 import type { ModelConnection } from "../../model/ask.ts";
@@ -18,6 +19,7 @@ export interface FinderInput {
   readonly head: Snapshot;
   /** Hears of each closed file the reviewer wanted to read. */
   readonly onClosed: Reach["onClosed"];
+  readonly mask: KeyMask;
 }
 
 export interface FinderEnd {
@@ -96,12 +98,12 @@ export function toldToFinder(
 /** Asks one reviewer about one change. */
 export async function proposeFindings(
   connection: ModelConnection,
-  { definition, change, head, onClosed }: FinderInput,
+  { definition, change, head, onClosed, mask }: FinderInput,
   meter: RunMeter,
 ): Promise<FinderEnd> {
   const readings: Reading[] = [];
   let stoppedEarly = false;
-  const { text, whole } = showChange(change);
+  const { text, whole } = showChange(change, mask);
   const end = await converse(
     connection,
     {
@@ -115,11 +117,13 @@ export async function proposeFindings(
           closed: change.closed,
           onRead: (reading) => readings.push(reading),
           onClosed,
+          mask,
         }),
         meter,
         () => (stoppedEarly = true),
       ),
       form: FINDINGS_FORM,
+      mask,
     },
     meter,
   );

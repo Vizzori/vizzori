@@ -1,4 +1,5 @@
 import { VERDICTS, type Finding, type Verdict } from "../../finding/finding.ts";
+import type { KeyMask } from "../../finding/clean/keys.ts";
 import type { Change } from "../../git/change/change.ts";
 import type { Snapshot } from "../../git/snapshot.ts";
 import type { ModelConnection } from "../../model/ask.ts";
@@ -16,6 +17,7 @@ export interface VerifierInput {
   readonly change: Change;
   readonly head: Snapshot;
   readonly onClosed: Reach["onClosed"];
+  readonly mask: KeyMask;
 }
 
 /** What the model answers. */
@@ -70,7 +72,7 @@ export function toldToVerifier(verifier: AgentDefinition): readonly unknown[] {
 /** Asks the second agent about one finding, in a conversation of its own. */
 export function verifyFinding(
   connection: ModelConnection,
-  { verifier, change, head, onClosed }: VerifierInput,
+  { verifier, change, head, onClosed, mask }: VerifierInput,
   finding: Finding,
   meter: RunMeter,
 ): Promise<ConversationEnd<Judgement>> {
@@ -83,15 +85,17 @@ export function verifyFinding(
       system: systemText(verifier),
       // The change is the same for every finding, so the provider reads it in full only once.
       texts: [
-        `The change under review:\n\n${showChange(change).text}`,
+        `The change under review:\n\n${showChange(change, mask).text}`,
         `The finding:\n\n${claimOf(finding)}`,
       ],
       tools: readOnlyTools(head, {
         closed: change.closed,
         onRead: () => {},
         onClosed,
+        mask,
       }),
       form: VERDICT_FORM,
+      mask,
     },
     meter,
   );

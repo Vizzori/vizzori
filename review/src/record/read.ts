@@ -40,6 +40,7 @@ export type Told = Pick<
   | "findings"
   | "selection"
   | "missing"
+  | "maskedKeys"
   | "microDollars"
   | "costKnown"
   | "tookMs"
@@ -225,6 +226,7 @@ const TOLD: Check<Told> = atLeast<Told>({
     }),
   ),
   missing: maybe(listOf(MISSING)),
+  maskedKeys: maybe(COUNT),
   microDollars: COUNT,
   costKnown: YES_OR_NO,
   tookMs: COUNT,

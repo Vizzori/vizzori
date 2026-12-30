@@ -195,6 +195,10 @@ and can open none:
 closedPaths: ["config/prod/**", "**/*.secret.json"]
 ```
 
+In every other file, a text that looks like a key, a token or a password is replaced by `[looks like a key]`
+before it goes to a model. The result says how many there were, and never what they were. It is a net and no
+proof: a password of plain words, with no name beside it, goes through.
+
 **Several reviewers.** Each entry under `reviewers` has a name of its own, of small letters, digits and dashes,
 and `uses` says which definition of [`review/reviewers`](review/reviewers) it works by. So the same reviewer
 can work twice, here on two models:

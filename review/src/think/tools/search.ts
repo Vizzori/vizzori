@@ -83,7 +83,7 @@ export function searchTool(snapshot: Snapshot, reach: Reach): Tool {
             .slice(0, MAX_MATCHES)
             .map(
               ({ path, line, text }) =>
-                `${shownPath(path)}:${line}: ${shorten(text.replace(/\r$/, ""), MAX_LINE_LENGTH)}`,
+                `${shownPath(path)}:${line}: ${shorten(reach.mask.hide(text.replace(/\r$/, "")), MAX_LINE_LENGTH)}`,
             );
           if (found.cut || found.matches.length > MAX_MATCHES) {
             lines.push(
