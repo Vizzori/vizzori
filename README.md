@@ -59,7 +59,7 @@ node <this repository>/review/src/cli.ts review --base main --head my-branch
 ```
 
 Each run leaves a record in `~/.local/state/vizzori/runs`: what was read, proposed and dropped, what the
-second agent said about each finding and why, what the reviewer said was missing, and what it cost. A record quotes the code under review, and nothing deletes it by itself.
+second agent said about each finding and why, what the reviewer said was missing, and what it cost. A record quotes the code under review.
 
 **When something was missing.** A reviewer that could not judge something says what it lacked: a file, the
 previous version, what the change is meant to do, something that has to be run. The result names up to five of
@@ -165,7 +165,8 @@ node <this repository>/review/src/cli.ts review publish --pull-request <link> --
 ```
 
 The code is fetched into `~/.local/state/vizzori/code`, as data: nothing is checked out and nothing in it is
-run. The next review of the same pull request writes over its own message, and touches no other comment.
+run. The first time the whole repository comes. That may take 30 minutes; for a large one set
+`VIZZORI_FETCH_MINUTES`. Reviews of one project fetch one after the other. The next review of the same pull request writes over its own message, and touches no other comment.
 
 ## Change how it reviews
 

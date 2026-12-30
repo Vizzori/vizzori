@@ -1,3 +1,4 @@
+import { readFetchLimit } from "../git/remote/outside.ts";
 import { gitProblem } from "../git/version/version.ts";
 import {
   gitOf,
@@ -21,7 +22,9 @@ export async function answerTo(
   const read = readOptions(args);
   if (read.kind === "help") return { code: 0, out: USAGE };
   if (read.kind === "wrong") return misunderstood(read.problem, USAGE);
-  const { folder, cancel } = surroundings;
+  const { folder, cancel, environment } = surroundings;
+  const limit = readFetchLimit(environment);
+  if (!limit.ok) return withoutGit(read.kind, limit.problem);
   const program = gitOf(surroundings);
   // Everything below needs git. An old one fails in the middle, and what it says misleads.
   const problem = await gitProblem({ folder, program }, cancel);

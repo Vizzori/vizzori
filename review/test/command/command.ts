@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,7 +59,10 @@ export function start(
 
 export function emptyFolder(): string {
   const folder = mkdtempSync(join(tmpdir(), "vizzori-command-"));
-  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  // Windows removes no folder a program still runs in, and one that was killed needs a moment to go.
+  onTestFinished(() =>
+    rm(folder, { recursive: true, force: true, maxRetries: 20 }),
+  );
   return folder;
 }
 

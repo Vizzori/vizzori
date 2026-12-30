@@ -1,7 +1,7 @@
 import type { Environment } from "../../access/access.ts";
 import { readHostAccess } from "../../host/address.ts";
 import { runStage, type StageEnd } from "../../stage/stage.ts";
-import { messageOf, type Answer, type Surroundings } from "../answer.ts";
+import { gitOf, messageOf, type Answer, type Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
 import { didNotHappen, orWhyNot, readTools } from "../review/conduct.ts";
 import { MESSAGE_SOURCE, optionsFor } from "./message-source.ts";
@@ -22,6 +22,7 @@ const FOR_EVERY_STEP = [
   "https_proxy",
   "no_proxy",
   "VIZZORI_HOST_URL",
+  "VIZZORI_FETCH_MINUTES",
 ];
 
 interface Step {
@@ -80,8 +81,10 @@ export function reviewPullRequest(
     const access = await run(PUBLISHES, ["publish", target, "--check"], quiet);
     if (access.code !== 0)
       return didNotHappen(`the message cannot be written: ${access.err}`);
+    // It may wait for another fetch, and then fetch itself.
+    const fetches = 2 * gitOf(surroundings).outside.fetchLimitMs;
     const reviewed = await run(
-      REVIEWS,
+      { ...REVIEWS, timeLimitMs: REVIEWS.timeLimitMs + fetches },
       [
         target,
         "--no-message",

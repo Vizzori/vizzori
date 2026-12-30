@@ -2,7 +2,11 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 // oxlint-disable-next-line no-restricted-imports -- It reads certificates and opens no connection.
 import { getCACertificates } from "node:tls";
-import type { Environment } from "../../access/access.ts";
+import type { Environment, ReadVariable } from "../../access/access.ts";
+
+export const FETCH_MINUTES = "VIZZORI_FETCH_MINUTES";
+/** The first time, a whole repository comes. */
+const DEFAULT_MINUTES = 30;
 
 /**
  * How this computer reaches others, as Node.js was told. Git asks the same code host as the rest of
@@ -18,6 +22,18 @@ export interface Outside {
   readonly noProxy: string;
   /** Whether a company has certificates of its own, beside those everybody knows. */
   readonly ownCertificates: boolean;
+  /** So long one fetch may take. */
+  readonly fetchLimitMs: number;
+}
+
+export function readFetchLimit(environment: Environment): ReadVariable<number> {
+  const value = environment[FETCH_MINUTES] || String(DEFAULT_MINUTES);
+  return /^[1-9]\d{0,2}$/.test(value)
+    ? { ok: true, value: Number(value) * 60_000 }
+    : {
+        ok: false,
+        problem: `${FETCH_MINUTES} must be a whole number of minutes, from 1 to 999.`,
+      };
 }
 
 /** The variables are those of Node.js. It passes over the ones of a proxy unless it is told to look. */
@@ -27,7 +43,10 @@ export function readOutside(environment: Environment): Outside {
     looks
       ? environment[name.toLowerCase()] || environment[name] || undefined
       : undefined;
+  const limit = readFetchLimit(environment);
   return {
+    // The command refuses a wrong one before it gets here.
+    fetchLimitMs: limit.ok ? limit.value : DEFAULT_MINUTES * 60_000,
     proxies: { http: read("HTTP_PROXY"), https: read("HTTPS_PROXY") },
     // To Node.js `*.example.com` is what `.example.com` is to git.
     noProxy: (read("NO_PROXY") ?? "").replaceAll("*.", "."),

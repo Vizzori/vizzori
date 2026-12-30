@@ -203,16 +203,35 @@ test("git goes the way Node.js goes", () => {
     proxies: { http: undefined, https: undefined },
     noProxy: "",
     ownCertificates: false,
+    fetchLimitMs: 30 * 60_000,
   });
   expect(
     readOutside({
       ...proxies,
       NODE_USE_ENV_PROXY: "1",
       NODE_EXTRA_CA_CERTS: "company.pem",
+      VIZZORI_FETCH_MINUTES: "240",
     }),
   ).toEqual({
+    fetchLimitMs: 240 * 60_000,
     proxies: { http: "http://proxy:2", https: "http://proxy:1" },
     noProxy: ".example.com,localhost",
     ownCertificates: true,
   });
+});
+
+test("a wrong limit for a fetch is named before anything is asked", async () => {
+  const desk = await pullRequestDesk("GitHub", []);
+
+  const { code, err } = await start(
+    ["review", "--pull-request", desk.host.link],
+    {
+      folder: desk.folder,
+      environment: { ...desk.environment, VIZZORI_FETCH_MINUTES: "soon" },
+    },
+  ).ended;
+
+  expect(code).toBe(1);
+  expect(err).toContain("VIZZORI_FETCH_MINUTES must be");
+  expect(desk.host.asked()).toEqual([]);
 });
