@@ -127,6 +127,16 @@ test.each([
     "reviewers:\n  careful: {}",
     "line 2: reviewers.careful must be one of bugs",
   ],
+  [
+    "a skill, while skills do not work",
+    "reviewers:\n  bugs:\n    skills: [sql]",
+    "line 3: reviewers.bugs.skills must be empty. It comes later and does not work yet, so take the value out",
+  ],
+  [
+    "a ladder, while it does not work",
+    "reviewers:\n  bugs:\n    ladder: [big]",
+    "line 3: reviewers.bugs.ladder must be empty. It comes later and does not work yet, so take the value out",
+  ],
   ["no reviewer", "reviewers: {}", "it names no reviewer"],
   [
     "paths that a repository would open again",

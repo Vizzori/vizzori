@@ -5,11 +5,12 @@ import type { Reviewer } from "../../../reviewer/reviewer.ts";
 import { SETTINGS_FILE } from "../file.ts";
 import { withClosed } from "../merge.ts";
 import { readSettings } from "../read.ts";
+import type { ClosedPathsRead } from "./closed-paths.ts";
 import { NO_WISHES, type Wishes } from "./wishes.ts";
 
 export type SettingsInUse =
   | Usable
-  /** Nobody knows which files are closed, so no review may happen. */
+  /** Nobody knows which files are closed, or what is asked for does not work yet. So no review may happen. */
   | { readonly ok: false; readonly problem: string };
 
 export interface Usable {
@@ -30,7 +31,8 @@ const MOST_VERSIONS = 50;
  * there never were any, those of the release.
  *
  * What the newest file closes counts all the same. When it is not certain what that is, there are no
- * settings: a slip must not open a file that somebody closed.
+ * settings: a slip must not open a file that somebody closed. And there are none when it asks for something
+ * that does not work yet: with older settings nobody would notice that it does nothing.
  */
 export async function lastGoodSettings(
   at: Snapshot,
@@ -40,7 +42,7 @@ export async function lastGoodSettings(
   const newest = await readSettings(at, release, signal);
   if (newest.ok) return { ...newest, mistake: undefined };
   const { problem: mistake, closed } = newest;
-  if (!closed.ok) return { ok: false, problem: notKnown(closed.line, mistake) };
+  if (!closed.ok) return { ok: false, problem: whyNone(closed, mistake) };
   const used = (settings: Pick<Usable, "reviewers" | "wishes">): Usable => ({
     ok: true,
     wishes: settings.wishes,
@@ -60,8 +62,17 @@ export async function lastGoodSettings(
 export const HOW_TO_MEND =
   "Correct it or remove it on the main branch. The review happens again with the next push, or when a person starts vizzori review again.";
 
-const notKnown = (line: number | undefined, mistake: string): string =>
-  `which files are closed cannot be read${line === undefined ? "" : `, in line ${line} of the settings`}. So nothing goes to a model.\n${mistake}`;
+function whyNone(
+  closed: Extract<ClosedPathsRead, { readonly ok: false }>,
+  mistake: string,
+): string {
+  const { line } = closed;
+  const why =
+    "later" in closed
+      ? `line ${line} of the settings gives ${closed.later} a value. That comes later and does not work yet, so take the value out. Until then`
+      : `which files are closed cannot be read${line === undefined ? "" : `, in line ${line} of the settings`}. So`;
+  return `${why} nothing goes to a model.\n${mistake}`;
+}
 
 /** The commits of this branch that changed them, the newest first. */
 async function versionsBefore(

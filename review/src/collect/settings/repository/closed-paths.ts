@@ -15,7 +15,9 @@ import type { Wanted, Written } from "../file.ts";
 export type ClosedPathsRead =
   | { readonly ok: true; readonly paths: readonly string[] }
   /** Nothing for the line when nobody could look into the file. */
-  | { readonly ok: false; readonly line: number | undefined };
+  | { readonly ok: false; readonly line: number | undefined }
+  /** They count for nothing: this field asks for something that does not work yet. */
+  | { readonly ok: false; readonly line: number; readonly later: string };
 
 /** Every field there is, in each place that has some. */
 const TOP: Readonly<Record<keyof Written, true>> = {
@@ -26,15 +28,15 @@ const TOP: Readonly<Record<keyof Written, true>> = {
   closedPaths: true,
   reviewers: true,
 };
-const OF_AN_ENTRY: Readonly<Record<keyof Wanted, true>> = {
+const OF_AN_ENTRY: Readonly<Record<keyof Wanted, true | "later">> = {
   uses: true,
   mode: true,
   model: true,
   paths: true,
   maxFindings: true,
   limits: true,
-  skills: true,
-  ladder: true,
+  skills: "later",
+  ladder: "later",
 };
 const OF_LIMITS: Readonly<Record<keyof WrittenLimits, true>> = {
   usdPerRun: true,
@@ -60,6 +62,14 @@ export function closedPathsIn(
     ok: false,
     line: lineCounter.linePos(at).line,
   });
+  // First, because it is certain what this one means, and what to do about it.
+  const later = laterIn(document);
+  if (later !== undefined)
+    return {
+      ok: false,
+      line: lineCounter.linePos(later.at).line,
+      later: later.field,
+    };
   const unsure = [
     ...[...document.errors, ...document.warnings].map(({ pos: [at] }) => at),
     ...unknownIn(text, document, names),
@@ -89,6 +99,44 @@ export function closedPathsIn(
 
 const startOf = (node: unknown): number | undefined =>
   isNode(node) ? node.range?.[0] : undefined;
+
+/**
+ * The first field with a value that does not work yet. Whoever wrote it relies on it, so a review without it
+ * would not be the one they asked for.
+ */
+function laterIn({
+  contents,
+}: Document.Parsed):
+  { readonly at: number; readonly field: string } | undefined {
+  for (const [reviewers, entries] of fieldsOf(contents)) {
+    if (reviewers.value !== "reviewers") continue;
+    for (const [entry, fields] of fieldsOf(entries))
+      for (const [field, value] of fieldsOf(fields))
+        if (isLater(field.value) && !isEmpty(value))
+          return {
+            at: startOf(field) ?? 0,
+            field: `reviewers.${String(entry.value)}.${String(field.value)}`,
+          };
+  }
+  return undefined;
+}
+
+const fieldsOf = (node: unknown): readonly (readonly [Scalar, unknown])[] =>
+  isMap(node)
+    ? node.items.flatMap(({ key, value }) =>
+        isScalar(key) ? [[key, value] as const] : [],
+      )
+    : [];
+
+const isLater = (name: unknown): boolean =>
+  Object.entries(OF_AN_ENTRY).some(
+    ([field, when]) => when === "later" && field === name,
+  );
+
+const isEmpty = (node: unknown): boolean =>
+  node === null ||
+  (isScalar(node) && node.value === null) ||
+  (isSeq(node) && node.items.length === 0);
 
 /** Where something stands of which nobody knows what it means. */
 function unknownIn(

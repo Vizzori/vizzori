@@ -94,6 +94,21 @@ test.each([
   },
 );
 
+test.each([
+  ["a list", "skills: [sql]", "skills"],
+  ["text", "ladder: big", "ladder"],
+  ["fields", "ladder: { closedPaths: [a] }", "ladder"],
+])(
+  "RULES-REVIEWERS: %s in a field that does not work yet is named, whatever else is wrong",
+  (_name, field, later) => {
+    expect(
+      closedPathsIn(
+        `closedPaths: [b]\nreviewers:\n  bugs:\n    ${field}\nversion: 2\n`,
+      ),
+    ).toEqual({ ok: false, line: 4, later: `reviewers.bugs.${later}` });
+  },
+);
+
 test("RULES-REVIEWERS: a long file does not keep the search busy", () => {
   const before = process.cpuUsage();
 

@@ -299,6 +299,8 @@ reviewers:
 - **A mistake that could open a closed file stops the review.** So does every key that vizzori does not know,
   since it may be a `closedPaths` with a slip in it; a file that is no YAML; and a pattern that cannot be
   understood. No model gets anything then, and the message names the line.
+- **`skills` and `ladder` of a reviewer do not work yet.** They come later. A value in one of them stops the review
+  in the same way, here and in the settings of the service, so that nobody relies on it. Empty, they are fine.
 - **Settings under a slightly wrong name stop the review, too,** since nobody reads what they close. The folder
   `.vizzori/` is ours, and nothing but `review.yaml` may lie in it. The same holds for a file such as `.vizzori.yaml`
   or `vizzori/review.yaml`. The message names the file and the name it should have. A `review.yaml` anywhere else is yours.

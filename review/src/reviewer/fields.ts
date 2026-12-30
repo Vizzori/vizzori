@@ -75,7 +75,7 @@ type Empty = null | readonly never[];
 
 /** A field that has its place and no meaning yet. A value would be ignored, so it is refused. */
 export const NOT_YET: Check<Empty | undefined> = maybe({
-  called: "empty: nothing works with it yet",
+  called: "empty. It comes later and does not work yet, so take the value out",
   holds: (value): value is Empty =>
     value === null || (Array.isArray(value) && value.length === 0),
 });

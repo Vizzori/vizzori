@@ -46,7 +46,7 @@ export type NotCollected =
   /** Somebody pushed in the meantime, each time it was read, or git still has the head before. */
   | { readonly kind: "head gone" }
   | { readonly kind: "no code"; readonly detail: string }
-  /** It is not known which files are closed. */
+  /** It is not known which files are closed, or the settings ask for something that does not work yet. */
   | { readonly kind: "no settings"; readonly problem: string };
 
 export interface Around {

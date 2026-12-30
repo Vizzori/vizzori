@@ -219,6 +219,41 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(message).toContain("**Changed the check.**");
   });
 
+  test.each([
+    ["skills", "maxFindings: 2\n    skills: [sql]", 4],
+    ["ladder", "maxFindings: 2\n    ladder: { first: strong }", 4],
+    // The value above it is named first, and alone it would stop nothing.
+    ["skills", "maxFindings: many\n    skills: [sql]", 4],
+  ])(
+    "RULES-REVIEWERS: a value in %s stops the review, because it does not work yet (%j)",
+    async (field, fields, line) => {
+      const desk = await pullRequestDesk(name, [], divides(bugs("mode: on")));
+      onMain(desk, bugs(fields));
+
+      const { code, err } = await desk.review();
+
+      expect(code).toBe(1);
+      expect(err).toContain("The review did not happen: ");
+      const message = unbroken(onlySaid(desk));
+      expect(message).toContain("**vizzori: the review did not happen.**");
+      for (const text of [message, err])
+        expect(text).toContain(
+          `line ${line} of the settings gives reviewers.bugs.${field} a value. That comes later and does not work yet, so take the value out.`,
+        );
+    },
+  );
+
+  test("RULES-REVIEWERS: skills and a ladder without a value stop nothing", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      found,
+      divides(bugs("skills: []\n    ladder:")),
+    );
+
+    expect((await desk.review()).code).toBe(0);
+    expect(desk.message()).not.toContain("cannot be read");
+  });
+
   test("RULES-REVIEWERS: a slip does not turn on a reviewer that was off", async () => {
     const desk = await pullRequestDesk(name, [], divides(bugs("mode: off")));
     onMain(desk, bugs("mode: of"));
