@@ -481,6 +481,54 @@ test("ARCH-CORE-ENGINE: after three losses the place in the list does not go bac
   expect(endIn(journal)).toBe("ok");
 });
 
+const RESTARTED = {
+  status: "lost",
+  by: "a restart",
+  microDollars: 0,
+} as const;
+const THREE_RESTARTS = [RESTARTED, RESTARTED, RESTARTED];
+
+test.each<[string, string, Readonly<Record<string, readonly Outcome[]>>]>([
+  [
+    "after another loss in the same try",
+    "look.b",
+    {
+      "look.b": [
+        { status: "lost", microDollars: 0 },
+        NO_ANSWER,
+        ...THREE_RESTARTS,
+        ok(),
+      ],
+      tell: [NO_ANSWER, NO_ANSWER, ok()],
+    },
+  ],
+  [
+    "a program that has new work in the next try",
+    "count",
+    {
+      "look.b": [NO_ANSWER, NO_ANSWER, ok()],
+      count: [...THREE_RESTARTS, ok({ microDollars: 0 })],
+    },
+  ],
+  [
+    "what is always done",
+    "tell",
+    {
+      "look.b": [NO_ANSWER, NO_ANSWER, ok()],
+      tell: [...THREE_RESTARTS, ok({ microDollars: 0 })],
+    },
+  ],
+])(
+  "ARCH-CORE-RESTART: three restarts in a row are final for a run: %s",
+  (_, branch, ends) => {
+    const journal = counting(ends);
+    expect(journal.some(({ kind }) => kind === "another try")).toBe(true);
+    const runs = runsIn(journal).filter((run) => run.startsWith(branch));
+    expect(runs.at(-1)).toBe(`${branch}/${(ends[branch]?.length ?? 0) - 1}`);
+    expect(endIn(journal)).toMatch(/partial|failed/);
+  },
+);
+
 test("CORE-TASK: a pause that somebody asked for is not answered with a repeat at once, but with another try", () => {
   const paused = { status: "failed", cause: "pause", microDollars: 0 } as const;
   const journal = counting({ "look.b": [paused, ok()] });
