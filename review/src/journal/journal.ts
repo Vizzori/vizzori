@@ -1,11 +1,12 @@
 import { stopIn } from "../flow/engine/reading.ts";
 import type { Entry, Origin, Stopped, Terms } from "../flow/journal.ts";
-import type { Stamp, Written } from "../flow/written.ts";
+import type { Span, Stamp, Written } from "../flow/written.ts";
 import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
 import {
   addEntries,
   checked,
   clockOf,
+  ledSince,
   readEntries,
   spentToday,
 } from "./kept.ts";
@@ -18,6 +19,8 @@ export interface Task {
   readonly name: string;
   /** As they were when the task was opened. */
   readonly entries: readonly Written[];
+  /** When a core led since it began, the oldest first. */
+  readonly led: readonly Span[];
   /** When they were read, by the same clock as their own times, and by which core. */
   readonly now: Stamp;
   /** Adds to its journal, and waits as long as the database does not answer. Gives the tag it has there. */
@@ -100,6 +103,7 @@ export function journalOf(shift: Shift): Journal {
     const task: Task = {
       name,
       entries,
+      led: await ledSince(database, number),
       now: { at: await clockOf(database), core },
       write: async (more) => {
         const tag = await shift.do((own, row) =>

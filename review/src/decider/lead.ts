@@ -124,7 +124,7 @@ export function lead(all: Work, begun: Begun): Led {
     const told = {
       name,
       order,
-      // The time it had with the core before this one is gone.
+      // The time it had with the cores before this one is gone.
       timeMs: order ? limit.timeMs : limit.timeMs - clock.workedMs(run),
       halt: halt.signal,
       haltedAs: () => as,

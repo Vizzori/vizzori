@@ -40,6 +40,8 @@ export interface Place {
   readonly address: Key;
   /** Between two tries, while there is something to wait for. */
   readonly pauseMs: number;
+  /** So often the core shows in the database that it still leads. */
+  readonly signMs?: number;
   /** Ends every wait. */
   readonly signal: AbortSignal;
   /**
@@ -67,6 +69,9 @@ const WRITES = 7_301_003;
  */
 const READS_AT_MOST = 5;
 
+/** When a core dies, at most so much of the time it led is not counted for what worked then. */
+const SIGN_MS = 5_000;
+
 const NUMBERED = objectOf({ number: WHOLE_NUMBER });
 const CORE = objectOf({ core: TEXT });
 
@@ -90,6 +95,10 @@ export async function beginShift(place: Place): Promise<Shift> {
             WRITES,
           ]);
           await stillNewest(database, core);
+          await database.ask(
+            "update core.shifts set seen = clock_timestamp() where number = $1",
+            [row.number],
+          );
           return work(database, row);
         });
       } catch (error) {
@@ -135,11 +144,25 @@ export async function beginShift(place: Place): Promise<Shift> {
   };
   watch(database);
 
+  let sign: NodeJS.Timeout | undefined;
+  /** One after another, so that a database that is away does not find a row of them. */
+  const showSign = (): void => {
+    if (ending) return;
+    sign = setTimeout(() => {
+      // Every task that the shift does is a sign. What went wrong is heard as in `watch`.
+      inTurn(async () => {}).then(showSign, () => {});
+    }, place.signMs ?? SIGN_MS);
+    // Not a reason to keep the process alive.
+    sign.unref();
+  };
+  showSign();
+
   return {
     do: inTurn,
     leads: leads.signal,
     end: async () => {
       ending = true;
+      clearTimeout(sign);
       await before;
       await database.close();
     },

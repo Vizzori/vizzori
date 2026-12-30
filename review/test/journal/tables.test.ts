@@ -134,6 +134,7 @@ const WRITES_ELSEWHERE = [
   "truncate core.entries",
   "update core.tasks set subject = 'other'",
   "delete from core.shifts",
+  "update core.shifts set core = 'other'",
   "delete from core.people",
   "update core.people set id = 'p-1'",
   "alter table core.entries disable trigger all",

@@ -52,13 +52,18 @@ interface Core {
 }
 
 /** A core that can lead. It is gone when the test is over. */
-async function coreOn(address: Key, pauseMs = 20): Promise<Core> {
+async function coreOn(
+  address: Key,
+  pauseMs = 20,
+  signMs = 60_000,
+): Promise<Core> {
   const waited: string[] = [];
   const causes: (string | undefined)[] = [];
   const gone = new AbortController();
   const shift = await beginShift({
     address,
     pauseMs,
+    signMs,
     signal: gone.signal,
     hear: (what, cause) => {
       if (waited.at(-1) !== what) waited.push(what);
@@ -287,6 +292,26 @@ describe.skipIf(NO_POSTGRES)("fields of their own", () => {
     expect(open.now.at).toBeGreaterThanOrEqual(planned.at);
     expect(open.now.at - planned.at).toBeLessThan(10_000);
     expect([begun.core, planned.core]).toEqual([open.now.core, open.now.core]);
+  });
+
+  test("ARCH-CORE-JOURNAL: how long a core led is known, also when it wrote nothing before it died", async () => {
+    const { core } = await makeDatabase();
+    const first = await coreOn(core, 20, 20);
+    const task = await first.journal.begin(WORK, PLAYED_TERMS);
+    await task.write([PLANNED]);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await first.shift.end();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const [open] = await (await coreOn(core)).journal.open();
+    const [before, now, ...more] = open?.led ?? [];
+    const [, planned] = open?.entries ?? [];
+    if (!before || !now || !planned) throw new Error("two cores have led");
+    expect(more).toEqual([]);
+    expect(before.from).toBeLessThan(planned.at);
+    expect(before.to - planned.at).toBeGreaterThanOrEqual(250);
+    // Nobody led for a while.
+    expect(now.from - before.to).toBeGreaterThanOrEqual(190);
+    expect(now.to).toBeLessThanOrEqual(open?.now.at ?? 0);
   });
 
   test("ARCH-CORE-JOURNAL: the first entry says where the work is, what began it, who asked and whose money it is", async () => {

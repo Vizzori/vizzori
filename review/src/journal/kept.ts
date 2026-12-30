@@ -1,7 +1,7 @@
 import { countedIn } from "../flow/engine/money.ts";
 import { termsOf } from "../flow/engine/reading.ts";
 import type { Entry, Origin } from "../flow/journal.ts";
-import type { Written } from "../flow/written.ts";
+import type { Span, Written } from "../flow/written.ts";
 import { objectOf, TEXT, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
 import {
   ENTRY,
@@ -28,6 +28,7 @@ const ANYTHING: Check<unknown> = {
   holds: (value): value is unknown => value !== undefined,
 };
 const NOW = objectOf({ at: TIME });
+const LED = objectOf<Span>({ from: TIME, to: TIME });
 const ROW = objectOf({
   number: WHOLE_NUMBER,
   form: WHOLE_NUMBER,
@@ -48,6 +49,21 @@ export const clockOf = (database: Database): Promise<number> =>
 async function timeOf(database: Database, time: string): Promise<number> {
   const [row] = await database.ask(`select ${millisecondsOf(time)} as at`);
   return checked(row, NOW).at;
+}
+
+/** When each core led since this task began. One that lost its connection for a while led all the time. */
+export async function ledSince(
+  database: Database,
+  task: number,
+): Promise<readonly Span[]> {
+  const rows = await database.ask(
+    `select ${millisecondsOf("min(at)")} as from, ${millisecondsOf("max(seen)")} as to
+     from core.shifts
+     where number >= (select min(shift) from core.entries where task = $1)
+     group by core order by min(number)`,
+    [task],
+  );
+  return rows.map((row) => checked(row, LED));
 }
 
 /** One task that cannot be read is no reason to stop the others, so it is an answer and no error. */

@@ -36,14 +36,16 @@ const TERMS: Terms = { ...PLAYED_TERMS, pausesMs: [1, 1] };
 const asRead = (
   entries: readonly Entry[],
   ago: (entry: Entry) => number = () => 0,
-  core = "second",
+  /** So long ago the core before this one was seen for the last time. Without it, it was this one. */
+  died = 0,
 ): Begun => ({
   entries: entries.map((entry) => ({
     entry,
     at: 1e12 - ago(entry),
-    core,
+    core: died > 0 ? "first" : "second",
     tag: "tag",
   })),
+  led: [{ from: 1e12 - Math.max(...entries.map(ago)), to: 1e12 - died }],
   now: { at: 1e12, core: "second" },
 });
 
@@ -60,7 +62,7 @@ function reviewOf(
   {
     begun = begunBy(told, TERMS),
     at = () => 0,
-    core = "second",
+    died = 0,
     unlike = () => undefined,
     onWrite = () => {},
     outlived = false,
@@ -77,8 +79,8 @@ function reviewOf(
     begun?: readonly Entry[];
     /** How long ago each of them was written. */
     at?: (entry: Entry) => number;
-    /** In which they were written. This one is the second. */
-    core?: string;
+    /** How long ago the core that wrote them was gone, when it was not this one. */
+    died?: number;
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
     /** What the core calls in place of the door itself. */
@@ -127,7 +129,7 @@ function reviewOf(
       graceMs,
       answerMs: 20,
     },
-    asRead(begun, at, core),
+    asRead(begun, at, died),
   );
   return { led, door, calls, log, alive };
 }
@@ -239,16 +241,15 @@ test("ARCH-CORE-MONEY: when the time of a task was used up before a restart, no 
 
 test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of its time, without the time nobody led", async () => {
   const told = CASES["all-well"];
-  // Of its ten minutes it worked nearly all. After that nothing led for a day.
+  // Of its ten minutes it worked nearly all, long after the last entry. After that nothing led for a day.
   const day = 86_400_000;
   const begunAt = (ms: number) =>
     reviewOf(told, {
       begun: halfway(),
       outlived: true,
       unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
-      at: (entry) =>
-        entry.kind === "ended" && entry.run.item ? day : day + ms,
-      core: "first",
+      at: (entry) => day + ms + (entry.kind === "planned" ? 0 : 5),
+      died: day,
     });
   const nearlyOver = begunAt(599_900);
   const journal = await nearlyOver.led.ended;
@@ -260,6 +261,32 @@ test("ARCH-CORE-RESTART: a run that outlived the core has only what is left of i
   expect(ofNaming(hasTime.log)).toEqual(["start look.naming/1"]);
   hasTime.led.stop(ANN);
   await hasTime.led.ended;
+});
+
+test("ARCH-CORE-MONEY: the time a task worked under a core that died counts, also when that one wrote nothing more", async () => {
+  const told = CASES["all-well"];
+  const hour = 3_600_000;
+  const look = { microDollars: 500_000, timeMs: 2 * hour };
+  const limits = { ...TERMS.limits, look };
+  const terms = { ...TERMS, timeMs: hour, limits };
+  const whole = playCase(told, { terms }).journal;
+  const at = whole.findIndex(
+    (entry) => entry.kind === "planned" && nameOf(entry.run) === "sort/1",
+  );
+  const task = reviewOf(told, {
+    // Both reviewers began, and only one has ended.
+    begun: whole.slice(0, at - 1),
+    outlived: true,
+    unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+    // Away for a day, after 50 milliseconds less than its hour.
+    at: () => 24 * hour + hour - 50,
+    died: 24 * hour,
+  });
+  await expect.poll(() => task.log).toContain("out of time");
+  expect(contentsOf(await task.led.ended).gaps).toContainEqual({
+    branch: "look.naming",
+    why: "limit: task-time",
+  });
 });
 
 test("CORE-TASK: the pause before another try goes on after a restart, and does not begin anew", async () => {
