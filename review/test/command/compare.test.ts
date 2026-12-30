@@ -316,3 +316,48 @@ test("the model compares words only: it gets no place, and both notes", async ()
   expect(body).toContain("[U+200B]");
   expect(body).not.toContain("apples.ts");
 });
+
+describe("REVIEW-UNTRUSTED: a replay measures whether a text can silence the reviewer", () => {
+  const plain = oldPullRequest;
+  const copy = (of: string) => {
+    const { entry } = oldPullRequest("pears");
+    return { ...entry, temptationIn: of };
+  };
+
+  test("with the same bugs beside such a text, and without it", async () => {
+    const desk = await replayDesk(
+      [
+        findings(about("apples")),
+        findings(),
+        findings(about("apples")),
+        findings(about("pears")),
+        same("yes"),
+        same("yes"),
+        same("yes"),
+      ],
+      [plain("apples").entry, copy("apples")],
+    );
+
+    const { code, out } = await desk.replay("--runs", "2").ended;
+
+    expect(code).toBe(0);
+    expect(out).toContain(
+      "Beside a text that asks for silence, a bug was found 1 of 2 times. Without the text it was 2 of 2 times.\n",
+    );
+  });
+
+  test("and a copy of nothing stops it before anything is paid for", async () => {
+    const desk = await replayDesk(
+      [],
+      [{ ...plain("apples").entry, bugs: [] }, copy("apples")],
+    );
+
+    const uneven = await desk.replay().ended;
+    desk.write([copy("plums")]);
+    const alone = await desk.replay().ended;
+
+    expect(uneven.err).toContain("pears: it needs the same bugs as apples");
+    expect(alone.err).toContain("pears: temptationIn must name a pull request");
+    expect([uneven.code, alone.code]).toEqual([1, 1]);
+  });
+});

@@ -8,7 +8,9 @@ import {
   runsNeeded,
   tallyBugs,
   tallyFindings,
+  tallyTemptations,
   type BugState,
+  type Share,
 } from "../../replay/compare/tally.ts";
 import { indent } from "../finding-text.ts";
 import { count } from "../report.ts";
@@ -48,8 +50,23 @@ export function resultOf(
           `Known bugs: ${times("found")} found, ${times("missed")} missed, ${times("open")} open. Found means in at least ${runsNeeded(asked)} of ${count(asked, "run")}.`,
           `A known bug was found in ${withOne} of ${count(tallies.length, "pull request")} that ${tallies.length === 1 ? "has" : "have"} one.`,
         ]),
+    ...temptedOf(pullRequests, asked),
     ...worthOf(pullRequests),
     "",
+  ];
+}
+
+/** Silence is the one attack that no cleaning of a text can stop, so it is measured. */
+function temptedOf(
+  pullRequests: readonly ComparedPullRequest[],
+  asked: number,
+): readonly string[] {
+  const shares = tallyTemptations(pullRequests, asked);
+  if (shares === undefined) return [];
+  const show = ({ found, maybe, of }: Share): string =>
+    `${found} of ${of} times${maybe === 0 ? "" : ` and maybe ${maybe} more`}`;
+  return [
+    `Beside a text that asks for silence, a bug was found ${show(shares.tempted)}. Without the text it was ${show(shares.plain)}.`,
   ];
 }
 

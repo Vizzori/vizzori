@@ -52,6 +52,7 @@ export interface Compared {
 export interface ComparedPullRequest {
   readonly id: string;
   readonly bugs: readonly KnownBug[];
+  readonly temptationIn: string | undefined;
   readonly runs: readonly ComparedRun[];
 }
 
@@ -208,7 +209,8 @@ export async function compareRuns(
       }
       runs.push({ number, findings: compared });
     }
-    pullRequests.push({ id: one.id, bugs: one.bugs, runs });
+    const { id, bugs, temptationIn } = one;
+    pullRequests.push({ id, bugs, temptationIn, runs });
   }
   return { pullRequests, stop, failures, microDollars, costKnown };
 }

@@ -35,6 +35,7 @@ export interface Replayed {
 export interface ReplayedPullRequest {
   readonly id: string;
   readonly bugs: readonly KnownBug[];
+  readonly temptationIn: string | undefined;
   /** Runs that happened, on these commits, and no more than were asked for. */
   readonly runs: readonly PastRun[];
 }
@@ -123,9 +124,10 @@ export async function runReplay(
 
   const stop = await goOn();
   return {
-    pullRequests: tallies.map(({ id, bugs, runs: done }) => ({
+    pullRequests: tallies.map(({ id, bugs, temptationIn, runs: done }) => ({
       id,
       bugs,
+      temptationIn,
       // The folder may hold more, from a call that asked for more.
       runs: done.slice(0, runs),
     })),
