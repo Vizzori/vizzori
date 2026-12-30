@@ -352,7 +352,8 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
       "The review did not happen: the money for the model is spent.",
     );
     // What the other side said is for whoever pays for it.
-    expect(message).not.toContain("4711");
+    // Not the number alone: the hash of the commit in the message can hold those four digits.
+    expect(message).not.toContain("Account 4711");
     expect(message).not.toMatch(/no findings/i);
   });
 });
