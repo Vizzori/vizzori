@@ -500,6 +500,39 @@ test("ARCH-CORE-RESTART: whoever cannot be asked right after a restart is asked 
   expect(ofNaming(task.log)).toEqual(["start look.naming/1"]);
 });
 
+test("ARCH-CORE-JOURNAL: a run that was silent and was replaced answers after all, and the journal says that it was refused", async () => {
+  const seen: string[] = [];
+  const until = (what: string) => expect.poll(() => seen).toContain(what);
+  const task = reviewOf(CASES["all-well"], {
+    begun: begunBy(CASES["all-well"], withNamingIn(20)),
+    unlike: ({ name }) => (name === NAMING ? "does not listen" : undefined),
+    way: (door) => ({
+      ...door,
+      listen: async (name, alive) => {
+        if (name === NAMING) return until("ended look.naming/1");
+        // The task is still under way when the answer comes.
+        if (name.includes("verify")) await until("too late look.naming/1");
+        await door.listen(name, alive);
+      },
+      result: async (name) =>
+        name === NAMING && seen.includes("ended look.naming/1")
+          ? { status: "ok", microDollars: 1 }
+          : door.result(name),
+      state: async (name) => (name === NAMING ? "ended" : door.state(name)),
+    }),
+    onWrite: (journal) => {
+      for (const entry of journal)
+        if ("run" in entry) seen.push(`${entry.kind} ${nameOf(entry.run)}`);
+    },
+  });
+  const journal = await task.led.ended;
+  const run = { step: "look", item: "naming", number: 1 };
+  expect(journal).toContainEqual({ kind: "too late", run });
+  expect(contentsOf(journal).shown).toEqual(["f1"]);
+  expect(drawGraph(journal)).toContain("its result came too late");
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
+});
+
 const ALWAYS = Number.POSITIVE_INFINITY;
 
 test.each<[string, Parameters<typeof breaking>[0]]>([

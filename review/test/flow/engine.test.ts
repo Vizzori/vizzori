@@ -299,7 +299,7 @@ test("ARCH-CORE-JOURNAL: a late answer is refused, and the journal says so", () 
     because: "restart",
   });
 
-  const late = { kind: "ended", run, outcome: ok() } as const;
+  const late = { kind: "late", run } as const;
   expect(next(flow, journal, late)).toEqual([{ kind: "too late", run }]);
   journal.push({ kind: "too late", run });
   expect(next(flow, journal, late)).toEqual([]);

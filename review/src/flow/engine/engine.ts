@@ -17,6 +17,8 @@ import {
 /** Something the core hears from outside. */
 export type Happened =
   | { readonly kind: "ended"; readonly run: Run; readonly outcome: Outcome }
+  /** A run that was given up answered after all. */
+  | { readonly kind: "late"; readonly run: Run }
   | { readonly kind: "stop"; readonly stopped: Stopped };
 
 /**
@@ -68,16 +70,19 @@ function hear(
     return journal.some(({ kind }) => kind === "stopped" || kind === "closed")
       ? undefined
       : { kind: "stopped", stopped: happened.stopped };
-  const { run, outcome } = happened;
+  const { run } = happened;
   const name = nameOf(run);
-  if (underWay(journal).some((one) => nameOf(one) === name))
-    return { kind: "ended", run, outcome };
-  const late =
-    endOf(run, journal)?.status === "lost" &&
-    !journal.some(
-      (entry) => entry.kind === "too late" && nameOf(entry.run) === name,
-    );
-  return late ? { kind: "too late", run } : undefined;
+  const works = underWay(journal).some((one) => nameOf(one) === name);
+  if (happened.kind === "ended")
+    return works
+      ? { kind: "ended", run, outcome: happened.outcome }
+      : undefined;
+  const said = journal.some(
+    (entry) => entry.kind === "too late" && nameOf(entry.run) === name,
+  );
+  return works || said || endOf(run, journal) === undefined
+    ? undefined
+    : { kind: "too late", run };
 }
 
 type StepEnd = "ok" | "partial" | "failed";
