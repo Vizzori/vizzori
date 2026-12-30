@@ -47,3 +47,21 @@ test("REVIEW-LIMITS: a pass that closes while a finding is verified ends the rep
   expect(out).toContain("1 of 2 runs happened.");
   expect(desk.run.requests()).toHaveLength(1);
 });
+
+test("REVIEW-MISSING: a replay says in how many runs the reviewer lacked something, and what", async () => {
+  const missing = [{ why: "Nobody says why.", path: null, what: "intent" }];
+  const lacking = {
+    kind: "answer",
+    parts: [{ text: JSON.stringify({ findings: [], missing }) }],
+  } as const;
+  const desk = await replayDesk(
+    [lacking, findings()],
+    [oldPullRequest("apples").entry],
+  );
+
+  const { out } = await desk.replay("--runs", "2").ended;
+
+  expect(out).toContain(
+    "In 1 of 2 runs the reviewer lacked something: 1 intent.\n",
+  );
+});

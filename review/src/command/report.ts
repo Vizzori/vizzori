@@ -5,7 +5,7 @@ import type { Stop } from "../model/meter.ts";
 import type { Pause } from "../pause/pause.ts";
 import type { Earlier, News } from "../publish/memory/shown.ts";
 import type { Told } from "../record/read.ts";
-import { whyNotVerified, type Outcome, type WhyNot } from "../record/record.ts";
+import { whyNotVerified, type WhyNot } from "../record/record.ts";
 import {
   indent,
   showEarlier,
@@ -13,6 +13,7 @@ import {
   showMissing,
   type Paragraph,
 } from "./finding-text.ts";
+import { REASONS, whyFailed } from "./review/why-failed.ts";
 
 /**
  * What a person reads about a run. Every number and every label comes from the record. Text of a
@@ -124,6 +125,10 @@ function headline(record: Told, others: boolean): string {
   const all = files.changed.length + files.leftOut.length + closed.length;
   const what = others ? "new finding" : "finding";
   const read = `read ${files.read.length} of ${all} files.`;
+  // What stands above each message is not read any more when it matters. The list below says the rest.
+  const lackedMuch =
+    files.stoppedEarly !== true &&
+    missing.some(({ what }) => shown === 0 || what === "file");
   return [
     ...(shown === 0
       ? [`No ${what}s, ${read}`]
@@ -132,7 +137,7 @@ function headline(record: Told, others: boolean): string {
           `A second agent read the code and confirmed ${shown === 1 ? "it" : "each of them"}.`,
         ]),
     ...(files.stoppedEarly === true ? [STOPPED_EARLY] : []),
-    ...(missing.length === 0 ? [] : [LACKED]),
+    ...(lackedMuch ? [LACKED] : []),
     ...whatWasLeftOut(record),
     // Right below: a change nobody finished looking at must not pass for a clean one.
     ...tally(
@@ -339,15 +344,6 @@ function reasonWithoutDetail(why: WhyNot, record: Told): string {
     : REASONS[why.reason];
 }
 
-type Failed = Extract<Outcome, { readonly kind: "failed" }>;
-
-export function whyFailed({
-  reason,
-  detail,
-}: Pick<Failed, "reason" | "detail">): string {
-  return detail === "" ? REASONS[reason] : `${REASONS[reason]}\n${detail}`;
-}
-
 function stopped(by: Stop, { settings: { limits } }: Told): string {
   switch (by) {
     case "cancelled":
@@ -360,21 +356,6 @@ function stopped(by: Stop, { settings: { limits } }: Told): string {
       return `reached its limit of $${dollars(limits.microDollars, 2)}.`;
   }
 }
-
-const REASONS: Readonly<Record<Failed["reason"], string>> = {
-  "no answer": "the model did not answer.",
-  "asked too often": "the model gets too many requests.",
-  "budget spent": "the money for the model is spent.",
-  "pass closed": "the other side did not accept the token.",
-  "request refused": "the other side refused the request.",
-  "model refused": "the model refused to answer. No other model was asked.",
-  "answer cut": "the answer of the model was too long and has no end.",
-  "answer unreadable": "the answer of the model cannot be read.",
-  "no price": "the price of the model is not known.",
-  "no common commit": "the two sides have no commit in common.",
-  "too large": "the change is too large to read.",
-  "something broke": "something broke on the way.",
-};
 
 /** For a person who waits for the command. */
 export const aboutPause = ({ asks, until }: Pause): string =>

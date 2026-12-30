@@ -11,7 +11,8 @@ import {
   type BugState,
 } from "../../replay/compare/tally.ts";
 import { indent } from "../finding-text.ts";
-import { count, whyFailed } from "../report.ts";
+import { count } from "../report.ts";
+import { whyFailed } from "../review/why-failed.ts";
 
 /** One line for each known bug of a pull request. */
 export function bugLinesOf(

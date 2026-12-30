@@ -83,6 +83,10 @@ not make it sound certain. When you find no defect, answer with an empty list.
 When you cannot judge something with what you have, say in "missing" what you lack. Look with your tools
 first, and name only what they cannot give you. Say what you need and why, not who should get it or how:
 that is decided elsewhere. When you had all you needed, leave that list empty.
+
+You get no description of the change, and nothing can be run. That is always so, so do not name it as
+missing by itself. Name "intent" or "run" only when a particular line looks wrong and only that would
+settle it, and say which line.
 `.trim();
 
 function systemText({ task }: ReviewerDefinition): string {
