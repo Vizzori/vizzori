@@ -85,7 +85,9 @@ node <this repository>/review/src/cli.ts review clean --days 30
 ```
 
 Let a scheduler run it every night where vizzori works for others, with the same home folder or `XDG_STATE_HOME`. It
-also packs the code that stays, and leaves alone what was fetched in the last two hours. It does not touch a record
+also packs the code that stays and removes commits that were pushed over, such as one with a key in it. For that it
+needs room for a second copy of one project. It leaves alone the code of a project that was fetched in the last two
+hours, and says of how many. It does not touch a record
 in a folder you named with `--record`, nor the results of a replay.
 
 **When something was missing.** A reviewer that could not judge something says what it lacked: a file, the
@@ -235,7 +237,8 @@ node <this repository>/review/src/cli.ts review publish --pull-request <link> --
 
 The code is fetched into `~/.local/state/vizzori/code`, as data: nothing is checked out and nothing in it is
 run. The first time the whole repository comes. That may take 30 minutes; for a large one set
-`VIZZORI_FETCH_MINUTES`. Reviews of one project fetch one after the other. The next review of the same pull request writes over its own message, and touches no other comment.
+`VIZZORI_FETCH_MINUTES`. Reviews of one project fetch one after the other. One that was killed
+holds the next one up for at most a minute, and its git, should it still run, can no longer change what others read. The next review of the same pull request writes over its own message, and touches no other comment.
 
 ## Change how it reviews
 

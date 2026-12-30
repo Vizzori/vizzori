@@ -37,6 +37,7 @@ export async function cleanUp(
   const runs = join(state, "runs");
   const records = await tryTo(runs, () => deleteRecords(runs, before));
   let projects = 0;
+  let inUse = 0;
   const code = join(state, "code");
   for (const name of (await tryTo(code, () => foldersIn(code))) ?? []) {
     if (cancel.aborted) break;
@@ -46,8 +47,13 @@ export async function cleanUp(
       cleanFetched(where, before, cancel),
     );
     if (cleaned === "deleted") projects += 1;
+    if (cleaned === "in use") inUse += 1;
   }
-  const out = `Deleted ${count(records ?? 0, "record")} and the code of ${count(projects, "project")}, older than ${count(days, "day")}, in ${state}\n`;
+  const left =
+    inUse === 0
+      ? ""
+      : `Left alone the code of ${count(inUse, "project")}, because a review may be reading it\n`;
+  const out = `Deleted ${count(records ?? 0, "record")} and the code of ${count(projects, "project")}, older than ${count(days, "day")}, in ${state}\n${left}`;
   return problems.length === 0
     ? { code: 0, out }
     : { code: 1, out, err: `Not all is clean: ${problems.join("\n")}\n` };

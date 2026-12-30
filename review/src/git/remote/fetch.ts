@@ -1,9 +1,10 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { Key } from "../../access/access.ts";
-import { alone, removeLeftLocks } from "../kept/lock.ts";
+import { alone, type IsOurs } from "../kept/lock.ts";
 import { markFetched } from "../kept/marks.ts";
-import { runGit, type GitProgram } from "../process.ts";
+import { atBench, readNames, takeIn, type GitIn } from "../kept/store.ts";
+import { GitFailure, runGit, type GitProgram } from "../process.ts";
 import { endedOf } from "../snapshot.ts";
 import { FETCH_MINUTES, wayTo } from "./outside.ts";
 
@@ -27,8 +28,8 @@ export type Names = readonly (readonly [string, string])[];
  * Brings commits into a bare repository of our own, which is made when it is not there. Nothing is
  * checked out, and nothing of what comes is run: no hook, no filter, no submodule.
  *
- * One at a time for each folder. Reviews of one project may start together, and git refuses the
- * second one that writes the same file.
+ * One at a time for each folder. Reviews of one project may start together, and the second one needs
+ * little of what the first one brings.
  */
 export async function fetchInto(
   place: FetchPlace,
@@ -40,8 +41,8 @@ export async function fetchInto(
   const { fetchLimitMs } = program.outside;
   // Code of a repository that may be private. It is for the person who ran the review.
   await mkdir(dirname(folder), { recursive: true, mode: 0o700 });
-  const done = await alone(folder, fetchLimitMs, signal, () =>
-    fetchAlone(place, remote, names, signal),
+  const done = await alone(folder, fetchLimitMs, signal, (isOurs) =>
+    fetchAlone({ ...place, isOurs }, remote, names, signal),
   );
   return done.held
     ? done.value
@@ -52,61 +53,67 @@ export async function fetchInto(
 }
 
 async function fetchAlone(
-  { folder, program }: FetchPlace,
+  { folder, program, isOurs }: FetchPlace & { readonly isOurs: IsOurs },
   { url, key }: Remote,
   names: Names,
   signal: AbortSignal,
 ): Promise<Fetched> {
   const { noProxy, fetchLimitMs } = program.outside;
+  const failed = (detail: string): Fetched => ({
+    ok: false,
+    detail: key.hideIn(detail),
+  });
   await mkdir(folder, { recursive: true, mode: 0o700 });
-  await removeLeftLocks(folder);
-  const calls = [
-    // Every time: one that was killed may have made half of it, and to a whole one it does nothing.
-    // An empty template: without it the hooks installed on this computer would come along.
-    ["init", "--quiet", "--bare", "--template=", "."],
-    [
-      "--git-dir=.",
-      ...safeSettings(folder),
-      "fetch",
-      "--quiet",
-      "--force",
-      "--no-tags",
-      "--no-recurse-submodules",
-      "--no-write-fetch-head",
-      url,
-      ...names.map(([there, here]) => `${there}:${here}`),
-    ],
-  ];
-  const slow = { ...program, timeLimitMs: fetchLimitMs };
   const secretSettings = {
     [`http.${url}.extraHeader`]: headerFor(key),
     ...(await wayTo(url, program.outside, folder)),
   };
-  for (const args of calls) {
-    const answer = await runGit(
+  const git: GitIn = (where, ...args) =>
+    runGit(
       {
-        program: slow,
-        folder,
-        args,
+        program: { ...program, timeLimitMs: fetchLimitMs },
+        folder: where,
+        args: [...safeSettings(where), ...args],
         maxBytes: 100_000,
         secretSettings,
         noProxy,
       },
       signal,
     );
-    if (answer.kind === "too slow")
-      return {
-        ok: false,
-        detail: `it took longer than ${minutes(fetchLimitMs)}. ${FETCH_MINUTES} can give it more.`,
-      };
-    const { exit, err } = endedOf(answer);
-    if (exit !== 0) return { ok: false, detail: key.hideIn(err) };
+  try {
+    return await atBench(folder, git, async (bench): Promise<Fetched> => {
+      const answer = await git(
+        bench,
+        "--git-dir=.",
+        "fetch",
+        "--quiet",
+        "--force",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "--no-write-fetch-head",
+        url,
+        ...names.map(([there, here]) => `${there}:${here}`),
+      );
+      if (answer.kind === "too slow")
+        return failed(
+          `it took longer than ${minutes(fetchLimitMs)}. ${FETCH_MINUTES} can give it more.`,
+        );
+      const { exit, err } = endedOf(answer);
+      if (exit !== 0) return failed(err);
+      const came = await readNames(bench, git);
+      if (!(await isOurs()))
+        return failed(
+          "this process stood still for more than a minute, and another review took over.",
+        );
+      await takeIn(bench, folder, came);
+      await markFetched(folder, [...came.keys()]);
+      return { ok: true };
+    });
+  } catch (error) {
+    if (signal.aborted || error instanceof GitFailure) throw error;
+    // Such as a disk that is full.
+    return failed(error instanceof Error ? error.message : String(error));
   }
-  await markFetched(
-    folder,
-    names.map(([, here]) => here),
-  );
-  return { ok: true };
 }
 
 const minutes = (ms: number): string =>
@@ -122,6 +129,8 @@ export function safeSettings(folder: string): readonly string[] {
     // that git started to talk to it.
     "http.lowSpeedLimit": "1",
     "http.lowSpeedTime": "300",
+    // Git writes a small fetch as single files otherwise, and we take over packs.
+    "fetch.unpackLimit": "1",
     "gc.auto": "0",
     "maintenance.auto": "false",
     // The key goes to the address we know, never to one the other side names.
@@ -129,6 +138,11 @@ export function safeSettings(folder: string): readonly string[] {
     "protocol.allow": "never",
     "protocol.http.allow": "always",
     "protocol.https.allow": "always",
+    // One by one, too: a setting of the folder that names one of them would win over "never" for all.
+    "protocol.ext.allow": "never",
+    "protocol.file.allow": "never",
+    "protocol.git.allow": "never",
+    "protocol.ssh.allow": "never",
   }).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
 }
 

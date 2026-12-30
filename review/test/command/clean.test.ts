@@ -40,6 +40,7 @@ test("records and code of more than 90 days go, and the rest stays", async () =>
   expect(first.out).toMatch(
     /^Deleted 2 records and the code of 0 projects, older than 90 days, in /,
   );
+  expect(first.out).toMatch(/^Left alone the code of 1 project,/m);
   expect(readdirSync(runs).toSorted()).toEqual([young, "notes.txt"].toSorted());
   const code = join(desk.state, "code");
   const [project = ""] = readdirSync(code);
@@ -51,6 +52,7 @@ test("records and code of more than 90 days go, and the rest stays", async () =>
   const second = await clean(home, "--days", "7");
 
   expect(second.out).toMatch(/^Deleted 1 record and the code of 1 project,/);
+  expect(second.out).not.toContain("Left alone");
   expect(readdirSync(code)).toEqual([]);
   expect(readdirSync(runs)).toEqual(["notes.txt"]);
 });

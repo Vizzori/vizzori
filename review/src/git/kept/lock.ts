@@ -1,16 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, rmSync, statSync } from "node:fs";
-import {
-  readdir,
-  readFile,
-  rm,
-  stat,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
-import { filesBelow } from "./marks.ts";
 
 /** So often whoever works in a folder says that it still does. */
 const SIGN_MS = 5_000;
@@ -133,18 +124,6 @@ async function remove(
 const isDead = (file: string): boolean => isOld(statSync(file).mtimeMs);
 
 const isOld = (signedAt: number): boolean => Date.now() - signedAt > DEAD_MS;
-
-/**
- * What a git that was killed left locked. Only for whoever is alone in the folder: then nobody else
- * can have made it.
- */
-export async function removeLeftLocks(folder: string): Promise<void> {
-  const above = (await readdir(folder)).map((name) => join(folder, name));
-  const locks = [...above, ...(await filesBelow(join(folder, "refs")))].filter(
-    (file) => file.endsWith(".lock"),
-  );
-  for (const file of locks) await rm(file, { force: true });
-}
 
 function codeOf(error: unknown): unknown {
   return error instanceof Error && "code" in error ? error.code : undefined;
