@@ -77,7 +77,7 @@ const SUBJECT = written(
 const VERSION = written("a hash", /^[0-9a-f]{1,64}$/);
 const SHA256 = written("a hash of 64 digits", /^[0-9a-f]{64}$/);
 
-const AMOUNT: Check<number> = {
+export const AMOUNT: Check<number> = {
   called: "a whole number, zero or more",
   holds: (value): value is number =>
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0,

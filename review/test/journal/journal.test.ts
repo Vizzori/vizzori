@@ -102,8 +102,8 @@ const entriesOf = (task: Task | undefined): readonly Entry[] =>
   (task?.entries ?? []).map(({ entry }) => entry);
 
 /** OTHER, by hand. */
-const ADDS_A_TASK = `insert into core.tasks (host, repository, subject, version, attempt)
-  values ('code.example', '4711', 'pull-42', 'decade', 1)`;
+const ADDS_A_TASK = `insert into core.tasks (host, repository, subject, version, attempt, micro_dollars)
+  values ('code.example', '4711', 'pull-42', 'decade', 1, 0)`;
 
 const ended = (outcome: Outcome): Entry => ({
   kind: "ended",
@@ -205,6 +205,26 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
       database.ask("update core.entries set at = at - interval '25 hours'"),
     );
     expect((await whole.begin(at("aaaaaa4"), terms)).is).toBe("to lead");
+  });
+
+  test("ARCH-CORE-MONEY: a task that nobody can read counts in the day with its own money, and not with that of the next one", async () => {
+    const { owner, core } = await makeDatabase();
+    const { whole, journal } = await coreOn(core);
+    const terms = (microDollars: number) => ({
+      ...PLAYED_TERMS,
+      microDollars,
+      microDollarsADay: 7_000_000,
+    });
+    (await journal.begin(WORK, terms(6_000_000))).leave();
+    await using(owner, (database) =>
+      database.ask('update core.entries set entry = \'{"kind": "moved"}\''),
+    );
+    expect(await whole.begin(BY_ANN, terms(2_000_000))).toEqual({
+      is: "no money today",
+      spent: 6_000_000,
+      most: 7_000_000,
+    });
+    expect((await whole.begin(BY_ANN, terms(1_000_000))).is).toBe("to lead");
   });
 
   test("CORE-TASK: when nobody can read a task, a person gets a further one, and only that one is led", async () => {

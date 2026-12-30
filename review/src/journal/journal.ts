@@ -155,14 +155,15 @@ export function journalOf(shift: Shift): Journal {
             if (!again) return task;
             attempt = last.attempt + 1;
           }
-          const spent = await spentToday(database, origin, terms.microDollars);
+          const spent = await spentToday(database, origin);
           const most = terms.microDollarsADay;
           if (spent + terms.microDollars > most)
             return { is: "no money today", spent, most };
           const [made] = await database.ask(
-            `insert into core.tasks (host, repository, subject, version, attempt)
-           values ($1, $2, $3, $4, $5) returning number`,
-            [...same, attempt],
+            `insert into core.tasks
+             (host, repository, subject, version, attempt, micro_dollars)
+           values ($1, $2, $3, $4, $5, $6) returning number`,
+            [...same, attempt, terms.microDollars],
           );
           const { number } = checked(made, TASK);
           const full = { ...terms, task: `T${number}` };

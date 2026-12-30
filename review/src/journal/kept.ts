@@ -4,6 +4,7 @@ import type { Entry, Origin } from "../flow/journal.ts";
 import type { Span, Written } from "../flow/written.ts";
 import { objectOf, TEXT, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
 import {
+  AMOUNT,
   ENTRY,
   FORM,
   problemInReading,
@@ -98,19 +99,18 @@ export async function readEntries(
 
 /** Until the settings name a time zone. */
 const MIDNIGHT = "date_trunc('day', clock_timestamp(), 'UTC')";
-const TASK = objectOf({ number: WHOLE_NUMBER });
+const MONEY = objectOf({ number: WHOLE_NUMBER, most: AMOUNT });
 
 /**
  * What all tasks about this subject cost since midnight, whatever the state they were about. One that
- * goes on may still cost all of its money, and so may one that cannot be read: `unknown` counts for it.
+ * goes on may still cost all of its money, and so may one that cannot be read.
  */
 export async function spentToday(
   database: Database,
   { host, repository, subject }: Origin,
-  unknown: number,
 ): Promise<number> {
   const rows = await database.ask(
-    `select number from core.tasks
+    `select number, micro_dollars::double precision as most from core.tasks
      where host = $1 and repository = $2 and subject = $3 and exists (
        select from core.entries
        where task = tasks.number and at >= ${MIDNIGHT}
@@ -120,9 +120,10 @@ export async function spentToday(
   const since = await timeOf(database, MIDNIGHT);
   let spent = 0;
   for (const row of rows) {
-    const kept = await readEntries(database, checked(row, TASK).number);
+    const { number, most } = checked(row, MONEY);
+    const kept = await readEntries(database, number);
     if (!kept.ok) {
-      spent += unknown;
+      spent += most;
       continue;
     }
     const all = kept.entries.map(({ entry }) => entry);
