@@ -47,7 +47,15 @@ const AFTER: readonly RegExp[] = [
   // What a person types.
   /(\bsshpass\s{1,3}-p\s{0,3}["']?)[^\s"'$[][^\s"']{2,200}/g,
   /(\bmysql(?:dump|admin)?\s[^\n]{0,200}?\s-p)[^\s"'$[-][^\s"']{2,200}/g,
+  // A line of `.pgpass`: host, port, database, user. The ports are those of PostgreSQL and its pool.
+  /((?<![\w.*:/-])[\w.*-]{1,100}:(?:54\d\d|6432|\*):[\w*-]{1,63}:[\w*-]{1,63}:)[^\s:"'`$][^\s:"'`]{3,200}/g,
   /(\bidentified\s{1,3}by\s{1,3}["'])[^\s"'$[][^\s"']{2,200}/gi,
+];
+
+/** A password as a server keeps it. Whoever has it can try words until one fits. */
+const HASHES: readonly RegExp[] = [
+  /\$(?:apr1|[156yPH]|2[abxy]|argon2(?:id|i|d)|scrypt)\$[\w./$=,+-]{20,300}/g,
+  /(?<![A-Za-z0-9])pbkdf2_sha\d{1,3}\$\d{1,9}\$[\w./$=+-]{20,300}/g,
 ];
 
 /** A name and a password. In an address it goes to the last `@`: nobody has to escape one before it. */
@@ -58,15 +66,17 @@ const LOGINS: readonly RegExp[] = [
 
 /** What gives itself away by its form, or by what stands right before it. */
 export function hideKnown(text: string, cut: Cut): string {
-  let rest = KNOWN.reduce(
-    (all, shape) =>
-      all.replace(shape, (token) =>
-        isMadeOfWords(token) ? token : cut(token),
-      ),
-    text,
-  ).replace(JSON_TOKEN, (token, second?: string) =>
-    second === undefined ? token : cut(token),
-  );
+  let rest = [...KNOWN, ...HASHES]
+    .reduce(
+      (all, shape) =>
+        all.replace(shape, (token) =>
+          isMadeOfWords(token) ? token : cut(token),
+        ),
+      text,
+    )
+    .replace(JSON_TOKEN, (token, second?: string) =>
+      second === undefined ? token : cut(token),
+    );
   for (const shape of AFTER)
     rest = rest.replace(
       shape,

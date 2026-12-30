@@ -155,11 +155,29 @@ const words = (text: string, cut: Cut): string =>
         : line;
     })
     .join("\n")
-    .replace(DIGEST_OR_WORD, (word) =>
-      looksRandom(word) && !HEX_OF_A_COMMIT.test(word) && /^[^-:=]*$/.test(word)
+    .replace(DIGEST_OR_WORD, (word, at: number, all: string) =>
+      looksRandom(word) &&
+      !HEX_OF_A_COMMIT.test(word) &&
+      /^[^-:=]*$/.test(word) &&
+      !isMd5(word, at, all)
         ? cut(word)
         : word,
     );
+
+/**
+ * Many services give out keys of just these letters. So it is a checksum only when its line says so, or
+ * when a file is named behind it, as `md5sum` writes it.
+ */
+function isMd5(word: string, at: number, text: string): boolean {
+  if (!/^[\da-f]{32}$/i.test(word)) return false;
+  const before = text.slice(Math.max(0, at - 80), at).replace(/^[^]*\n/, "");
+  const end = at + word.length;
+  return (
+    !/pass|pwd|secret|token|key/i.test(before) &&
+    (/(?:md5|check_?sum|digest|etag|hash)[\s"'`:=,(>-]{0,20}$/i.test(before) ||
+      (/^\s*$/.test(before) && /^ [ *][\w./-]/.test(text.slice(end, end + 3))))
+  );
+}
 
 /** Digits in many places between letters. A name such as `monthlyReport2` has them in one. */
 function looksRandom(word: string): boolean {

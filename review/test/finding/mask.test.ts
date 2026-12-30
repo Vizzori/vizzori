@@ -221,6 +221,25 @@ test.each([
   ["run.sh", "sshpass -p hunter2 ssh a@b", "hunter2"],
   ["run.sh", "mysql -h db -u shop -phunter2", "hunter2"],
   ["run.sh", "deploy --token abcdefgh1jkl9", "abcdefgh1jkl9"],
+  ["Dockerfile", "FROM a\nENV POSTGRES_PASSWORD hunter2", "hunter2"],
+  ["users.yaml", 'passwords:\n  - "correct-horse"', "correct-horse"],
+  ["users.yaml", "passwords:\n- hunter2 # of Ann\nport: 80", "hunter2"],
+  ["users.json", '{ "passwords": ["hunter2"] }', "hunter2"],
+  ["src/a.ts", 'const passwords = ["admin", "hunter2"];', "hunter2"],
+  ["notes.txt", "db.internal:5432:app:shop:hunter2", "hunter2"],
+  ["run.sh", 'echo "*:*:*:shop:hunter2" > ~/.pgpass', "hunter2"],
+  [
+    "users.txt",
+    `ann:$apr1$ab12cd34$${random(21)}.`,
+    `$apr1$ab12cd34$${random(21)}.`,
+  ],
+  [
+    "seed.sql",
+    `VALUES ('ann', '$2b$12$${random(53)}');`,
+    `$2b$12$${random(53)}`,
+  ],
+  ["src/a.ts", "// the password is hunter2secret.", "hunter2secret"],
+  ["readme.md", "The admin password is: `hunter2secret`", "hunter2secret"],
 ])(
   "ARCH-SINGLE-EGRESS: in %s a password is hidden: %s",
   (path, text, secret) => {
@@ -260,6 +279,19 @@ test.each([
   ["app.yaml", "secretKeyRef:\n  name: my-secret"],
   ["app.yaml", "password: # comes from the vault\n"],
   ["run.sh", "docker run -u 1000:1000 -p 8080:80 shop"],
+  ["Dockerfile", "ENV PASSWORD_FILE /run/secrets/db"],
+  ["Dockerfile", "ENV DB_PASSWORD $PASSWORD"],
+  ["app.yaml", "secrets:\n  - db-main-v2\n  - queue-v2"],
+  ["app.yaml", "passwords:\n  - name: shop\n    from: vault"],
+  ["src/a.ts", "const passwords = [first, second];"],
+  ["src/a.ts", "// the password is sha256-hashed"],
+  ["src/a.ts", "// a password is 12characters or more"],
+  ["src/a.ts", "// the password is required, and the secret is base64url2"],
+  ["src/a.ts", "at shop.ts:5432:12: no such table"],
+  ["src/a.ts", 'const hint = "Your password must have 8 characters";'],
+  ["sums.txt", "3b2a1c0d9e8f7a6b5c4d3e2f1a0b9c8d  file.tgz"],
+  ["sums.txt", "md5 3b2a1c0d9e8f7a6b5c4d3e2f1a0b9c8d"],
+  ["src/a.ts", 'const checksum = "3b2a1c0d9e8f7a6b5c4d3e2f1a0b9c8d";'],
   ["run.sh", 'curl -u "$USER:$PASSWORD" https://example.com'],
   [
     "ci.yaml",
@@ -271,6 +303,21 @@ test.each([
   ["requirements.txt", `a==1 --hash=sha256:${"3f9a1c7e5b2d8f60".repeat(4)}`],
 ])("ARCH-SINGLE-EGRESS: in %s nothing is hidden: %s", (path, text) => {
   expect(startMask().hide(text, { path })).toBe(text);
+});
+
+test("ARCH-SINGLE-EGRESS: the letters of an md5 alone are also those of a key, so they need a word beside them", () => {
+  const md5 = "3b2a1c0d9e8f7a6b5c4d3e2f1a0b9c8d";
+
+  for (const text of [`call("${md5}");`, `password_hash = "${md5}"`])
+    expect(startMask().hide(text, CODE)).toBe(text.replace(md5, CUT));
+});
+
+test("ARCH-SINGLE-EGRESS: every password of a list is hidden", () => {
+  const list = "passwords:\n  - hunter2\n  - 'battery-staple'\nport: 8080";
+
+  expect(startMask().hide(list, { path: "a.yaml" })).toBe(
+    `passwords:\n  - ${CUT}\n  - '${CUT}'\nport: 8080`,
+  );
 });
 
 test("ARCH-SINGLE-EGRESS: different keys are counted once each, and hiding twice changes nothing", () => {
@@ -351,6 +398,17 @@ test.each([
   " ",
   "\\n",
   "-u a:",
+  "password is ",
+  "passwords: [",
+  'passwords: ["a1b2c3",',
+  "passwords:\n- ",
+  "passwords:\n- a1b2c3\n",
+  "passwords:\n- x passwords:\n- y ",
+  "*:*:",
+  "a:5432:",
+  "$1$",
+  "$2b$a",
+  "md5 ",
   "mysql ",
   "\n  ",
 ])(

@@ -10,8 +10,9 @@ interface Way {
   /**
    * `quoted`: only in quotation marks. `code`: also a word that no program would have for a name.
    * `plain`: whatever stands there, because no name of a variable would.
+   * `said`: a sentence, so only what no word of a language looks like.
    */
-  readonly value: "quoted" | "code" | "plain";
+  readonly value: "quoted" | "code" | "plain" | "said";
   readonly before?: RegExp;
 }
 
@@ -46,6 +47,10 @@ const WAYS: readonly Way[] = [
   { between: /\s{1,3}(?=')/y, value: "quoted", before: /^PASSWORD$/i },
   // `<password>`
   { between: />\s{0,3}(?=[^\s<])/y, value: "plain", before: /<$/ },
+  // `ENV POSTGRES_PASSWORD ` in a Dockerfile
+  { between: / (?=\S)/y, value: "plain", before: /(?:^|\W)ENV $/ },
+  // `the password is `
+  { between: /\s(?:is|was):?\s{1,3}/y, value: "said" },
   // `--password `
   { between: /[ =](?!-)/y, value: "code", before: /(?:^|\s)--?$/ },
 ];
@@ -61,6 +66,21 @@ const REST_OF_LINE = /[^\s"'`#][^\n]{0,1000}/y;
 /** The lines below `password: |`. */
 const BLOCK =
   /[|>][-+\d]{0,2}[ \t]{0,9}\n((?:[ \t]+[^\n]{0,1000}(?:\n|$)){1,20})/y;
+
+/** A list below `secrets` or `tokens` has names in it as a rule. */
+const PASSWORDS = /(?:password|passwd|passphrase|passcode)s$/i;
+/** An item with a name of its own is looked at by that name. */
+const LIST =
+  /(?:-[ \t]{1,9}(?![\w-]{1,60}:\s)[^\n]{0,1000}(?:\n[ \t]{0,40}|$)){1,50}/y;
+const AFTER_HYPHEN =
+  /(-[ \t]{1,9}["']?)([^\s"'#][^\n"']{0,900}?)["']?(?:[ \t]{1,9}#[^\n]*)?[ \t]{0,9}(?:\n[ \t]{0,40}|$)/g;
+const ARRAY = /\[[^[\]]{1,4000}\]/y;
+const IN_QUOTES = /(["'`])([^"'`\n]{1,1000})\1/g;
+
+const SAID = /(["'`]?)([^\s"'`,;()<>[\]{}]{8,200})/y;
+/** Such as `12characters` or `sha256-hashed`. */
+const COUNT_OR_ALGORITHM =
+  /^(?:\d+-?[a-z]+$|(?:sha|md|hs|rs|es|ps|aes|ed|argon|base|utf|pbkdf|hmac|oauth|bcrypt|scrypt|version|v)[-_]?\w{0,3}\d)/i;
 
 /** Hides the values beside names of secrets. `inSettings`: the text is a file of settings, and no code. */
 export function hideNamedValues(
@@ -81,7 +101,7 @@ export function hideNamedValues(
       if (
         before !== undefined &&
         !before.test(name) &&
-        !before.test(text.slice(Math.max(0, index - 4), index))
+        !before.test(text.slice(Math.max(0, index - 5), index))
       )
         continue;
       const start = endOf(between, text, end);
@@ -131,6 +151,11 @@ function valueAt(
   at: number,
   { name, how, nextLine }: Looked,
 ): readonly Span[] {
+  if (how === "said") return saidAt(text, at, name);
+  if (PASSWORDS.test(name)) {
+    const list = matchAt(LIST, text, at) ?? matchAt(ARRAY, text, at);
+    if (list !== undefined) return itemsOf(list[0], at);
+  }
   const quoted = matchAt(QUOTED, text, at) ?? matchAt(WITHOUT_END, text, at);
   if (quoted !== undefined) {
     const [, mark = "", value = ""] = quoted;
@@ -159,6 +184,32 @@ function valueAt(
         /^[\w+/=-]+$/.test(value) &&
         !/[([{<]/.test(next);
   return sure ? [[at, at + value.length]] : [];
+}
+
+/** What a person tells another one, in a remark or in a text. */
+function saidAt(text: string, at: number, name: string): readonly Span[] {
+  const [, mark = "", all = ""] = matchAt(SAID, text, at) ?? [];
+  const value = all.replace(/[.:]{1,3}$/, "");
+  const from = at + mark.length;
+  return !mayBeOfParser(name) &&
+    value.length >= 8 &&
+    /\d/.test(value) &&
+    /[A-Za-z]/.test(value) &&
+    !COUNT_OR_ALGORITHM.test(value) &&
+    isSecret(value, name) &&
+    !isPartOfProgram(value)
+    ? [[from, from + value.length]]
+    : [];
+}
+
+/** The items under a name such as `passwords`, each for itself. */
+function itemsOf(list: string, at: number): readonly Span[] {
+  const items = list.startsWith("[") ? IN_QUOTES : AFTER_HYPHEN;
+  return [...list.matchAll(items)].flatMap((item): Span[] => {
+    const [, before = "", value = ""] = item;
+    const from = at + item.index + before.length;
+    return isSecret(value, "password") ? [[from, from + value.length]] : [];
+  });
 }
 
 /** Each line for itself, so that none is lost. */
