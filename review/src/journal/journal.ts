@@ -217,8 +217,8 @@ export function journalOf(shift: Shift): Journal {
             if (!again) return task;
             attempt = last.attempt + 1;
           }
-          const spent = await spentToday(database, origin);
           const most = terms.microDollarsADay;
+          const spent = await spentToday(database, origin, most);
           if (spent + terms.microDollars > most)
             return { is: "no money today", spent, most };
           const [made] = await database.ask(

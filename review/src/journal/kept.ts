@@ -147,22 +147,31 @@ const TASK = objectOf({ number: WHOLE_NUMBER });
 const MIDNIGHT = "date_trunc('day', clock_timestamp(), 'UTC')";
 const MONEY = objectOf({
   number: WHOLE_NUMBER,
-  most: AMOUNT,
+  most: ANYTHING,
   today: YES_OR_NO,
 });
+
+/** In a task that an older release began, its money stands only in its first entry. */
+const MOST = `coalesce(micro_dollars::double precision, (
+  select case jsonb_typeof(entry #> '{terms,microDollars}')
+    when 'number' then (entry #>> '{terms,microDollars}')::double precision end
+  from core.entries where task = tasks.number and entries.number = 1
+))`;
 
 /**
  * What all tasks about this subject cost since midnight, whatever the state they were about. One that
  * goes on may still cost all of its money, also when nothing of it happened yet today. So may one that
- * cannot be read, but only on a day on which somebody led it.
+ * cannot be read, but only on a day on which somebody led it. When nobody knows how much that is, it is
+ * all that may be spent in a day.
  */
 export async function spentToday(
   database: Database,
   { host, repository, subject }: Origin,
+  aDay: number,
 ): Promise<number> {
   const rows = await database.ask(
     `select number, most, today from (
-       select number, micro_dollars::double precision as most, exists (
+       select number, ${MOST} as most, exists (
          select from core.entries where task = tasks.number and at >= ${MIDNIGHT}
        ) as today
        from core.tasks where host = $1 and repository = $2 and subject = $3
@@ -178,7 +187,8 @@ export async function spentToday(
     const { number, most, today } = checked(row, MONEY);
     const kept = await readEntries(database, number);
     if (!kept.ok) {
-      spent += today ? most : 0;
+      const own = AMOUNT.holds(most) ? most : aDay;
+      spent += today ? own : 0;
       continue;
     }
     const all = kept.entries.map(({ entry }) => entry);

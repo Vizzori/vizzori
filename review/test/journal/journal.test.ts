@@ -293,6 +293,44 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     expect((await whole.begin(BY_ANN, terms(1_000_000))).is).toBe("to lead");
   });
 
+  test("ARCH-CORE-DATABASE: the release before the money had a field can begin a task, and the day counts all of that money", async () => {
+    const { owner, core } = await makeDatabase();
+    const { shift, whole } = await coreOn(core);
+    const terms = {
+      ...PLAYED_TERMS,
+      microDollars: 6_000_000,
+      microDollarsADay: 7_000_000,
+    };
+    const begun = { kind: "begun", terms: { ...terms, task: "T1" } };
+    // Word for word what that release writes.
+    await shift.do(async (database, { number }) => {
+      await database.ask(
+        `insert into core.tasks (host, repository, subject, version, attempt)
+         values ($1, $2, $3, $4, 1)`,
+        [WORK.host, WORK.repository, WORK.subject, WORK.version],
+      );
+      await database.ask(
+        "insert into core.entries (task, number, entry, form, shift) values (1, 1, $1, 1, $2)",
+        [JSON.stringify({ ...begun, origin: WORK }), number],
+      );
+    });
+    const spent = async (): Promise<unknown> =>
+      whole.begin({ ...WORK, version: "decade" }, terms);
+    const refused = { is: "no money today", most: 7_000_000 };
+    expect(await spent()).toEqual({ ...refused, spent: 6_000_000 });
+
+    const change = (what: string) =>
+      using(owner, (database) =>
+        database.ask(`update core.entries set ${what}`),
+      );
+    // Nobody can read it, and it still says how much it may cost.
+    await change("form = 99");
+    expect(await spent()).toEqual({ ...refused, spent: 6_000_000 });
+    // Not even that. So it may be all there is for a day.
+    await change('entry = \'{"kind": "moved"}\'');
+    expect(await spent()).toEqual({ ...refused, spent: 7_000_000 });
+  });
+
   test("CORE-BUDGET: a task that goes on since yesterday counts today with what it may still spend", async () => {
     const { owner, core } = await makeDatabase();
     const { whole, journal } = await coreOn(core);

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Key } from "../../src/access/access.ts";
 import { beginShift } from "../../src/journal/postgres/shift.ts";
+import { objectOf, TEXT } from "../../src/shape/shape.ts";
 import { applyTables, readTableFiles } from "../../src/journal/tables.ts";
 import { NO_POSTGRES, makeDatabase, using } from "./test-database.ts";
 
@@ -17,6 +18,18 @@ const SHAPE_OF_ALL = `
   union all select table_schema || '.' || table_name || ' ' || grantee || ' ' || privilege_type
     from information_schema.role_table_grants where table_schema in ('core', 'vizzori')
   order by line`;
+
+/** The columns without which no row can be added. */
+const NEEDED = `
+  select table_schema || '.' || table_name as "table", column_name as "column"
+  from information_schema.columns where table_schema in ('core', 'vizzori')
+    and is_nullable = 'NO' and column_default is null and is_identity = 'NO'
+  order by 1, 2`;
+const ofTable = objectOf({ table: TEXT, column: TEXT });
+const tableOf = (row: unknown): string => {
+  if (!ofTable.holds(row)) throw new Error("not a column");
+  return row.table;
+};
 
 describe.skipIf(NO_POSTGRES)("the tables", () => {
   test.each(FILES.map((_, count) => count))(
@@ -46,6 +59,29 @@ describe.skipIf(NO_POSTGRES)("the tables", () => {
       await using(owner, (database) => applyTables(database, FILES)),
     ).toEqual({ ok: true, names: [] });
   });
+
+  /** The first two are from before anybody had a journal to keep, and the second one says so. */
+  test.each(FILES.map((_, at) => at + 1).filter((count) => count >= 2))(
+    "ARCH-CORE-DATABASE: a release that knows only %i of the files can add a row to each of its tables",
+    async (count) => {
+      const [older, newest] = await Promise.all([
+        makeDatabase(FILES.slice(0, count)),
+        makeDatabase(),
+      ]);
+      const [known = [], needed = []] = await Promise.all(
+        [older, newest].map(({ owner }) =>
+          using(owner, (database) => database.ask(NEEDED)),
+        ),
+      );
+      const itsTables = new Set(known.map(tableOf));
+      // It may need fewer of them than it knows, and never one it does not know.
+      expect(known).toEqual(
+        expect.arrayContaining(
+          needed.filter((row) => itsTables.has(tableOf(row))),
+        ),
+      );
+    },
+  );
 
   test("ARCH-CORE-DATABASE: two at once apply each file once", async () => {
     const { owner } = await makeDatabase([]);
