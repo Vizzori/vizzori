@@ -108,6 +108,10 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
   });
 });
 
+/** As behind something that gives each transaction another connection to Postgres. */
+const losesTheRight = ({ shift }: Core): Promise<void> =>
+  shift.do((database) => database.run("select pg_advisory_unlock_all()"));
+
 const SHA256 = "0".repeat(64);
 const NOT_FOR_IT: Readonly<Record<string, Entry>> = {
   "the name of a file": ended({
@@ -207,6 +211,42 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
       expect(open?.entries.slice(1)).toEqual([PLANNED]);
     },
   );
+
+  test("ARCH-CORE-DATABASE: one that lost the right to lead without a word writes nothing once another one leads", async () => {
+    const { core } = await makeDatabase();
+    const old = await coreOn(core);
+    const task = await old.journal.begin(WORK, PLAYED_TERMS);
+    await task.write([PLANNED]);
+    await losesTheRight(old);
+    const newer = await coreOn(core);
+    const late = task.write([ended({ status: "ok", microDollars: 9 })]);
+    await expect(late).rejects.toBeInstanceOf(Replaced);
+    await expect(old.journal.begin("other", PLAYED_TERMS)).rejects.toThrow(
+      Replaced,
+    );
+    const [open, ...more] = await newer.journal.open();
+    expect(open?.entries.slice(1)).toEqual([PLANNED]);
+    expect(more).toEqual([]);
+  });
+
+  test("ARCH-CORE-DATABASE: a core does not begin to lead in the middle of a write of the one before it", async () => {
+    const { core } = await makeDatabase();
+    const old = await coreOn(core);
+    await losesTheRight(old);
+    let began = false;
+    let newer: Promise<Core> | undefined;
+    await old.shift.do(async (database) => {
+      newer = coreOn(core).then((one) => {
+        began = true;
+        return one;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(began).toBe(false);
+      await database.ask("insert into core.tasks (work) values ('one')");
+    });
+    const { journal } = (await newer) ?? old;
+    expect((await journal.begin("one", PLAYED_TERMS)).name).toBe("T1");
+  });
 
   test("ARCH-CORE-DATABASE: one that was cut off and not replaced goes on", async () => {
     const { core } = await makeDatabase();

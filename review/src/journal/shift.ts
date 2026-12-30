@@ -42,6 +42,12 @@ export interface Place {
 const LEADS = 7_301_002;
 
 /**
+ * Every write holds it together with the others until it is kept, and a core that begins to lead holds
+ * it alone. So a write is either there before the next core reads the journal, or it is refused.
+ */
+const WRITES = 7_301_003;
+
+/**
  * So often a server that only reads is asked again. After that another one may have taken over, and
  * the right to lead that the old one gave is worth nothing there.
  */
@@ -59,8 +65,15 @@ export async function beginShift(place: Place): Promise<Shift> {
   ): Promise<T> => {
     for (let onlyRead = 0; ;) {
       try {
-        // It goes the way that holds the right to lead, so without the right nothing is written.
-        return await database.whole(() => work(database));
+        return await database.whole(async () => {
+          // Looked at in the same transaction: something between us and Postgres may have lost the
+          // right to lead without a word, and then this core does not know that another one leads.
+          await database.ask("select pg_advisory_xact_lock_shared($1)", [
+            WRITES,
+          ]);
+          await stillNewest(database, number);
+          return work(database);
+        });
       } catch (error) {
         if (!(error instanceof NoAnswer)) throw error;
         place.hear("the database", error.code);
@@ -101,11 +114,6 @@ async function takeOver(
   { address, pauseMs, signal, hear }: Place,
   number: number | undefined,
 ): Promise<Held> {
-  // The number only grows, so it can be read without the right to lead.
-  const stillNewest = async (database: Database): Promise<void> => {
-    if (number !== undefined && (await newestNumber(database)) !== number)
-      throw new Replaced("another core has led since");
-  };
   for (;;) {
     signal.throwIfAborted();
     let database: Database | undefined;
@@ -113,13 +121,13 @@ async function takeOver(
       database = await connect(address);
       for (;;) {
         // Before each wait: the other core may lead for days, and this one's agents go on spending.
-        await stillNewest(database);
+        await stillNewest(database, number);
         if (await holdsNow(database)) break;
         hear("another core");
         await wait(pauseMs, undefined, { signal });
       }
       // And after it: another core may have come and gone in between.
-      await stillNewest(database);
+      await stillNewest(database, number);
       return { database, number: number ?? (await newNumber(database)) };
     } catch (error) {
       await database?.close();
@@ -130,6 +138,15 @@ async function takeOver(
   }
 }
 
+/** The number only grows, so it can be read without the right to lead. */
+async function stillNewest(
+  database: Database,
+  number: number | undefined,
+): Promise<void> {
+  if (number !== undefined && (await newestNumber(database)) !== number)
+    throw new Replaced("another core has led since");
+}
+
 async function holdsNow(database: Database): Promise<boolean> {
   const rows = await database.ask(
     "select 1 as number where pg_try_advisory_lock($1)",
@@ -138,12 +155,15 @@ async function holdsNow(database: Database): Promise<boolean> {
   return rows.length > 0;
 }
 
-const newNumber = async (database: Database): Promise<number> =>
-  numberIn(
-    await database.ask(
-      "insert into core.shifts default values returning number",
-    ),
-  );
+const newNumber = (database: Database): Promise<number> =>
+  database.whole(async () => {
+    await database.ask("select pg_advisory_xact_lock($1)", [WRITES]);
+    return numberIn(
+      await database.ask(
+        "insert into core.shifts default values returning number",
+      ),
+    );
+  });
 
 const newestNumber = async (database: Database): Promise<number> =>
   numberIn(await database.ask("select max(number) as number from core.shifts"));
