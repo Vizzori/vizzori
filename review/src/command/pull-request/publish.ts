@@ -123,7 +123,7 @@ function fromElsewhere(
       found: [],
       most: 0,
     },
-    settings: source.kind === "reason" ? source.settings : undefined,
+    settings: source.settings,
     withheld: 0,
     about: source,
   };

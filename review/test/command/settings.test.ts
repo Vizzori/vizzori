@@ -337,6 +337,23 @@ describe.each(HOSTS)("the settings of a pull request on %s", (name) => {
     expect(await heard()).toBe(true);
   });
 
+  test("RULES-REVIEWERS: a skipped pull request also says of which commit the settings are, when the newest cannot be read", async () => {
+    const desk = await pullRequestDesk(
+      name,
+      [],
+      divides(bugs("maxFindings: 2")),
+    );
+    const good = desk.repository.git("rev-parse", "main");
+    onMain(desk, bugs("maxFindings: many"));
+    desk.host.state.labels = ["vizzori-skip"];
+
+    expect((await desk.review()).code).toBe(0);
+
+    expect(onlySaid(desk)).toContain(
+      `those of commit \`${good.slice(0, 12)}\` count`,
+    );
+  });
+
   test("REVIEW-ROUND: the main branch says which label it is", async () => {
     const desk = await pullRequestDesk(
       name,

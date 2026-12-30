@@ -50,7 +50,7 @@ against the code again, and what looks like a key is cut out.
                           and --began-at <milliseconds since 1970>
   --skipped-by <label>    in place of a record: the label that skipped the
                           review. It needs --commit <commit>, too, and may have
-                          --label-set-by <account>
+                          the same as a reason and --label-set-by <account>
   --language <language>   of the message: en
   --settings-problem <text>  why older settings were used
   --check                 write nothing, only see whether the comments can be
@@ -278,7 +278,15 @@ function readPublish(args: readonly string[]): Options {
   if (account !== undefined && !ACCOUNT.holds(account))
     return wrong(`--label-set-by needs ${ACCOUNT.called}`);
   return LABEL.holds(label)
-    ? publish({ ...from, kind: "skipped", commit, label, account, beganAt })
+    ? publish({
+        ...from,
+        kind: "skipped",
+        commit,
+        settings,
+        label,
+        account,
+        beganAt,
+      })
     : wrong(`--skipped-by needs ${LABEL.called}`);
 }
 

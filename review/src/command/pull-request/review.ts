@@ -96,6 +96,7 @@ export function reviewWithoutMessage(
           ...from,
           kind: "skipped",
           commit: head.commit,
+          settings: settings.reviewers[0]?.sources.file,
           ...skipped,
           beganAt,
         });
