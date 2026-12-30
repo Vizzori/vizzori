@@ -46,7 +46,7 @@ export function hidePrivateKeys(text: string, cut: Cut): string {
         state = begins(pieces.at(-2)) ? "before" : "outside";
         return pieces
           .map((piece, at) =>
-            at % 2 === 0 && (at > 0 || pieces.length > 1)
+            at % 2 === 0
               ? withoutRuns(piece, at > 0 && at < pieces.length - 1, cut)
               : piece,
           )

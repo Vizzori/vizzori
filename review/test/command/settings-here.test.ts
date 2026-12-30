@@ -157,6 +157,21 @@ test.each<readonly [string, Files | "link", RegExp]>([
     /review\.yaml: .*too large/,
   ],
   [
+    "a slip in the name of the field",
+    { [SETTINGS]: "version: 1\ncloesdPaths: [src/**]\n" },
+    /closed cannot be read, in line 2 of the settings/,
+  ],
+  [
+    "a name written with a sign for a letter",
+    { [SETTINGS]: 'version: 2\n"closed\\u0050aths": [src/**]\n' },
+    /closed cannot be read, in line 2 of the settings/,
+  ],
+  [
+    "a pattern that would find nothing",
+    { [SETTINGS]: 'version: 1\nclosedPaths: ["src/{a,b}/**"]\n' },
+    /closed cannot be read, in line 2 of the settings/,
+  ],
+  [
     "closed paths that nobody can read",
     { [SETTINGS]: "version: 1\nclosedPaths: src/**\n" },
     /closed cannot be read, in line 2 of the settings/,

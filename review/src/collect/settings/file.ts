@@ -54,7 +54,7 @@ type ReadSettings =
     }
   | Mistaken;
 
-interface Written extends WrittenWishes {
+export interface Written extends WrittenWishes {
   readonly version: 1 | undefined;
   /** Besides those of the service, which stay closed. */
   readonly closedPaths: readonly string[] | undefined;
@@ -99,15 +99,23 @@ const writtenWith = (known: Known): Shape<Written> => ({
 });
 
 export function readSettingsFile(text: string, release: Release): ReadSettings {
-  const names = release.reviewers.map(({ definition }) => definition.id);
   const read = readYaml(text, writtenWith(release), ({ reviewers = {} }) =>
-    withoutDefinition(reviewers, [...release.definitions.keys(), ...names]),
+    withoutDefinition(reviewers, namesIn(release)),
   );
   if (!read.ok) return read;
   const { reviewers = {}, closedPaths = [] } = read.value;
   const wishes = wishesOf(read.value);
   return { ok: true, reviewers, wishes, closedPaths };
 }
+
+/** What an entry can be about without saying what it uses. */
+export const namesIn = ({
+  definitions,
+  reviewers,
+}: Release): readonly string[] => [
+  ...definitions.keys(),
+  ...reviewers.map(({ definition }) => definition.id),
+];
 
 /** The first entry of which nobody can tell what it is: a mistyped name, more often than a new one. */
 export function withoutDefinition(
