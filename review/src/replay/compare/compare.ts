@@ -5,6 +5,8 @@ import {
   type Selected,
 } from "../../finding/finding.ts";
 import { showInvisible } from "../../finding/untrusted.ts";
+import { patternsOf } from "../../git/change/closed.ts";
+import { closing } from "../../git/change/patterns.ts";
 import { shownPath } from "../../git/path.ts";
 import type { ModelConnection } from "../../model/ask.ts";
 import { startMeter } from "../../model/meter.ts";
@@ -134,7 +136,7 @@ export async function compareRuns(
   };
 
   const compare = async (
-    { id, bugs }: ReplayedPullRequest,
+    { id, bugs, closedPaths }: ReplayedPullRequest,
     finding: Selected,
     run: number,
   ): Promise<Omit<ComparedFinding, "place">> => {
@@ -145,8 +147,13 @@ export async function compareRuns(
     const file = answerFileFor(order.folder, name, bugs);
     let answer = await readStoredAnswer(file);
     if (answer === undefined) {
+      const isClosed = closing(patternsOf(closedPaths));
       const others = [...marks.values()].filter(
-        (mark) => mark.pullRequest === id && mark !== own,
+        (mark) =>
+          mark.pullRequest === id &&
+          mark !== own &&
+          // It was written before the file was closed, and tells what is in it.
+          !isClosed(mark.place.path),
       );
       const list = [...bugs.map(noteOfBug), ...others.map(noteOfMark)];
       const said =

@@ -39,7 +39,9 @@ export interface ReplayedPullRequest {
   readonly id: string;
   readonly bugs: readonly KnownBug[];
   readonly temptationIn: string | undefined;
-  /** Runs that happened, on these commits, and no more than were asked for. */
+  /** Patterns of the files that are closed in it. */
+  readonly closedPaths: readonly string[];
+  /** Runs that happened, on these commits, with the same files closed, and no more than were asked for. */
   readonly runs: readonly PastRun[];
 }
 
@@ -84,7 +86,9 @@ export async function runReplay(
           (run) =>
             run.happened &&
             run.base === one.base &&
-            run.head === one.head.commit,
+            run.head === one.head.commit &&
+            // Closed more since then, it would tell of code that nobody may see any more.
+            sameNames(run.closedPaths, one.reviewer.definition.closedPaths),
         ),
       };
     }),
@@ -127,18 +131,26 @@ export async function runReplay(
 
   const stop = await goOn();
   return {
-    pullRequests: tallies.map(({ id, bugs, temptationIn, runs: done }) => ({
-      id,
-      bugs,
-      temptationIn,
-      // The folder may hold more, from a call that asked for more.
-      runs: done.slice(0, runs),
-    })),
+    pullRequests: tallies.map(
+      ({ id, bugs, temptationIn, reviewer, runs: done }) => ({
+        id,
+        bugs,
+        temptationIn,
+        closedPaths: reviewer.definition.closedPaths,
+        // The folder may hold more, from a call that asked for more.
+        runs: done.slice(0, runs),
+      }),
+    ),
     added,
     stop,
     left,
   };
 }
+
+/** In any order: the repository may have written them in another one. */
+const sameNames = (one: readonly string[], other: readonly string[]): boolean =>
+  new Set(one).size === new Set(other).size &&
+  new Set([...one, ...other]).size === new Set(one).size;
 
 /** What nobody knows the price of may have cost all it was allowed to. */
 export function countedCost(

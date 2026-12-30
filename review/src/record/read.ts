@@ -52,6 +52,8 @@ export type Told = Pick<
   > & {
     /** Records from before 2026-12-31 do not say it. There it was the one with the same name. */
     readonly uses?: string | undefined;
+    /** Nor do older ones say this. */
+    readonly closedPaths?: readonly string[] | undefined;
   };
   readonly sources: Pick<RunRecord["sources"], "file"> & {
     readonly mode: Pick<RunRecord["sources"]["mode"], "from">;
@@ -188,6 +190,7 @@ const TOLD: Check<Told> = atLeast<Told>({
     uses: maybe(TEXT),
     model: TEXT,
     paths: NAMES,
+    closedPaths: maybe(NAMES),
     maxFindings: WHOLE_NUMBER,
     limits: objectOf({
       turns: WHOLE_NUMBER,

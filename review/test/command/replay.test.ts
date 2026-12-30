@@ -232,6 +232,45 @@ describe("ARCH-NO-EXECUTION: what a repository closes is closed to a replay, too
     expect(asked).not.toContain("acme");
   });
 
+  test("a file closed since the last replay: the old results do not count, and what they said goes to no model", async () => {
+    const repository = branchOf(
+      {},
+      { "customers/acme.ts": "one();\n", "src/a.ts": "open();\n" },
+    );
+    const said = "The customer Acme pays twice.";
+    const desk = await replayDesk(
+      [
+        findings(about("customers/acme", { problem: said })),
+        findings(about("src/a")),
+      ],
+      [
+        {
+          id: "old",
+          repository: repository.folder,
+          base: repository.git("rev-parse", "main"),
+          head: repository.git("rev-parse", "my-branch"),
+          bugs: [],
+        },
+      ],
+    );
+    await desk.replay("--runs", "1").ended;
+    expect(desk.marks()).toContain(said);
+    repository.git("switch", "--quiet", "main");
+    repository.write({ [SETTINGS]: 'closedPaths: ["customers"]\n' });
+    repository.commit();
+
+    const second = await desk.replay("--runs", "1").ended;
+    const third = await desk.replay("--runs", "1").ended;
+
+    expect(second.err).toContain("old, run 1 of 1:");
+    expect(second.out).toContain("1 of 1 runs happened.");
+    expect(third.out).toContain("1 of 1 runs happened, 1 of them before.");
+    const sent = bodies(desk.run.requests());
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toContain("Acme");
+    expect(desk.results()).toEqual(["old-1.json", "old-2.json"]);
+  });
+
   test("and when nobody can tell what is closed, it does not begin", async () => {
     const desk = await replayDesk(
       [],

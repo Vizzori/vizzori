@@ -13,6 +13,8 @@ export interface PastRun {
   readonly number: number;
   readonly base: string;
   readonly head: string;
+  /** Patterns of the files it could not see. */
+  readonly closedPaths: readonly string[];
   readonly happened: boolean;
   /** Those a person would have seen. */
   readonly findings: readonly Selected[];
@@ -82,6 +84,8 @@ export function runOf(record: Told, number: number): PastRun {
     number,
     base,
     head,
+    // One that does not say it is from before a file could be closed.
+    closedPaths: record.settings.closedPaths ?? [],
     happened: happened(outcome.kind),
     findings: selection.shown,
     leftOut: selection.leftOut.length,
