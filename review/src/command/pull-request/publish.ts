@@ -156,12 +156,14 @@ function fromReason({
   commit,
   settings,
   reason,
+  beganAt,
 }: Extract<MessageSource, { readonly kind: "reason" }>): Made {
   return {
     ok: true,
     result: { commit, happened: false, found: [], most: 0 },
     settings,
-    beganAt: undefined,
+    // A time in the future would keep every later review out.
+    beganAt: beganAt === undefined ? undefined : Math.min(beganAt, Date.now()),
     warning: undefined,
     report: ({ earlier }) => [[noReview(reason)], ...showEarlier(earlier)],
   };

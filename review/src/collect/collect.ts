@@ -30,13 +30,20 @@ export type NotCollected =
   | { readonly kind: "head gone" }
   | { readonly kind: "no code"; readonly detail: string };
 
+export interface Around {
+  readonly state: string;
+  readonly program: GitProgram;
+  /** Hears which commit it is about as soon as that is known. More can go wrong from there on. */
+  readonly onHead: (head: CommitSha) => void;
+}
+
 /**
  * Reads a pull request, stores its code as data below the folder `state`, and finds out how the main
  * branch wants it to be reviewed.
  */
 export async function collect(
   { place, key }: { readonly place: PullRequestPlace; readonly key: Key },
-  { state, program }: { readonly state: string; readonly program: GitProgram },
+  { state, program, onHead }: Around,
   definition: ReviewerDefinition,
   patience: Patience,
 ): Promise<Collected> {
@@ -48,6 +55,8 @@ export async function collect(
     if (!read.ok) return missing({ kind: "not read", problem: read });
     const { open, head, baseBranch, mainBranch } = read.value;
     if (!open) return missing({ kind: "not open" });
+    // Elsewhere the settings say whether anybody wants a word about it, and they are not here yet.
+    if (baseBranch === mainBranch) onHead(head);
 
     const { url, headRef } = place.code;
     const names = [
@@ -65,8 +74,9 @@ export async function collect(
     const { snapshot } = opened;
     // A push on top of it leaves the commit in the history, but its review could not be published.
     const newest = await findCommit(snapshot, kept.head, signal);
-    if (newest === head)
-      return withSettings(snapshot, kept, definition, signal);
+    if (newest !== head) continue;
+    onHead(head);
+    return withSettings(snapshot, kept, definition, signal);
   }
   return missing({ kind: "head gone" });
 }

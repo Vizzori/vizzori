@@ -1,10 +1,17 @@
 import type { Environment } from "../../access/access.ts";
 import { readHostAccess } from "../../host/address.ts";
-import { runStage, type StageEnd } from "../../stage/stage.ts";
+import { runStage, StageKilled, type StageEnd } from "../../stage/stage.ts";
 import type { Answer, Surroundings } from "../answer.ts";
 import type { ReviewOptions } from "../options.ts";
 import { didNotHappen, orWhyNot, readTools } from "../review/conduct.ts";
-import { MESSAGE_SOURCE, optionsFor } from "./message-source.ts";
+import { noReview } from "../report.ts";
+import {
+  BEGAN,
+  BROKE,
+  MESSAGE_SOURCE,
+  optionsFor,
+  type MessageSource,
+} from "./message-source.ts";
 
 /** What a step gets from the environment. Everything else stays with the process that starts it. */
 const FOR_EVERY_STEP = [
@@ -39,6 +46,12 @@ const PUBLISHES: Step = {
   timeLimitMs: 30 * 60_000,
 };
 
+interface StepEnd extends StageEnd {
+  readonly code: Answer["code"];
+  /** By what, when it did not come to its own end. Then nobody has said so yet. */
+  readonly killed: string | undefined;
+}
+
 /**
  * `vizzori review --pull-request`: a review, and the message about it. This process was given all
  * the keys, so it reads no text of a stranger and talks to nobody. It starts one process that reads
@@ -50,23 +63,31 @@ export function reviewPullRequest(
   surroundings: Surroundings,
 ): Promise<Answer> {
   const { environment, cancel, tell } = surroundings;
-  const run = (
+  const run = async (
     { gets, timeLimitMs: limit }: Step,
     args: readonly string[],
     hear: (text: string) => void,
-  ): Promise<StageEnd> =>
-    runStage(
-      {
-        program: surroundings.program,
-        args: ["review", ...args],
-        folder: surroundings.folder,
-        environment: only([...FOR_EVERY_STEP, ...gets], environment),
-        timeLimitMs: limit,
-        tell: hear,
-        onPause: surroundings.onPause,
-      },
-      cancel,
-    );
+  ): Promise<StepEnd> => {
+    try {
+      const end = await runStage(
+        {
+          program: surroundings.program,
+          args: ["review", ...args],
+          folder: surroundings.folder,
+          environment: only([...FOR_EVERY_STEP, ...gets], environment),
+          timeLimitMs: limit,
+          tell: hear,
+          onPause: surroundings.onPause,
+        },
+        cancel,
+      );
+      return { ...end, code: codeOf(end), killed: undefined };
+    } catch (error) {
+      if (cancel.aborted || !(error instanceof StageKilled)) throw error;
+      const { message: killed, handedOn } = error;
+      return { code: 1, out: "", err: "", handedOn, killed: `${killed}.` };
+    }
+  };
   const target = `--pull-request=${link}`;
   return orWhyNot(async () => {
     // Whatever is missing is said now, and not by the step that needs it, after others have run.
@@ -79,7 +100,9 @@ export function reviewPullRequest(
 
     const access = await run(PUBLISHES, ["publish", target, "--check"], quiet);
     if (access.code !== 0)
-      return didNotHappen(`the message cannot be written: ${access.err}`);
+      return didNotHappen(
+        `the message cannot be written: ${access.killed ?? access.err}`,
+      );
     const reviewed = await run(
       REVIEWS,
       [
@@ -92,20 +115,48 @@ export function reviewPullRequest(
       ],
       tell,
     );
-    const code = codeOf(reviewed);
-    const { out, handedOn } = reviewed;
+    const { code, out, killed } = reviewed;
+    // What the step said itself was heard already.
+    const why = killed === undefined ? "" : `${noReview(killed)}\n`;
+    const source = sourceIn(reviewed.handedOn);
     // Whoever stopped it knows, and what the message says about the commit before is still true.
-    if (cancel.aborted || !MESSAGE_SOURCE.holds(handedOn)) return { code, out };
+    if (cancel.aborted || source === undefined) return { code, out, err: why };
     const published = await run(
       PUBLISHES,
-      ["publish", target, ...optionsFor(handedOn)],
+      ["publish", target, ...optionsFor(source)],
       tell,
     );
+    const err = [
+      why,
+      ...(published.killed === undefined
+        ? []
+        : [`The message was not written: ${published.killed}\n`]),
+      ...(published.out === "" && source.kind === "record"
+        ? [
+            `Without another review: vizzori review publish --pull-request ${link} --record "${source.file}"\n`,
+          ]
+        : []),
+    ].join("");
     // Only a review that happened says something to a program that reads our output.
     return code === 0
-      ? { code: codeOf(published), out: out + published.out }
-      : { code, err: published.out };
+      ? { code: published.code, out: out + published.out, err }
+      : { code, err: published.out + err };
   }, surroundings);
+}
+
+/** What the message is made of. Nothing when it shall stay as it is. */
+function sourceIn(handedOn: unknown): MessageSource | undefined {
+  if (MESSAGE_SOURCE.holds(handedOn)) return handedOn;
+  if (!BEGAN.holds(handedOn)) return undefined;
+  // It ended without a word about the commit: it was killed, or it broke where nobody foresaw it.
+  const { commit, beganAt } = handedOn;
+  return {
+    kind: "reason",
+    commit,
+    settings: undefined,
+    reason: BROKE,
+    beganAt,
+  };
 }
 
 /** It hears nothing: the answer comes in our own words. */

@@ -17,7 +17,12 @@ import {
   readTools,
   stateFolder,
 } from "../review/conduct.ts";
-import type { MessageSource } from "./message-source.ts";
+import {
+  BROKE,
+  type Began,
+  type MessageSource,
+  type Silent,
+} from "./message-source.ts";
 import { whyNot } from "./why-not.ts";
 
 /**
@@ -29,8 +34,16 @@ export function reviewWithoutMessage(
   options: ReviewOptions,
   surroundings: Surroundings,
 ): Promise<Answer> {
-  const { environment, tell } = surroundings;
-  const handOn = (source: MessageSource): void => surroundings.handOn(source);
+  const { environment, tell, cancel } = surroundings;
+  const beganAt = Date.now();
+  /** Since then the pull request can hear why there was no review. */
+  let commit: CommitSha | undefined;
+  const handOn = (source: MessageSource | Began | Silent): void =>
+    surroundings.handOn(source);
+  const because = (reason: string, settings?: CommitSha): void => {
+    if (commit !== undefined)
+      handOn({ kind: "reason", commit, settings, reason, beganAt });
+  };
   return orWhyNot(async () => {
     const ready = await readTools(surroundings);
     if (!ready.ok) return ready.answer;
@@ -40,31 +53,66 @@ export function reviewWithoutMessage(
     const { place } = host.access;
 
     tell(`Fetches the code of number ${place.number} in ${place.project}.\n`);
-    const collected = await collect(
-      host.access,
-      { state: stateFolder(surroundings), program: gitOf(surroundings) },
-      definition,
-      patienceOf(surroundings),
-    );
-    if (!collected.ok) return didNotHappen(whyNotCollected(collected.why));
-    const { head, base, settings } = collected;
-    const because = (reason: string, file: CommitSha | undefined): void =>
-      handOn({ kind: "reason", commit: head.commit, settings: file, reason });
-    if (!settings.ok) {
-      because(settings.problem, settings.commit);
-      return didNotHappen(settings.problem);
+    try {
+      const collected = await collect(
+        host.access,
+        {
+          state: stateFolder(surroundings),
+          program: gitOf(surroundings),
+          onHead(head) {
+            commit = head;
+            handOn({ kind: "began", commit, beganAt });
+          },
+        },
+        definition,
+        patienceOf(surroundings),
+      );
+      if (!collected.ok) {
+        const { why } = collected;
+        // Closed, or pushed to again and again: nobody waits for a word about this commit.
+        if (why.kind === "not open" || why.kind === "head gone")
+          handOn({ kind: "silent" });
+        else because(inPublic(why));
+        return didNotHappen(whyNotCollected(why));
+      }
+      const { head, base, settings } = collected;
+      if (!settings.ok) {
+        because(settings.problem, settings.commit);
+        return didNotHappen(settings.problem);
+      }
+      const limited = inTime(settings.reviewer, options);
+      if (!limited.ok) {
+        handOn({ kind: "silent" });
+        return limited.answer;
+      }
+      const { reviewer } = limited;
+      const order = { head, base, reviewer };
+      const conducted = await conduct(connection, order, options, surroundings);
+      if (conducted.kind === "recorded")
+        handOn({ kind: "record", file: conducted.file });
+      else because("its record cannot be stored.", reviewer.sources.file);
+      return answerAbout(conducted);
+    } catch (error) {
+      if (!cancel.aborted) because(BROKE);
+      throw error;
     }
-    const limited = inTime(settings.reviewer, options);
-    if (!limited.ok) return limited.answer;
-    const { reviewer } = limited;
-    const order = { head, base, reviewer };
-    const conducted = await conduct(connection, order, options, surroundings);
-    if (conducted.kind === "recorded")
-      handOn({ kind: "record", file: conducted.file });
-    if (conducted.kind === "not recorded")
-      because("its record cannot be stored.", reviewer.sources.file);
-    return answerAbout(conducted);
   }, surroundings);
+}
+
+/** What git or the other side said can name a folder of this computer, or an account. */
+function inPublic(why: NotCollected): string {
+  switch (why.kind) {
+    case "not read":
+      return whyNotCollected({
+        ...why,
+        problem: { ...why.problem, detail: "" },
+      });
+    case "no code":
+      return "its code cannot be fetched.";
+    case "not open":
+    case "head gone":
+      return whyNotCollected(why);
+  }
 }
 
 function whyNotCollected(why: NotCollected): string {

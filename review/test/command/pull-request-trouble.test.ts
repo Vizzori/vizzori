@@ -1,5 +1,7 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { HOSTS } from "../host/dialects.ts";
+import { HOSTS, type HostName } from "../host/dialects.ts";
 import {
   READ_TOKEN,
   WRITE_TOKEN,
@@ -11,7 +13,17 @@ import {
   pullRequestDesk,
   type PullRequestDesk,
 } from "../host/pull-request-desk.ts";
-import { DIVISION, findings, start, verdict } from "./command.ts";
+import { answerTo } from "../../src/command/command.ts";
+import {
+  DIVISION,
+  findings,
+  recordNamedIn,
+  start,
+  verdict,
+  type Ended,
+} from "./command.ts";
+
+const CLI = new URL("../../src/cli.ts", import.meta.url);
 
 const found = [findings(DIVISION), verdict("confirmed")];
 
@@ -76,11 +88,6 @@ describe.each(HOSTS)("%s: what can go wrong", (name) => {
       /its code cannot be fetched/,
     ],
     [
-      "git is sent elsewhere, and the key would go along",
-      ({ host }) => (host.state.gitMoved = true),
-      /its code cannot be fetched/,
-    ],
-    [
       "the other key does not open it",
       ({ host }) =>
         (host.trouble = always(
@@ -102,6 +109,107 @@ describe.each(HOSTS)("%s: what can go wrong", (name) => {
     nothingBegan(desk);
   });
 });
+
+/** Leaves a message about a review that found nothing, and then somebody pushes. */
+async function afterNoFindings(name: HostName): Promise<PullRequestDesk> {
+  const desk = await pullRequestDesk(name, [findings()]);
+  expect((await desk.review()).code).toBe(0);
+  expect(desk.message()).toMatch(/no findings/i);
+  desk.push({ "src/more.ts": "export const more = 1;\n" });
+  return desk;
+}
+
+describe.each(HOSTS)("%s: a review that breaks outside the model", (name) => {
+  test("REVIEW-FAIL-LOUD: the code cannot be fetched, and the message of the commit before gives way", async () => {
+    const desk = await afterNoFindings(name);
+    // The key would go along to the other address.
+    desk.host.state.gitMoved = true;
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toMatch(
+      /The review did not happen: its code cannot be fetched/,
+    );
+    expect(desk.message()).toContain(desk.host.state.head);
+    expect(desk.message()).toMatch(/did not happen/);
+    expect(desk.message()).toContain("its code cannot be fetched.");
+    expect(desk.message()).not.toMatch(/no findings/i);
+    // What git said names folders of this computer.
+    expect(desk.message()).not.toMatch(/fatal|vizzori-command-/);
+    expect(desk.run.requests()).toHaveLength(1);
+  });
+
+  test("REVIEW-FAIL-LOUD: the step that reviews is killed, and the message says that something broke", async () => {
+    const desk = await afterNoFindings(name);
+    const { head } = desk.host.state;
+
+    const { code, err } = await throughProgram(
+      desk,
+      "--no-message",
+      `process.send({ kind: "began", commit: "${head}", beganAt: Date.now() }, () => process.kill(process.pid, "SIGKILL"));`,
+    );
+
+    expect(code).toBe(1);
+    expect(err).not.toContain("Record: ");
+    expect(desk.message()).toContain(head);
+    expect(desk.message()).toMatch(/did not happen/);
+    expect(desk.message()).toContain("something broke on the way.");
+    expect(desk.message()).not.toMatch(/no findings/i);
+  });
+
+  test("REVIEW-FAIL-LOUD: the step that writes is killed, and the review that was paid for is printed", async () => {
+    const desk = await pullRequestDesk(name, found);
+
+    const { code, out, err } = await throughProgram(
+      desk,
+      "--record",
+      'process.kill(process.pid, "SIGKILL");',
+    );
+
+    expect(code).toBe(1);
+    expect(out).toContain(DIVISION.problem);
+    const { file } = recordNamedIn({ code, out, err });
+    expect(err).not.toContain("The review did not happen");
+    expect(err).toContain(
+      `Without another review: vizzori review publish --pull-request ${desk.host.link} --record "${file}"\n`,
+    );
+    expect(desk.messages()).toEqual([]);
+  });
+});
+
+/**
+ * Runs the command with a program of its own for the steps. It does this in place of the step that
+ * is called with such an option, and is our program for the others.
+ */
+async function throughProgram(
+  desk: PullRequestDesk,
+  option: string,
+  instead: string,
+): Promise<Ended> {
+  const program = join(desk.folder, "program.mjs");
+  writeFileSync(
+    program,
+    `if (process.argv.some((one) => one.startsWith("${option}"))) { ${instead} }
+else await import("${CLI.href}");`,
+  );
+  let told = "";
+  const {
+    code,
+    out = "",
+    err = "",
+  } = await answerTo(["review", "--pull-request", desk.host.link], {
+    folder: desk.folder,
+    environment: { PATH: process.env["PATH"], ...desk.environment },
+    home: desk.folder,
+    cancel: new AbortController().signal,
+    tell: (text) => (told += text),
+    onPause: () => undefined,
+    program,
+    handOn: () => undefined,
+  });
+  return { code, out, err: told + err };
+}
 
 /** Somebody pushes after the host named the head and before git fetched it, so many times. */
 function pushesMeanwhile(desk: PullRequestDesk, times: number): void {

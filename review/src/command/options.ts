@@ -36,6 +36,7 @@ against the code again, and what looks like a key is cut out.
   --record <file>         what the message is about
   --reason <text>         in place of a record: why there was no review. It needs
                           --commit <commit>, and may have --settings <commit>
+                          and --began-at <milliseconds since 1970>
   --check                 write nothing, only see whether the host would allow it
 
 review replay: the old pull requests that <folder>/set.yaml lists, to measure
@@ -175,10 +176,11 @@ function readPublish(args: readonly string[]): Options {
       reason: { type: "string" },
       commit: { type: "string", default: "" },
       settings: { type: "string" },
+      "began-at": { type: "string" },
     },
   });
   const { "pull-request": link, check, record, reason } = values;
-  const { commit, settings } = values;
+  const { commit, settings, "began-at": began } = values;
   if (link === "") return wrong("--pull-request needs a link");
   const given = [check || undefined, record, reason].filter(
     (one) => one !== undefined,
@@ -196,7 +198,10 @@ function readPublish(args: readonly string[]): Options {
     (settings !== undefined && !isCommitSha(settings))
   )
     return wrong("--reason needs the full names of its commits");
-  const source = { kind: "reason", commit, settings, reason } as const;
+  if (began !== undefined && !/^[1-9]\d{0,14}$/.test(began))
+    return wrong("--began-at needs a time in milliseconds");
+  const beganAt = began === undefined ? undefined : Number(began);
+  const source = { kind: "reason", commit, settings, reason, beganAt } as const;
   return { kind: "publish", link, source };
 }
 
