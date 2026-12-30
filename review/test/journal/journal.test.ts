@@ -33,7 +33,12 @@ const OTHER: Origin = { ...WORK, version: "decade" };
 
 interface Core {
   readonly shift: Shift;
-  readonly journal: Journal;
+  readonly whole: Journal;
+  /** For tests in which every task is there to be led. */
+  readonly journal: {
+    begin(...asked: Parameters<Journal["begin"]>): Promise<Task>;
+    open(): Promise<readonly Task[]>;
+  };
   /** What it waited for, each time once. */
   readonly waited: readonly string[];
   /** Why the database did not go on, by the code it gave, each time. */
@@ -59,7 +64,21 @@ async function coreOn(address: Key, pauseMs = 20): Promise<Core> {
     gone.abort();
     await shift.end();
   });
-  return { shift, journal: journalOf(shift), waited, causes, gone };
+  const whole = journalOf(shift);
+  const journal: Core["journal"] = {
+    begin: async (...asked) => {
+      const found = await whole.begin(...asked);
+      if (found.is !== "to lead")
+        throw new Error(`${found.name} is ${found.is}`);
+      return found.task;
+    },
+    open: async () => {
+      const { tasks, aside } = await whole.open();
+      expect(aside).toEqual([]);
+      return tasks;
+    },
+  };
+  return { shift, whole, journal, waited, causes, gone };
 }
 
 const PLANNED: Entry = {
@@ -194,6 +213,74 @@ describe.skipIf(NO_POSTGRES)("fields of their own", () => {
     );
     expect(await journal.open()).toEqual([]);
   });
+});
+
+/** What a later release may have written after the first entry. */
+const LATER: readonly (readonly [
+  string,
+  unknown,
+  number,
+  RegExp | undefined,
+])[] = [
+  [
+    "a field that is new",
+    {
+      ...PLANNED,
+      run: { ...PLANNED.run, machine: "m1" },
+      colour: "red",
+    },
+    1,
+    undefined,
+  ],
+  [
+    "a kind of entry that is new",
+    { kind: "moved", to: "m1" },
+    1,
+    /entry 2: it is not an object whose kind is one of begun/,
+  ],
+  [
+    "a value that is new",
+    { ...PLANNED, because: "full moon" },
+    1,
+    /entry 2: because must be one of flow/,
+  ],
+  [
+    "a form that is new",
+    PLANNED,
+    2,
+    /entry 2: it has form 2, and this release reads up to 1$/,
+  ],
+];
+
+describe.skipIf(NO_POSTGRES)("an entry from a later release", () => {
+  test.each(LATER)(
+    "ARCH-CORE-DATABASE: with %s in it, the other tasks go on",
+    async (_, entry, form, line) => {
+      const { core } = await makeDatabase();
+      const { shift, whole, journal } = await coreOn(core);
+      await journal.begin(WORK, PLAYED_TERMS);
+      const other = await journal.begin(OTHER, PLAYED_TERMS);
+      await shift.do((database, number) =>
+        database.ask(
+          "insert into core.entries (task, number, entry, form, shift) values (1, 2, $1, $2, $3)",
+          [entry, form, number],
+        ),
+      );
+      const { tasks, aside } = await whole.open();
+      expect(tasks.map(({ name }) => name)).toEqual(
+        line === undefined ? ["T1", "T2"] : ["T2"],
+      );
+      expect(aside.map(({ name }) => name)).toEqual(
+        line === undefined ? [] : ["T1"],
+      );
+      expect(aside[0]?.line ?? "").toMatch(line ?? /^$/);
+      expect(aside[0]?.line ?? "").not.toMatch(/moon|m1|\n/);
+      expect((await whole.begin(WORK, PLAYED_TERMS)).is).toBe(
+        line === undefined ? "to lead" : "set aside",
+      );
+      await other.write([PLANNED]);
+    },
+  );
 });
 
 const SHA256 = "0".repeat(64);
@@ -341,8 +428,11 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
       expect(began).toBe(false);
       await database.ask(ADDS_A_TASK);
     });
-    const { journal } = (await newer) ?? old;
-    expect((await journal.begin(OTHER, PLAYED_TERMS)).name).toBe("T1");
+    const { shift } = (await newer) ?? old;
+    const seen = await shift.do((database) =>
+      database.ask("select number from core.tasks"),
+    );
+    expect(seen).toEqual([{ number: 1 }]);
   });
 
   test("ARCH-CORE-DATABASE: one that was cut off and not replaced goes on", async () => {
@@ -456,7 +546,7 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
           if (causes.length === 0)
             await own.run("set local statement_timeout = 50");
           await own.ask(
-            "insert into core.entries (task, number, entry, shift) values (1, 2, $1, $2)",
+            "insert into core.entries (task, number, entry, shift, form) values (1, 2, $1, $2, 1)",
             [PLANNED, number],
           );
         });

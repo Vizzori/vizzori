@@ -35,7 +35,7 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
     const mayEnd = new Promise<void>((resolve) => (ends = resolve));
     const calls: string[] = [];
     const leadOne = async (subject: string): Promise<readonly Entry[]> => {
-      const task = await journal.begin(
+      const found = await journal.begin(
         {
           host: "code.example",
           repository: "4711",
@@ -45,6 +45,8 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
         },
         PLAYED_TERMS,
       );
+      if (found.is !== "to lead") throw new Error(`it is ${found.is}`);
+      const { task } = found;
       const begun = task.entries.map(({ entry }) => entry);
       const entries = [...begun];
       const { answer } = standInFor(CASES["all-well"]);

@@ -1,8 +1,8 @@
 import type { Entry, Origin, Terms } from "../flow/journal.ts";
 import type { Stamp, Written } from "../flow/written.ts";
-import { objectOf, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
+import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
+import { addEntries, checked, clockOf, readEntries } from "./kept.ts";
 import type { Database } from "./postgres/database.ts";
-import { ENTRY, problemOf } from "./entries.ts";
 import type { Shift } from "./postgres/shift.ts";
 
 /** One task as it is kept, for the one who leads it. */
@@ -17,47 +17,60 @@ export interface Task {
   write(entries: readonly Entry[]): Promise<void>;
 }
 
+/** A task whose journal this release cannot read. Nobody leads it until a release comes that can. */
+export interface SetAside {
+  readonly name: string;
+  /** One line for whoever runs the service. */
+  readonly line: string;
+}
+
+export type Found =
+  | ({ readonly is: "to lead" } & { readonly task: Task })
+  | ({ readonly is: "set aside" } & SetAside);
+
+export interface Open {
+  readonly tasks: readonly Task[];
+  readonly aside: readonly SetAside[];
+}
+
 export interface Journal {
   /** The task for this work: a new one, or the one that is there already. */
-  begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Task>;
+  begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Found>;
   /** The tasks that have not ended, the oldest first. */
-  open(): Promise<readonly Task[]>;
+  open(): Promise<Open>;
 }
 
 const TASK = objectOf({ number: WHOLE_NUMBER });
-const TIME: Check<number> = {
-  called: "a time",
-  holds: (value): value is number =>
-    typeof value === "number" && Number.isFinite(value),
-};
-const NOW = objectOf({ at: TIME });
-const KEPT = objectOf({ entry: ENTRY, at: TIME, shift: WHOLE_NUMBER });
-/** In milliseconds since 1970. */
-const MS = "extract(epoch from %)::double precision * 1000";
 
 export function journalOf(shift: Shift): Journal {
-  const taskOf = async (
+  const find = async (
     database: Database,
-    { number, current }: { readonly number: number; readonly current: number },
-  ): Promise<Task> => {
-    const entries = await entriesOf(database, number);
-    const [now] = await database.ask(
-      `select ${MS.replace("%", "clock_timestamp()")} as at`,
-    );
+    number: number,
+    current: number,
+  ): Promise<Found> => {
+    const kept = await readEntries(database, number);
+    const name = `T${number}`;
+    if (!kept.ok)
+      return {
+        is: "set aside",
+        name,
+        line: `${name} is set aside, this release cannot read it: ${kept.problem}`,
+      };
+    const { entries } = kept;
     let count = entries.length;
-    return {
-      name: `T${number}`,
+    const task: Task = {
+      name,
       entries,
-      now: { at: checked(now, NOW).at, shift: current },
+      now: { at: await clockOf(database), shift: current },
       write: async (more) => {
-        const place = { number, after: count };
         await shift.do((own, writing) =>
-          add(own, { ...place, shift: writing }, more),
+          addEntries(own, { task: number, after: count, shift: writing }, more),
         );
         // Not before it is kept: after a refusal the next entry would leave a gap.
         count += more.length;
       },
     };
+    return { is: "to lead", task };
   };
   return {
     begin: (origin, terms) => {
@@ -71,8 +84,7 @@ export function journalOf(shift: Shift): Journal {
            where host = $1 and repository = $2 and subject = $3 and version = $4`,
           same,
         );
-        if (there)
-          return taskOf(database, { ...checked(there, TASK), current });
+        if (there) return find(database, checked(there, TASK).number, current);
         const [made] = await database.ask(
           `insert into core.tasks (host, repository, subject, version, attempt)
            values ($1, $2, $3, $4, 1) returning number`,
@@ -80,10 +92,10 @@ export function journalOf(shift: Shift): Journal {
         );
         const { number } = checked(made, TASK);
         const full = { ...terms, task: `T${number}` };
-        await add(database, { number, after: 0, shift: current }, [
+        await addEntries(database, { task: number, after: 0, shift: current }, [
           { kind: "begun", terms: full, origin },
         ]);
-        return taskOf(database, { number, current });
+        return find(database, number, current);
       });
     },
     open: () =>
@@ -94,66 +106,14 @@ export function journalOf(shift: Shift): Journal {
            ) order by number`,
         );
         const tasks: Task[] = [];
-        for (const row of rows)
-          tasks.push(
-            await taskOf(database, { ...checked(row, TASK), current }),
-          );
-        return tasks;
+        const aside: SetAside[] = [];
+        for (const row of rows) {
+          const { number } = checked(row, TASK);
+          const found = await find(database, number, current);
+          if (found.is === "to lead") tasks.push(found.task);
+          else aside.push({ name: found.name, line: found.line });
+        }
+        return { tasks, aside };
       }),
   };
-}
-
-async function entriesOf(
-  database: Database,
-  task: number,
-): Promise<readonly Written[]> {
-  const rows = await database.ask(
-    `select entry, ${MS.replace("%", "at")} as at, shift from core.entries
-     where task = $1 order by number`,
-    [task],
-  );
-  return rows.map((row) => checked(row, KEPT));
-}
-
-const NEW = `jsonb_array_elements($3::jsonb) with ordinality as new (entry, place)`;
-
-/** Entries that are there already, because the answer was lost the first time, are left as they are. */
-async function add(
-  database: Database,
-  {
-    number,
-    after,
-    shift,
-  }: {
-    readonly number: number;
-    readonly after: number;
-    readonly shift: number;
-  },
-  entries: readonly Entry[],
-): Promise<void> {
-  for (const entry of entries)
-    if (!ENTRY.holds(entry))
-      throw new Error(`not for the journal: ${problemOf(entry)}`);
-  if (entries.length === 0) return;
-  const values = [number, after, JSON.stringify(entries)];
-  await database.ask(
-    `insert into core.entries (task, number, entry, shift)
-     select $1, $2::integer + place, entry, $4 from ${NEW}
-     on conflict (task, number) do nothing`,
-    [...values, shift],
-  );
-  const same = await database.ask(
-    `select old.number from core.entries as old
-     join ${NEW} on old.number = $2::integer + place and old.entry = new.entry
-     where old.task = $1`,
-    values,
-  );
-  if (same.length !== entries.length)
-    throw new Error(`the journal of T${number} goes on in another way`);
-}
-
-function checked<T>(row: unknown, check: Check<T>): T {
-  if (!check.holds(row))
-    throw new Error(`the journal holds something that is not ${check.called}`);
-  return row;
 }

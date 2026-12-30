@@ -26,7 +26,7 @@ const shift = await beginShift({
   signal: AbortSignal.timeout(15_000),
   hear: () => {},
 });
-const task = await journalOf(shift).begin(
+const found = await journalOf(shift).begin(
   {
     host: "code.example",
     repository: "4711",
@@ -36,6 +36,8 @@ const task = await journalOf(shift).begin(
   },
   PLAYED_TERMS,
 );
+if (found.is !== "to lead") throw new Error(`it is ${found.is}`);
+const { task } = found;
 const begun = task.entries.map(({ entry }) => entry);
 const journal: Entry[] = [...begun];
 const { answer } = standInFor(CASES["all-well"]);

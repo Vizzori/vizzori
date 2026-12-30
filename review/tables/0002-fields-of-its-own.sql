@@ -19,8 +19,10 @@ alter table core.tasks
   add column attempt integer not null check (attempt > 0),
   add unique (host, repository, subject, version, attempt);
 
--- In which shift it was written. Between two shifts nobody knows how long nothing worked.
+-- In which form it was written: a release leaves alone what a later one wrote in another form. And in
+-- which shift: between two of them nobody knows how long nothing worked.
 alter table core.entries
+  add column form integer not null check (form > 0),
   add column shift integer not null references core.shifts;
 
 -- Who a person is. The journal names them only by the id, which says nothing about them. So a name can

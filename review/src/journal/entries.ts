@@ -13,10 +13,11 @@ import {
   describe,
   listOf,
   maybe,
-  objectOf,
+  objectOf as strictly,
   oneOf,
   WHOLE_NUMBER,
   type Check,
+  type Shape,
 } from "../shape/shape.ts";
 
 function written(called: string, pattern: RegExp): Check<string> {
@@ -101,143 +102,181 @@ function variantOf<T>(
   };
 }
 
-const RUN = objectOf<Run>({
-  step: NAME,
-  item: maybe(NAME),
-  number: WHOLE_NUMBER,
-});
-const RUNS = listOf(RUN_NAME);
-const CAUSE = oneOf(CAUSES);
-const WHEN = oneOf([...CAUSES, "missing", "unsure"]);
-const LIMIT = objectOf({ microDollars: AMOUNT, timeMs: AMOUNT });
-
-const SPENT = {
-  kept: maybe(objectOf({ record: NAME, sha256: SHA256 })),
-  microDollars: maybe(AMOUNT),
-};
-const CAME = {
-  ...SPENT,
-  missing: maybe(listOf(oneOf(MISSING))),
-  verdict: maybe(oneOf(["confirmed", "refuted", "unsure"])),
-  handed: maybe(
-    listOf(objectOf<Handed>({ item: NAME, about: maybe(NAME), from: RUNS })),
-  ),
-  left: maybe(listOf(objectOf({ item: NAME, why: WORDS }))),
-  numbers: maybe(eachOf(WORDS, AMOUNT)),
-};
-
 type Ended<Status> = Extract<Outcome, { readonly status: Status }>;
-
-const OUTCOMES: {
-  readonly [Status in Outcome["status"]]: Check<Ended<Status>>;
-} = {
-  ok: objectOf<Ended<"ok">>({ status: oneOf(["ok"]), ...CAME }),
-  partial: objectOf<Ended<"partial">>({
-    status: oneOf(["partial"]),
-    cause: CAUSE,
-    about: maybe(NAME),
-    ...CAME,
-  }),
-  failed: objectOf<Ended<"failed">>({
-    status: oneOf(["failed"]),
-    cause: CAUSE,
-    about: maybe(NAME),
-    ...SPENT,
-  }),
-  cancelled: objectOf<Ended<"cancelled">>({
-    status: oneOf(["cancelled"]),
-    stop: maybe(oneOf(["not confirmed"])),
-    ...SPENT,
-  }),
-  lost: objectOf<Ended<"lost">>({ status: oneOf(["lost"]), ...SPENT }),
-};
-
-/** How a run ended, as whoever did the work says it. */
-export const OUTCOME: Check<Outcome> = variantOf<Outcome>("status", OUTCOMES);
-
-const TERMS = objectOf<Terms>({
-  task: NAME,
-  flow: objectOf({ name: NAME, version: WHOLE_NUMBER }),
-  microDollars: AMOUNT,
-  atOnce: WHOLE_NUMBER,
-  limits: eachOf(BRANCH, LIMIT),
-  lists: eachOf(
-    NAME,
-    listOf(objectOf<Item>({ item: NAME, about: maybe(NAME) })),
-  ),
-});
-
-const ORIGIN = objectOf<Origin>({
-  host: HOST,
-  repository: REPOSITORY,
-  subject: SUBJECT,
-  version: VERSION,
-  trigger: NAME,
-  person: maybe(PERSON),
-  team: maybe(NAME),
-});
 
 type OfKind<Kind> = Extract<Entry, { readonly kind: Kind }>;
 
-const ENTRIES: {
-  readonly [Kind in Entry["kind"]]: Check<OfKind<Kind>>;
-} = {
-  begun: objectOf<OfKind<"begun">>({
-    kind: oneOf(["begun"]),
-    terms: TERMS,
-    origin: maybe(ORIGIN),
-  }),
-  planned: objectOf<OfKind<"planned">>({
-    kind: oneOf(["planned"]),
-    run: RUN,
-    from: RUNS,
-    because: oneOf(["flow", "restart", ...CAUSES, "missing", "unsure"]),
-    limit: LIMIT,
-  }),
-  ended: objectOf<OfKind<"ended">>({
-    kind: oneOf(["ended"]),
-    run: RUN,
-    outcome: OUTCOME,
-  }),
-  reacted: objectOf<OfKind<"reacted">>({
-    kind: oneOf(["reacted"]),
-    run: RUN,
-    when: WHEN,
-    about: maybe(NAME),
-    rule: oneOf(["flow", "default"]),
-    place: AMOUNT,
-    do: oneOf(["repeat", "go-on", "record", "fail"]),
-  }),
-  "not started": objectOf<OfKind<"not started">>({
-    kind: oneOf(["not started"]),
+type ObjectOf = <T>(shape: Shape<T>) => Check<T>;
+
+/** An object that may have more fields than we know: a later release wrote them, and they are passed over. */
+function passingOver<T>(shape: Shape<T>): Check<T> {
+  const known = (value: unknown): unknown =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).filter(([name]) => Object.hasOwn(shape, name)),
+        )
+      : value;
+  const strict = strictly(shape);
+  return {
+    called: strict.called,
+    holds: (value): value is T => strict.holds(known(value)),
+    inside: (value) => strict.inside?.(known(value)),
+  };
+}
+
+interface Forms {
+  readonly entry: Check<Entry>;
+  readonly outcome: Check<Outcome>;
+}
+
+function formsWith(objectOf: ObjectOf): Forms {
+  const RUN = objectOf<Run>({
     step: NAME,
     item: maybe(NAME),
-    from: RUNS,
-    why: oneOf(WHY_NOT),
-  }),
-  "too late": objectOf<OfKind<"too late">>({
-    kind: oneOf(["too late"]),
-    run: RUN,
-  }),
-  stopped: objectOf<OfKind<"stopped">>({
-    kind: oneOf(["stopped"]),
-    stopped: anyOf(
-      objectOf({ by: oneOf(["a newer task"]) }),
-      objectOf({ by: oneOf(["a person"]), person: PERSON }),
-    ),
-  }),
-  closed: objectOf<OfKind<"closed">>({
-    kind: oneOf(["closed"]),
-    end: oneOf(["ok", "partial", "failed", "stopped"]),
-  }),
-};
+    number: WHOLE_NUMBER,
+  });
+  const RUNS = listOf(RUN_NAME);
+  const CAUSE = oneOf(CAUSES);
+  const WHEN = oneOf([...CAUSES, "missing", "unsure"]);
+  const LIMIT = objectOf({ microDollars: AMOUNT, timeMs: AMOUNT });
 
-export const ENTRY: Check<Entry> = variantOf<Entry>("kind", ENTRIES);
+  const SPENT = {
+    kept: maybe(objectOf({ record: NAME, sha256: SHA256 })),
+    microDollars: maybe(AMOUNT),
+  };
+  const CAME = {
+    ...SPENT,
+    missing: maybe(listOf(oneOf(MISSING))),
+    verdict: maybe(oneOf(["confirmed", "refuted", "unsure"])),
+    handed: maybe(
+      listOf(objectOf<Handed>({ item: NAME, about: maybe(NAME), from: RUNS })),
+    ),
+    left: maybe(listOf(objectOf({ item: NAME, why: WORDS }))),
+    numbers: maybe(eachOf(WORDS, AMOUNT)),
+  };
+
+  const OUTCOMES: {
+    readonly [Status in Outcome["status"]]: Check<Ended<Status>>;
+  } = {
+    ok: objectOf<Ended<"ok">>({ status: oneOf(["ok"]), ...CAME }),
+    partial: objectOf<Ended<"partial">>({
+      status: oneOf(["partial"]),
+      cause: CAUSE,
+      about: maybe(NAME),
+      ...CAME,
+    }),
+    failed: objectOf<Ended<"failed">>({
+      status: oneOf(["failed"]),
+      cause: CAUSE,
+      about: maybe(NAME),
+      ...SPENT,
+    }),
+    cancelled: objectOf<Ended<"cancelled">>({
+      status: oneOf(["cancelled"]),
+      stop: maybe(oneOf(["not confirmed"])),
+      ...SPENT,
+    }),
+    lost: objectOf<Ended<"lost">>({ status: oneOf(["lost"]), ...SPENT }),
+  };
+
+  const outcome = variantOf<Outcome>("status", OUTCOMES);
+
+  const TERMS = objectOf<Terms>({
+    task: NAME,
+    flow: objectOf({ name: NAME, version: WHOLE_NUMBER }),
+    microDollars: AMOUNT,
+    atOnce: WHOLE_NUMBER,
+    limits: eachOf(BRANCH, LIMIT),
+    lists: eachOf(
+      NAME,
+      listOf(objectOf<Item>({ item: NAME, about: maybe(NAME) })),
+    ),
+  });
+
+  const ORIGIN = objectOf<Origin>({
+    host: HOST,
+    repository: REPOSITORY,
+    subject: SUBJECT,
+    version: VERSION,
+    trigger: NAME,
+    person: maybe(PERSON),
+    team: maybe(NAME),
+  });
+
+  const ENTRIES: {
+    readonly [Kind in Entry["kind"]]: Check<OfKind<Kind>>;
+  } = {
+    begun: objectOf<OfKind<"begun">>({
+      kind: oneOf(["begun"]),
+      terms: TERMS,
+      origin: maybe(ORIGIN),
+    }),
+    planned: objectOf<OfKind<"planned">>({
+      kind: oneOf(["planned"]),
+      run: RUN,
+      from: RUNS,
+      because: oneOf(["flow", "restart", ...CAUSES, "missing", "unsure"]),
+      limit: LIMIT,
+    }),
+    ended: objectOf<OfKind<"ended">>({
+      kind: oneOf(["ended"]),
+      run: RUN,
+      outcome,
+    }),
+    reacted: objectOf<OfKind<"reacted">>({
+      kind: oneOf(["reacted"]),
+      run: RUN,
+      when: WHEN,
+      about: maybe(NAME),
+      rule: oneOf(["flow", "default"]),
+      place: AMOUNT,
+      do: oneOf(["repeat", "go-on", "record", "fail"]),
+    }),
+    "not started": objectOf<OfKind<"not started">>({
+      kind: oneOf(["not started"]),
+      step: NAME,
+      item: maybe(NAME),
+      from: RUNS,
+      why: oneOf(WHY_NOT),
+    }),
+    "too late": objectOf<OfKind<"too late">>({
+      kind: oneOf(["too late"]),
+      run: RUN,
+    }),
+    stopped: objectOf<OfKind<"stopped">>({
+      kind: oneOf(["stopped"]),
+      stopped: anyOf(
+        objectOf({ by: oneOf(["a newer task"]) }),
+        objectOf({ by: oneOf(["a person"]), person: PERSON }),
+      ),
+    }),
+    closed: objectOf<OfKind<"closed">>({
+      kind: oneOf(["closed"]),
+      end: oneOf(["ok", "partial", "failed", "stopped"]),
+    }),
+  };
+
+  return { entry: variantOf<Entry>("kind", ENTRIES), outcome };
+}
+
+/**
+ * The form in which this release writes entries. It grows only when something changes that an older
+ * release would misread: a field that is new is passed over, and a kind or a value that is new is seen.
+ */
+export const FORM = 1;
+
+const WRITTEN = formsWith(strictly);
+/** What may be written. */
+export const ENTRY: Check<Entry> = WRITTEN.entry;
+/** How a run ended, as whoever did the work says it. */
+export const OUTCOME: Check<Outcome> = WRITTEN.outcome;
+/** What can be read: also what a later release wrote, as long as only fields are new in it. */
+export const READABLE: Check<Entry> = formsWith(passingOver).entry;
 
 /** What is wrong with something that is no entry. It names the field, and never what is in it. */
-export function problemOf(value: unknown): string {
-  const mistake = ENTRY.inside?.(value);
+export function problemOf(value: unknown, check: Check<Entry> = ENTRY): string {
+  const mistake = check.inside?.(value);
   return mistake === undefined
-    ? `it is not ${ENTRY.called}`
+    ? `it is not ${check.called}`
     : describe(mistake);
 }
