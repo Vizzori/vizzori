@@ -227,6 +227,33 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     expect((await whole.begin(BY_ANN, terms(1_000_000))).is).toBe("to lead");
   });
 
+  test("CORE-BUDGET: a task that goes on since yesterday counts today with what it may still spend", async () => {
+    const { owner, core } = await makeDatabase();
+    const { whole, journal } = await coreOn(core);
+    const terms = {
+      ...PLAYED_TERMS,
+      microDollars: 1_000,
+      microDollarsADay: 1_500,
+    };
+    const newer = { ...WORK, version: "decade" };
+    const old = await journal.begin(WORK, terms);
+    await old.write([
+      { ...PLANNED, limit: { microDollars: 300, timeMs: 1 } },
+      ended({ status: "ok", microDollars: 300 }),
+    ]);
+    await using(owner, (database) =>
+      database.ask("update core.entries set at = at - interval '25 hours'"),
+    );
+    // What it spent yesterday is not of this day, and the rest of its money is.
+    expect(await whole.begin(newer, terms)).toEqual({
+      is: "no money today",
+      spent: 700,
+      most: 1_500,
+    });
+    await old.write([closed]);
+    expect((await whole.begin(newer, terms)).is).toBe("to lead");
+  });
+
   test("CORE-TASK: when nobody can read a task, a person gets a further one, and only that one is led", async () => {
     const { owner, core } = await makeDatabase();
     const { whole, journal } = await coreOn(core);

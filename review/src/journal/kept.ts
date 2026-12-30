@@ -2,7 +2,13 @@ import { countedIn } from "../flow/engine/money.ts";
 import { termsOf } from "../flow/engine/reading.ts";
 import type { Entry, Origin } from "../flow/journal.ts";
 import type { Span, Written } from "../flow/written.ts";
-import { objectOf, TEXT, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
+import {
+  objectOf,
+  TEXT,
+  WHOLE_NUMBER,
+  YES_OR_NO,
+  type Check,
+} from "../shape/shape.ts";
 import {
   AMOUNT,
   ENTRY,
@@ -99,31 +105,40 @@ export async function readEntries(
 
 /** Until the settings name a time zone. */
 const MIDNIGHT = "date_trunc('day', clock_timestamp(), 'UTC')";
-const MONEY = objectOf({ number: WHOLE_NUMBER, most: AMOUNT });
+const MONEY = objectOf({
+  number: WHOLE_NUMBER,
+  most: AMOUNT,
+  today: YES_OR_NO,
+});
 
 /**
  * What all tasks about this subject cost since midnight, whatever the state they were about. One that
- * goes on may still cost all of its money, and so may one that cannot be read.
+ * goes on may still cost all of its money, also when nothing of it happened yet today. So may one that
+ * cannot be read, but only on a day on which somebody led it.
  */
 export async function spentToday(
   database: Database,
   { host, repository, subject }: Origin,
 ): Promise<number> {
   const rows = await database.ask(
-    `select number, micro_dollars::double precision as most from core.tasks
-     where host = $1 and repository = $2 and subject = $3 and exists (
-       select from core.entries
-       where task = tasks.number and at >= ${MIDNIGHT}
+    `select number, most, today from (
+       select number, micro_dollars::double precision as most, exists (
+         select from core.entries where task = tasks.number and at >= ${MIDNIGHT}
+       ) as today
+       from core.tasks where host = $1 and repository = $2 and subject = $3
+     ) as own
+     where today or not exists (
+       select from core.entries where task = own.number and entry ->> 'kind' = 'closed'
      )`,
     [host, repository, subject],
   );
   const since = await timeOf(database, MIDNIGHT);
   let spent = 0;
   for (const row of rows) {
-    const { number, most } = checked(row, MONEY);
+    const { number, most, today } = checked(row, MONEY);
     const kept = await readEntries(database, number);
     if (!kept.ok) {
-      spent += most;
+      spent += today ? most : 0;
       continue;
     }
     const all = kept.entries.map(({ entry }) => entry);
