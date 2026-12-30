@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { objectOf, TEXT, type Check } from "../shape/shape.ts";
-import type { Database } from "./database.ts";
+import type { Database } from "./postgres/database.ts";
 
 /** One change of the tables. Once it was applied anywhere, it stays as it is. */
 export interface TableFile {

@@ -1,6 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { Client, DatabaseError } from "pg";
-import type { Key } from "../access/access.ts";
+import type { Key } from "../../access/access.ts";
 
 /** Postgres did not answer, or broke off. What it was asked for may be done all the same. */
 export class NoAnswer extends Error {
@@ -62,7 +62,6 @@ export async function connect(address: Key): Promise<Database> {
     application_name: "vizzori",
     connectionTimeoutMillis: CONNECT_MS,
     query_timeout: SILENCE_MS,
-    statement_timeout: ANSWER_MS,
     keepAlive: true,
   });
   // A connection that breaks while nobody asks is found by the next one who does.
@@ -89,9 +88,10 @@ export async function connect(address: Key): Promise<Database> {
   };
   try {
     await answered(client.connect());
-    // When our computer is gone without a word, Postgres has to notice, or no other core can begin.
+    // Said now and not while connecting: a pooler refuses what it does not know there. When our
+    // computer is gone without a word, Postgres has to notice, or no other core can begin.
     await run(
-      "set tcp_keepalives_idle = 30; set tcp_keepalives_interval = 10; set tcp_keepalives_count = 3",
+      `set statement_timeout = ${ANSWER_MS}; set tcp_keepalives_idle = 30; set tcp_keepalives_interval = 10; set tcp_keepalives_count = 3`,
     );
   } catch (error) {
     await close();

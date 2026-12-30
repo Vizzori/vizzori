@@ -68,7 +68,7 @@ export async function wireTo(address: string): Promise<Wire> {
   };
 }
 
-function portOf(address: AddressInfo | string | null): number {
+export function portOf(address: AddressInfo | string | null): number {
   if (address === null || typeof address === "string")
     throw new Error("the wire has no port");
   return address.port;

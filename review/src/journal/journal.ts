@@ -1,8 +1,8 @@
 import type { Entry, Terms } from "../flow/journal.ts";
 import { objectOf, WHOLE_NUMBER, type Check } from "../shape/shape.ts";
-import type { Database } from "./database.ts";
+import type { Database } from "./postgres/database.ts";
 import { ENTRY, problemOf } from "./entries.ts";
-import type { Shift } from "./shift.ts";
+import type { Shift } from "./postgres/shift.ts";
 
 /** One task as it is kept, for the one who leads it. */
 export interface Task {

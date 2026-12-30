@@ -1,6 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
-import type { Key } from "../access/access.ts";
-import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
+import type { Key } from "../../access/access.ts";
+import { objectOf, WHOLE_NUMBER } from "../../shape/shape.ts";
 import {
   connect,
   NoAnswer,
@@ -8,6 +8,7 @@ import {
   ONLY_READS,
   type Database,
 } from "./database.ts";
+import { mustBeOurs } from "./session.ts";
 
 /** Another core has led since. What this one remembers of its tasks is old, so it has to begin anew. */
 export class Replaced extends Error {}
@@ -55,7 +56,7 @@ const READS_AT_MOST = 5;
 
 const NUMBERED = objectOf({ number: WHOLE_NUMBER });
 
-/** Waits until no other core leads. */
+/** Waits until no other core leads. Behind a pooler that shares connections it refuses at once. */
 export async function beginShift(place: Place): Promise<Shift> {
   let { database, number } = await takeOver(place, undefined);
   let before: Promise<unknown> = Promise.resolve();
@@ -119,6 +120,8 @@ async function takeOver(
     let database: Database | undefined;
     try {
       database = await connect(address);
+      if (number === undefined)
+        await mustBeOurs(database, () => connect(address));
       for (;;) {
         // Before each wait: the other core may lead for days, and this one's agents go on spending.
         await stillNewest(database, number);

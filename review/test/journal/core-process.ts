@@ -11,7 +11,7 @@ import { REVIEW } from "../../src/decider/review/flow.ts";
 import type { Entry } from "../../src/flow/journal.ts";
 import { OUTCOME } from "../../src/journal/entries.ts";
 import { journalOf } from "../../src/journal/journal.ts";
-import { beginShift } from "../../src/journal/shift.ts";
+import { beginShift } from "../../src/journal/postgres/shift.ts";
 import { standIn } from "../decider/stand-in.ts";
 
 /**

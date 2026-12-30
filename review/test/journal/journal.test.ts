@@ -7,8 +7,14 @@ import {
 } from "../../src/decider/review/cases.ts";
 import type { Entry, Outcome } from "../../src/flow/journal.ts";
 import { journalOf, type Journal } from "../../src/journal/journal.ts";
-import { beginShift, Replaced, type Shift } from "../../src/journal/shift.ts";
+import {
+  beginShift,
+  Replaced,
+  type Shift,
+} from "../../src/journal/postgres/shift.ts";
 import { makeDatabase, NO_POSTGRES, through, using } from "./test-database.ts";
+import { NoSession } from "../../src/journal/postgres/session.ts";
+import { poolerTo } from "./pooler.ts";
 import { wireTo } from "./wire.ts";
 
 const WORK = "code.example/shop#42@c0ffee";
@@ -420,6 +426,33 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     const refused = coreOn(new Key(url.href));
     await expect(refused).rejects.toMatchObject({ code: "3D000" });
     await expect(refused).rejects.not.toThrow(url.password);
+  });
+
+  test.each(["the last one", "the longest free"] as const)(
+    "ARCH-CORE-DATABASE: behind a pooler that shares connections, and gives out %s first, it does not start and says why",
+    async (gives) => {
+      const { core } = await makeDatabase();
+      const { port } = await poolerTo(core.reveal(), gives);
+      const waited: string[] = [];
+      const begun = beginShift({
+        address: through(core, port),
+        pauseMs: 20,
+        signal: AbortSignal.timeout(10_000),
+        hear: (what) => waited.push(what),
+      });
+      await expect(begun).rejects.toBeInstanceOf(NoSession);
+      expect(waited).toEqual([]);
+      // Nobody has led, and nothing keeps the next one away.
+      const { journal } = await coreOn(core);
+      expect(await journal.open()).toEqual([]);
+    },
+  );
+
+  test("ARCH-CORE-DATABASE: behind a pooler that keeps a connection for a whole session it leads", async () => {
+    const { core } = await makeDatabase();
+    const { port } = await poolerTo(core.reveal(), "one for a session");
+    const { journal } = await coreOn(through(core, port));
+    expect((await journal.begin(WORK, PLAYED_TERMS)).name).toBe("T1");
   });
 
   test("ARCH-CORE-DATABASE: an address that is none is not in the error", async () => {
