@@ -57,6 +57,7 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
             entries.push(...more);
           },
           fits: (value) => OUTCOME.holds(value),
+          leads: shift.leads,
           alive: () => {},
           graceMs: 1_000,
           answerMs: 1_000,

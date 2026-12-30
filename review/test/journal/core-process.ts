@@ -52,6 +52,7 @@ await lead(
       if (KILLED === "after" && writes === Number(AT)) await diesNow();
     },
     fits: (value) => OUTCOME.holds(value),
+    leads: shift.leads,
     alive: () => {},
     graceMs: 1_000,
     answerMs: 1_000,

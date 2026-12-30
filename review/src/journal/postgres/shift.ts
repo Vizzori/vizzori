@@ -20,6 +20,8 @@ export interface Shift {
    * asked for again, so doing it twice must be the same as once.
    */
   do<T>(work: (database: Database) => Promise<T>): Promise<T>;
+  /** Is aborted once this core knows that another one leads, with `Replaced` as the reason. */
+  readonly leads: AbortSignal;
   end(): Promise<void>;
 }
 
@@ -60,6 +62,8 @@ const NUMBERED = objectOf({ number: WHOLE_NUMBER });
 export async function beginShift(place: Place): Promise<Shift> {
   let { database, number } = await takeOver(place, undefined);
   let before: Promise<unknown> = Promise.resolve();
+  const leads = new AbortController();
+  let ending = false;
 
   const untilDone = async <T>(
     work: (database: Database) => Promise<T>,
@@ -91,14 +95,36 @@ export async function beginShift(place: Place): Promise<Shift> {
     }
   };
 
+  const inTurn = <T>(work: (database: Database) => Promise<T>): Promise<T> => {
+    const done = before.then(() => untilDone(work));
+    // Whoever asked for it hears that it failed. The next one goes on all the same.
+    before = done.catch((error: unknown) => {
+      if (error instanceof Replaced) leads.abort(error);
+    });
+    return done;
+  };
+
+  /**
+   * The right to lead goes with the connection. A core whose agents work for minutes writes nothing
+   * all the while, so it asks at once whether another one took over.
+   */
+  const watch = (watched: Database): void => {
+    void watched.gone.then(() => {
+      if (ending || leads.signal.aborted) return;
+      // What went wrong is heard through `leads`, or by the next one who writes.
+      inTurn(async () => {}).then(
+        () => watch(database),
+        () => {},
+      );
+    });
+  };
+  watch(database);
+
   return {
-    do: (work) => {
-      const done = before.then(() => untilDone(work));
-      // Whoever asked for it hears that it failed. The next one goes on all the same.
-      before = done.catch(() => {});
-      return done;
-    },
+    do: inTurn,
+    leads: leads.signal,
     end: async () => {
+      ending = true;
       await before;
       await database.close();
     },

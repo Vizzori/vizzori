@@ -235,6 +235,19 @@ describe.skipIf(NO_POSTGRES)("one core at a time", () => {
     expect(more).toEqual([]);
   });
 
+  test("ARCH-CORE-DATABASE: one that was replaced learns it although it has nothing to write", async () => {
+    const { core } = await makeDatabase();
+    const wire = await wireTo(core.reveal());
+    const old = await coreOn(through(core, wire.port));
+    expect(old.shift.leads.aborted).toBe(false);
+    wire.cut();
+    await coreOn(core);
+    expect(old.shift.leads.aborted).toBe(false);
+    wire.mend();
+    await expect.poll(() => old.shift.leads.aborted).toBe(true);
+    expect(old.shift.leads.reason).toBeInstanceOf(Replaced);
+  });
+
   test("ARCH-CORE-DATABASE: a core does not begin to lead in the middle of a write of the one before it", async () => {
     const { core } = await makeDatabase();
     const old = await coreOn(core);

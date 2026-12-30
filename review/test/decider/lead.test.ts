@@ -42,7 +42,9 @@ function reviewOf(
     outlived = false,
     way = (door) => door,
     graceMs = 20,
+    leads = new AbortController().signal,
   }: {
+    leads?: AbortSignal;
     begun?: readonly Entry[];
     /** Whoever works did not die with the core before this one. */
     outlived?: boolean;
@@ -86,6 +88,7 @@ function reviewOf(
         if (stopped) led.stop(stopped);
       },
       fits: (value) => OUTCOME.holds(value),
+      leads,
       alive: (name) => alive.push(name),
       graceMs,
       answerMs: 20,
@@ -190,6 +193,7 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
       door,
       write: async () => {},
       fits: (value) => OUTCOME.holds(value),
+      leads: new AbortController().signal,
       alive: () => {},
       graceMs: 20,
       answerMs: 20,
@@ -324,13 +328,13 @@ test("ARCH-CORE-DOOR: whoever does not listen to a stop is waited for only a sho
   });
 });
 
-const quick: Terms = {
+const withNamingIn = (timeMs: number): Terms => ({
   ...PLAYED_TERMS,
   limits: {
     ...PLAYED_TERMS.limits,
-    "look.naming": { microDollars: 500_000, timeMs: 20 },
+    "look.naming": { microDollars: 500_000, timeMs },
   },
-};
+});
 
 test.each([
   ["works on", 7],
@@ -341,7 +345,7 @@ test.each([
   async (behaviour, microDollars) => {
     const told = CASES["all-well"];
     const task = reviewOf(told, {
-      begun: begunBy(told, quick),
+      begun: begunBy(told, withNamingIn(20)),
       unlike: ({ run }) => (run.item === "naming" ? behaviour : undefined),
     });
     const journal = await task.led.ended;
@@ -579,3 +583,41 @@ test("ARCH-CORE-JOURNAL: what cannot be written down is not started, and the res
   expect(task.calls.filter((call) => call.includes("sort"))).toEqual([]);
   expect(task.calls).toContain("stop played/look.naming/1");
 });
+
+/** Another core took over while one reviewer works and the other one does not even listen. */
+test.each<[string, "a write is refused" | "it only hears it"]>([
+  ["when its write is refused", "a write is refused"],
+  ["while it has nothing to write", "it only hears it"],
+])(
+  "ARCH-CORE-DATABASE: a core that was replaced stops leading %s, and stops no run",
+  async (_, how) => {
+    const replaced = new Error("another core has led since");
+    const leads = new AbortController();
+    const task = reviewOf(CASES["all-well"], {
+      leads: leads.signal,
+      begun: begunBy(CASES["all-well"], withNamingIn(150)),
+      unlike: ({ run }) => {
+        if (run.step !== "look") return undefined;
+        return run.item === "bugs" && how === "a write is refused"
+          ? undefined
+          : "works on";
+      },
+      onWrite: (journal) => {
+        if (!journal.some((one) => one.kind === "ended" && one.run.item))
+          return;
+        leads.abort(replaced);
+        throw replaced;
+      },
+    });
+    const ended = task.led.ended.catch((error: unknown) => error);
+    await expect.poll(() => task.log).toContain("start look.naming/1");
+    if (how === "it only hears it") leads.abort(replaced);
+    expect(await ended).toBe(replaced);
+    // Longer than the limit of a run and every wait for an answer.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(task.log.filter((line) => line.startsWith("stop "))).toEqual([]);
+    expect(task.log.filter((line) => line.startsWith("start "))).toHaveLength(
+      3,
+    );
+  },
+);

@@ -32,6 +32,8 @@ export interface Database {
   run(script: string): Promise<void>;
   /** All that is asked for in it is done, or nothing. */
   whole<T>(work: () => Promise<T>): Promise<T>;
+  /** Comes once the connection is gone, whoever ended it. */
+  readonly gone: Promise<void>;
   close(): Promise<void>;
 }
 
@@ -64,8 +66,9 @@ export async function connect(address: Key): Promise<Database> {
     query_timeout: SILENCE_MS,
     keepAlive: true,
   });
-  // A connection that breaks while nobody asks is found by the next one who does.
-  client.on("error", () => {});
+  const { promise: gone, resolve: isGone } = Promise.withResolvers<void>();
+  client.on("error", () => isGone());
+  client.on("end", () => isGone());
   const answered = async <T>(answer: Promise<T>): Promise<T> => {
     try {
       return await answer;
@@ -103,6 +106,7 @@ export async function connect(address: Key): Promise<Database> {
       return rows;
     },
     run,
+    gone,
     whole: async (work) => {
       await run("begin");
       try {

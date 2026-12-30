@@ -25,6 +25,8 @@ export interface Work {
   readonly write: (entries: readonly Entry[]) => Promise<void>;
   /** Whether the journal takes this end of a run. */
   readonly fits: (value: unknown) => value is Outcome;
+  /** Is aborted, with the reason, once another core leads. Then every run belongs to that one. */
+  readonly leads: AbortSignal;
   /** Hears the name of a run at each sign of life from it. */
   readonly alive: (name: string) => void;
   /** So long a run has to put away what it has, once it is told to stop. */
@@ -43,8 +45,9 @@ export interface Led {
  * Leads one task to its end, from its first entry or from wherever its journal broke off. The engine
  * decides; here it is written down, and only then done.
  */
-export function lead(work: Work, begun: readonly Entry[]): Led {
-  const { flow, write } = work;
+export function lead(all: Work, begun: readonly Entry[]): Led {
+  const { flow, write, leads } = all;
+  const work = { ...all, door: whileLeading(all) };
   const { task } = termsOf(begun);
   const journal = [...begun];
   const halts = new Map<string, AbortController>();
@@ -85,18 +88,44 @@ export function lead(work: Work, begun: readonly Entry[]): Led {
       const stopped = stopIn(journal);
       if (stopped) haltAll(stopped);
       await writeDown(next(flow, journal));
-      while (!journal.some(({ kind }) => kind === "closed"))
-        await writeDown(next(flow, journal, await happened.take()));
+      while (!journal.some(({ kind }) => kind === "closed")) {
+        const heard = await before(leads, happened.take());
+        leads.throwIfAborted();
+        if (heard.came) await writeDown(next(flow, journal, heard.value));
+      }
       return journal;
     } finally {
-      // Only when something broke here is anything left. Nobody would hear its end.
-      for (const halt of halts.values()) halt.abort();
+      // Only when something broke here is anything left. Nobody would hear its end. But what another
+      // core leads now is heard by that one.
+      if (!leads.aborted) for (const halt of halts.values()) halt.abort();
     }
   };
 
   return {
     ended: toTheEnd(),
     stop: (stopped) => happened.add({ kind: "stop", stopped }),
+  };
+}
+
+/**
+ * The door as long as this core leads. After that nothing is started, stopped or handed on any more:
+ * the names of the runs are the same for the core that took over, and it listens to them.
+ */
+function whileLeading({ door, leads }: Work): Door {
+  return {
+    ...door,
+    start: async (order) => {
+      leads.throwIfAborted();
+      await door.start(order);
+    },
+    send: async (name, from) => {
+      leads.throwIfAborted();
+      await door.send(name, from);
+    },
+    stop: async (name) => {
+      leads.throwIfAborted();
+      await door.stop(name);
+    },
   };
 }
 
