@@ -57,6 +57,10 @@ docker build --tag vizzori review      # from the root of this repository
 docker run --rm --init --env-file <your settings> --volume vizzori-state:/state vizzori review --pull-request <link>
 ```
 
+When `/state` is a folder of yours and no volume of Docker, it has to belong to the user with the number 1000.
+To review a branch, give it the repository, too, and run it as the owner of that: `--user "$(id -u)"`. Git reads
+no repository of somebody else.
+
 Both the address of the model and the one of a code host must begin with `https`, unless they are on this computer
 (`localhost`, `127.0.0.1` or `[::1]`): your key and the code go there. `VIZZORI_ALLOW_HTTP=1` allows `http`, for a network where nobody else listens, such
 as between two containers.

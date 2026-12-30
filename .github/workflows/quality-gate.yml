@@ -24,7 +24,7 @@ jobs:
         node-version: ["22.23.3", "24"]
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_PASSWORD: test-only
         ports: ["5432:5432"]
@@ -86,3 +86,9 @@ jobs:
       - run: docker build --tag vizzori review
       # It looks for git before it does anything, and is refused when that is too old.
       - run: docker run --rm --init vizzori review clean
+      # Every review begins like this: with the settings of the release. Git reads only a repository of its own
+      # user, so the program runs as the one who checked this one out.
+      - run: >-
+          docker run --rm --init --user "$(id -u):$(id -g)"
+          --volume "$PWD:/repository:ro" --workdir /repository
+          vizzori review config --explain
