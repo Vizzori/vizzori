@@ -1,6 +1,9 @@
 import { expect, test } from "vitest";
 import { HOSTS } from "../host/dialects.ts";
-import { pullRequestDesk } from "../host/pull-request-desk.ts";
+import {
+  pullRequestDesk,
+  type PullRequestDesk,
+} from "../host/pull-request-desk.ts";
 import {
   branchOf,
   deskWith,
@@ -11,7 +14,7 @@ import {
   verdict,
   type Files,
 } from "./command.ts";
-import { listedIn } from "./message.ts";
+import { listedIn, unbroken } from "./message.ts";
 
 const PATH = "src/price.ts";
 
@@ -210,6 +213,79 @@ test("RULES-REVIEWERS: a finding of two reviewers stays until neither of them fi
 
   await desk.review(...SECOND);
   expect(desk.message()).toContain("Not found again: 1");
+});
+
+/** Somebody takes the second reviewer out of the settings of the main branch. */
+function removeSecond({ repository }: PullRequestDesk): void {
+  repository.write({ ".vizzori/review.yaml": "reviewers:\n  bugs: {}\n" });
+  repository.commit();
+}
+
+test.each(HOSTS)(
+  "RULES-REVIEWERS: what only a reviewer found that is not in the settings any more leaves the message, which says so, on %s",
+  async (name) => {
+    const other = { ...DIVISION, kind: "error-handling", problem: "Too bad." };
+    const desk = await pullRequestDesk(
+      name,
+      [
+        ...[findings(DIVISION), YES],
+        ...[findings(other), YES],
+        ...[findings(DIVISION), YES],
+        ...[findings(DIVISION), YES],
+      ],
+      withTwo(),
+    );
+    await desk.review(...BUGS);
+    await desk.review(...SECOND);
+    // As long as it is in the settings, it is only not its turn.
+    await desk.review(...BUGS);
+    expect(listedIn(desk.message())).toHaveLength(2);
+    removeSecond(desk);
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(0);
+    const said =
+      "The reviewer `second` is not in the settings any more. 1 finding that only it had found left this list.";
+    expect(unbroken(desk.message())).toContain(said);
+    expect(err).toContain(said);
+    expect(listedIn(desk.message()).map(({ box }) => box)).toEqual([
+      expect.stringContaining(DIVISION.problem),
+    ]);
+    expect(desk.message()).not.toContain("found by another reviewer");
+  },
+);
+
+test("RULES-REVIEWERS: what a reviewer that is gone found together with another one stays, and that one alone decides about it", async () => {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings(DIVISION), YES, findings(DIVISION), YES, findings()],
+    withTwo(),
+  );
+  await desk.review(...BUGS);
+  await desk.review(...SECOND);
+  removeSecond(desk);
+
+  await desk.review();
+
+  expect(desk.message()).toContain("Not found again: 1");
+  expect(desk.message()).not.toContain("not in the settings any more");
+});
+
+test("RULES-REVIEWERS: a label that skips the review keeps no finding of a reviewer that is gone", async () => {
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings(DIVISION), YES],
+    withTwo(),
+  );
+  await desk.review(...SECOND);
+  removeSecond(desk);
+  desk.host.state.labels = ["vizzori-skip"];
+
+  await desk.review();
+
+  expect(desk.message()).toContain("not in the settings any more");
+  expect(listedIn(desk.message())).toEqual([]);
 });
 
 test("RULES-REVIEWERS: of two reviewers at once, the one that ends last keeps the finding of the other, whichever began first", async () => {

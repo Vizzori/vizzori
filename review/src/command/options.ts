@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { isCommitSha } from "../git/commit.ts";
 import { ACCOUNT } from "../host/code-host.ts";
 import { LABEL, LANGUAGE } from "../collect/settings/repository/wishes.ts";
+import { NAME } from "../reviewer/fields.ts";
 import type {
   FromSettings,
   MessageSource,
@@ -54,6 +55,8 @@ against the code again, and what looks like a key is cut out.
                           the same as a reason and --label-set-by <account>
   --language <language>   of the message: en
   --settings-problem <text>  why older settings were used
+  --reviewers <names>     all reviewers in the settings, with commas between them.
+                          What only others had found leaves the message
   --check                 write nothing, only see whether the comments can be
                           read, and whether the token may write one, as far as
                           the code host says so
@@ -234,6 +237,7 @@ function readPublish(args: readonly string[]): Options {
       "label-set-by": { type: "string" },
       language: { type: "string" },
       "settings-problem": { type: "string" },
+      reviewers: { type: "string" },
     },
   });
   const { "pull-request": link, check, record, reason } = values;
@@ -251,7 +255,10 @@ function readPublish(args: readonly string[]): Options {
   if (language !== undefined && !LANGUAGE.holds(language))
     return wrong(`--language must be ${LANGUAGE.called}`);
   const mistake = values["settings-problem"];
-  const from: FromSettings = { language, mistake };
+  const reviewers = values.reviewers?.split(",");
+  if (reviewers?.every((name) => NAME.holds(name)) === false)
+    return wrong("--reviewers needs names with commas between them");
+  const from: FromSettings = { language, mistake, reviewers };
   const publish = (source: MessageSource): Options => ({
     kind: "publish",
     link,

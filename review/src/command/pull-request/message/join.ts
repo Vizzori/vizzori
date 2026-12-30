@@ -6,6 +6,7 @@ import {
   signerFor,
   writeRecordLine,
 } from "../../../publish/memory/record-line.ts";
+import { saidByThoseThere, withoutGone } from "../../../publish/memory/gone.ts";
 import {
   askedFor,
   compareWithShown,
@@ -29,7 +30,10 @@ export interface Outcome extends Pick<Telling, "settings" | "about"> {
   readonly renamedSince: (earlier: ReadonlySet<CommitSha>) => Promise<WhereNow>;
 }
 
-export type ToSay = Outcome & Pick<Telling, "ownCheck" | "mistake">;
+export interface ToSay extends Outcome, Pick<Telling, "ownCheck" | "mistake"> {
+  /** The names of all reviewers in the settings. Nothing when nobody has read these. */
+  readonly reviewers: readonly string[] | undefined;
+}
 
 export interface Next {
   readonly message: Message;
@@ -47,7 +51,7 @@ interface ToTell {
 
 /** What the message says next, on top of what it says now. Nothing when it must stay as it is. */
 export async function join(
-  { result, withheld, renamedSince, ...telling }: ToSay,
+  { result, withheld, renamedSince, reviewers, ...telling }: ToSay,
   seen: Found | undefined,
   { place, key, signs }: Pick<WriteAccess, "place" | "key" | "signs">,
   words: Words,
@@ -64,11 +68,17 @@ export async function join(
   const memory = isLost ? NOTHING_SHOWN : whenSeen(known, seen?.news ?? []);
   const looked = lookedAt(memory, result);
   if (looked === undefined) return undefined;
-  const { news, shown: all } = compareWithShown(
-    memory.shown,
-    result,
-    await renamedSince(askedFor(memory.shown, result)),
-  );
+  const whereNow = await renamedSince(askedFor(memory.shown, result));
+  const compare = (shown: readonly Shown[]) =>
+    compareWithShown(shown, result, whereNow);
+  const there = reviewers && new Set(reviewers);
+  const {
+    news,
+    shown: all,
+    gone,
+  } = there === undefined
+    ? { ...compare(memory.shown), gone: undefined }
+    : withoutGone(compare(saidByThoseThere(memory.shown, there)), there);
   // The first message is a mail by itself. And when nobody knows what people have seen, nobody can say
   // what is new to them.
   const isTold = seen === undefined || isLost;
@@ -88,6 +98,7 @@ export async function join(
     ...(known === undefined ? [words.notRemembered] : []),
     ...(known === "of another version" ? [words.otherVersion] : []),
     ...(forgotten === 0 ? [] : [words.forgotten(forgotten)]),
+    ...(gone === undefined || gone.findings === 0 ? [] : [words.gone(gone)]),
     ...(withheld === 0 ? [] : [words.withheld(withheld)]),
   ];
   const { reviewer, commit } = result;

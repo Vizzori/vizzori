@@ -86,7 +86,11 @@ export function reviewWithoutMessage(
       }
       const { head, base, settings, skipped } = collected;
       const { mistake, wishes } = settings;
-      from = { language: wishes.language, mistake };
+      from = {
+        language: wishes.language,
+        mistake,
+        reviewers: settings.reviewers.map(({ definition }) => definition.id),
+      };
       if (mistake !== undefined) tell(olderSettings(mistake));
       if (collected.fromFork)
         tell("It comes from a fork: its author may have no rights here.\n");

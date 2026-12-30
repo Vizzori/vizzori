@@ -3,6 +3,7 @@ import type { CommitSha } from "../../../git/commit.ts";
 import type { Stop } from "../../../model/meter.ts";
 import type { Language } from "../../../collect/settings/repository/wishes.ts";
 import type { WhyNot } from "../../../record/record.ts";
+import type { Gone } from "../../../publish/memory/gone.ts";
 import type { RunLimits } from "../../../model/meter.ts";
 import { NEEDED } from "../../finding-text.ts";
 import { count, dollars, duration } from "../../report.ts";
@@ -181,6 +182,15 @@ const ENGLISH = {
     "What this message showed before is not known: another version of vizzori wrote it. So a finding may come as new again.",
   forgotten: (number: number): string =>
     `There is no room left to remember ${count(number, "earlier finding")}. Should one be found again, it comes as new.`,
+  /** They never look again, so nobody could say of these findings that they are gone. */
+  gone: ({ reviewers, findings }: Gone): string => {
+    const names = reviewers.map((name) => `\`${name}\``).join(", ");
+    const [who, they] =
+      reviewers.length === 1
+        ? [`The reviewer ${names} is`, "it"]
+        : [`The reviewers ${names} are`, "they"];
+    return `${who} not in the settings any more. ${count(findings, "finding")} that only ${they} had found left this list.`;
+  },
   withheld: (number: number): string =>
     `${count(number, "finding")} did not pass the last check. ${number === 1 ? "It is" : "They are"} only in the record.`,
 

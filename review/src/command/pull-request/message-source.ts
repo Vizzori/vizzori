@@ -5,9 +5,11 @@ import {
 } from "../../collect/settings/repository/wishes.ts";
 import type { CommitSha } from "../../git/commit.ts";
 import { ACCOUNT, COMMIT } from "../../host/code-host.ts";
+import { NAME } from "../../reviewer/fields.ts";
 import {
   anyOf,
   atLeast,
+  listOf,
   maybe,
   oneOf,
   TEXT,
@@ -41,11 +43,14 @@ export interface FromSettings {
   readonly language: Language | undefined;
   /** What is wrong with the newest settings, when older ones were used. */
   readonly mistake: string | undefined;
+  /** The names of all of them, also of those that are off. */
+  readonly reviewers: readonly string[] | undefined;
 }
 
 export const NO_SETTINGS: FromSettings = {
   language: undefined,
   mistake: undefined,
+  reviewers: undefined,
 };
 
 interface AboutCommit {
@@ -78,6 +83,7 @@ export interface Silent {
 const FROM_SETTINGS: Shape<FromSettings> = {
   language: maybe(LANGUAGE),
   mistake: maybe(TEXT),
+  reviewers: maybe(listOf(NAME)),
 };
 const ABOUT_COMMIT: Shape<AboutCommit> = {
   commit: COMMIT,
@@ -110,11 +116,12 @@ export const BEGAN: Check<Began> = atLeast({
 
 /** The options of `vizzori review publish` that say the same. */
 export function optionsFor(source: MessageSource): readonly string[] {
-  const { language, mistake } = source;
+  const { language, mistake, reviewers } = source;
   return [
     ...aboutWhat(source),
     ...(language === undefined ? [] : [`--language=${language}`]),
     ...(mistake === undefined ? [] : [`--settings-problem=${mistake}`]),
+    ...(reviewers === undefined ? [] : [`--reviewers=${reviewers.join(",")}`]),
   ];
 }
 

@@ -63,6 +63,7 @@ export async function publish(
         renamedSince: (earlier) => renamedSince(earlier, commit, code, cancel),
         ownCheck,
         mistake: source.mistake,
+        reviewers: source.reviewers,
       },
       host.access,
       patience,
