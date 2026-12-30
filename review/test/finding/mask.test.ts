@@ -202,6 +202,12 @@ test("ARCH-SINGLE-EGRESS: different keys are counted once each, and hiding twice
   expect(mask.count()).toBe(2);
 });
 
+test("how long a token lives is no secret", () => {
+  const text =
+    'token_lifetime = "fifteen-minutes-1"; tokenDuration = "one-hour-22";';
+  expect(startMask().hide(text, CODE)).toBe(text);
+});
+
 test("ARCH-SINGLE-EGRESS: each key is named by its line, and one of many lines by its first", () => {
   const mask = startMask();
   const text = `one\n${PEM}\nconst token = "correct-horse";\nconst token = "correct-horse";`;

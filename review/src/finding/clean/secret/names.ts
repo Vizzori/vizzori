@@ -38,10 +38,10 @@ const KEYS =
 const ABOUT_ONE: ReadonlySet<string> = new Set(
   `algorithm alg age allowed at attempts audience available balance budget button callback changed charset
   checksum class client closed column component config confirm confirmation context controller cookie
-  cost count created criteria decimals description digest dialog disabled digits docs enabled encoder
+  cost count created criteria decimals description digest dialog disabled digits docs duration enabled encoder
   encoding endpoint env error errors exception exists expiration expired expires expiry factory field
   file fingerprint folder form format generator group handler hash hasher header headers help helper hint
-  id ids index info input interval invalid issuer kind label last length level limit limits link list
+  id ids index info input interval invalid issuer kind label last length level lifetime limit limits link list
   location manager map max message method min minutes missing mode model module ms name names needed note
   number ok option options owner page parser path pattern placeholder policy position prefix price
   prompt properties provider reader ref reference regex region repository required reset response

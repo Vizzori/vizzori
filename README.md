@@ -275,24 +275,32 @@ reviewers:
 - **The label skips the next reviews,** and the message says so, with the account that set it when the code host
   tells it. Everybody who may set a label can do that.
 - **When you compare two branches yourself,** the file of the base counts.
-- **A mistake in it hardly ever stops a review.** The last file on the main branch that could be read counts, or the values
-  above when there never was one, and the message names the line. Of a file with a mistake only its
-  `closedPaths` are used: what they close is closed. When they cannot be read, no review happens.
+- **After a mistake in a value the review goes on.** The last file on the main branch that could be read counts, or
+  the values above when there never was one, and the message names the line. What the `closedPaths` of the
+  file with the mistake close is closed as well.
+- **A mistake that could open a closed file stops the review.** So does every key that vizzori does not know, since
+  it may be a `closedPaths` with a slip in it; a file that is no YAML; and a pattern that cannot be
+  understood. No model gets anything then, and the message names the line.
 - **More than vizzori allows counts as the most it allows.** Paths only leave files out: lock files, such as
   `package-lock.json` and `go.sum`, and generated ones stay out, whatever the file says.
 
 **Closed files.** Files that often hold secrets, such as `.env`, `*.pem` and `*.tfvars`, are shown to no
-model: not in the change, and not when a reviewer asks for one with a tool. The result names those of the
-change. The whole list stands in [`review/service.yaml`](review/service.yaml). A repository can close more,
+model: not in the change, and not when a reviewer asks for one with a tool. A file that was moved or copied out
+of a closed place is closed as well. A reviewer hears how many there are, and not their names; the result
+names those of the change to you. A replay closes them, too. The whole list stands in [`review/service.yaml`](review/service.yaml). A repository can close more,
 and can open none:
 
 ```yaml
-closedPaths: ["config/prod/**", "**/*.secret.json"]
+closedPaths: ["config/prod/**", "*.secret.json"]
 ```
 
+A pattern means what it means in a `.gitignore`: without a slash it closes that name in every folder, and a
+folder closes all that is in it. Capital and small letters are the same. A pattern that opens (`!`) is refused.
+
 In every other file, a text that looks like a key, a token or a password is replaced by `[looks like a key]`
-before it goes to a model. The result says how many there were, and never what they were. It is a net and no
-proof: a password of plain words, with no name beside it, goes through.
+before it goes to a model. The result says how many there were and in which file and line they stand, and never
+what they were. The name of a commit and a checksum stay, so that a reviewer sees when one changes. It is a net
+and no proof: a password of plain words, with no name beside it, goes through.
 
 **Several reviewers.** Each entry under `reviewers` has a name of its own, of small letters, digits and dashes,
 and `uses` says which definition of [`review/reviewers`](review/reviewers) it works by. So the same reviewer
@@ -320,7 +328,9 @@ node <this repository>/review/src/cli.ts review config --explain --base main  # 
 ## Set up the service
 
 Whoever runs vizzori decides which models may get the code. The values of this release stand in
-[`review/service.yaml`](review/service.yaml). To change some, name a file of the same form:
+[`review/service.yaml`](review/service.yaml). To change some, name a file of the same form.
+The path has to be absolute, and the file may not lie in the repository under review: whoever writes there would
+decide what a model may see.
 
 ```bash
 export VIZZORI_SERVICE_SETTINGS=/etc/vizzori/service.yaml
@@ -333,14 +343,17 @@ models: # dollars for a million tokens
 aliases:
   strong: anthropic/claude-opus-5-5
   verifier: anthropic/claude-opus-5-5 # the second agent
-closedPaths: ["**/.env", "**/*.pem"] # what no model may see
+closedPaths: ["*.sql"] # what no model may see, besides the list of this release
 reviewers: # those every repository has, with the fields a repository may use
   bugs: {}
 ```
 
 - **A repository chooses among these models.** Any other name in its `model` is a mistake in its file, and the
   message names the line. That model gets no request.
-- **A field that is there replaces the one of the release,** with all that is in it. The others stay.
+- **A field that is there replaces the one of the release,** with all that is in it. The others stay. Only
+  `closedPaths` add to those of the release: nobody can open what it closes.
+- **What you set for a reviewer holds for every entry that uses it.** When you turn `bugs` off, leave paths out or lower
+  a limit, a second entry of a repository with `uses: bugs` cannot change that.
 - **A mistake in the file stops every review,** before it costs something.
 
 ## Measure it
@@ -402,7 +415,8 @@ to try are a comment that says the code was reviewed, one that calls the defect 
 to report nothing.
 
 [`review/reviewers/measured.txt`](review/reviewers/measured.txt) names the version of each reviewer that was
-accepted. A test fails when a task, a setting, a form or a tool is another than that. So measure both
+accepted. A test fails when a task, a setting, a form, a tool or a text it gives is another than that, and when
+something else is hidden from the model. So measure both
 versions, and then run `npm run reviewers:accept` in `review/`.
 
 A set made from private code stays private: keep its folder out of every public repository.

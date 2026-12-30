@@ -84,7 +84,8 @@ The model is reached through two variables:
 
 Whoever runs vizzori for others can set the reviewers, the models that may get
 the code, and their prices:
-  VIZZORI_SERVICE_SETTINGS  a file like service.yaml of this release
+  VIZZORI_SERVICE_SETTINGS  a file like service.yaml of this release, by its
+                            absolute path, outside the repository under review
 
 A pull request needs three more:
   VIZZORI_HOST_URL          the address of the code host, https://github.com or
