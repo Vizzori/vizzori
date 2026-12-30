@@ -15,7 +15,8 @@ import type { Door, Order } from "./door.ts";
 import { answersLate, before, endOfRun } from "./run.ts";
 
 export interface Work {
-  readonly flow: Flow;
+  /** All that this release can lead: more than one version of a flow while tasks of an older one go on. */
+  readonly flows: readonly Flow[];
   readonly door: Door;
   /** Keeps what was decided. Nothing is started before this is done. */
   readonly write: (entries: readonly Entry[]) => Promise<void>;
@@ -42,10 +43,15 @@ export interface Led {
  * decides; here it is written down, and only then done.
  */
 export function lead(all: Work, begun: Begun): Led {
-  const { flow, write, leads } = all;
+  const { write, leads } = all;
   const work = { ...all, door: whileLeading(all) };
   const journal = begun.entries.map(({ entry }) => entry);
-  const { task } = termsOf(journal);
+  const { task, flow: began } = termsOf(journal);
+  const carried = all.flows.find(
+    ({ name, version }) => name === began.name && version === began.version,
+  );
+  // By the steps of another version it would do what nobody laid down for it. So it only ends.
+  const flow = carried ?? { ...began, steps: [] };
   const clock = clockFrom(begun);
   const halts = new Map<string, AbortController>();
   const happened = queue<Happened>();
@@ -95,7 +101,10 @@ export function lead(all: Work, begun: Begun): Led {
       const stopped = stopIn(journal);
       if (stopped) haltAll(stopped);
       setAlarms();
-      await writeDown(next(flow, journal));
+      const first: Happened | undefined = carried
+        ? undefined
+        : { kind: "stop", stopped: { by: "an update" } };
+      await writeDown(next(flow, journal, first));
       while (!journal.some(({ kind }) => kind === "closed")) {
         const heard = await before(leads, happened.take());
         leads.throwIfAborted();

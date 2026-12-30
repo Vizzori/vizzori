@@ -125,7 +125,46 @@ describe.skipIf(NO_POSTGRES)("the journal", () => {
     expect(await whole.begin(WORK, PLAYED_TERMS)).toEqual({
       is: "over",
       name: "T1",
+      stopped: undefined,
     });
+  });
+
+  const BY_ANN: Origin = { ...WORK, person: `p-${"a".repeat(32)}` };
+  const closed: Entry = { kind: "closed", end: "stopped" };
+
+  test("CORE-TASK: when a task is over, a person gets a further one for the same commit, and the round does not", async () => {
+    const { core } = await makeDatabase();
+    const { whole, journal } = await coreOn(core);
+    const task = await journal.begin(WORK, PLAYED_TERMS);
+    expect((await whole.begin(BY_ANN, PLAYED_TERMS)).is).toBe("led already");
+    await task.write([
+      { kind: "stopped", stopped: { by: "a newer task" } },
+      closed,
+    ]);
+    expect((await whole.begin(WORK, PLAYED_TERMS)).is).toBe("over");
+    const again = await journal.begin(BY_ANN, PLAYED_TERMS);
+    expect(again.name).toBe("T2");
+    expect(entriesOf(again)).toMatchObject([{ origin: BY_ANN }]);
+    expect((await whole.begin(WORK, PLAYED_TERMS)).is).toBe("led already");
+    await again.write([closed]);
+    expect(await whole.begin(WORK, PLAYED_TERMS)).toMatchObject({
+      is: "over",
+      name: "T2",
+    });
+  });
+
+  test("ARCH-CORE-VERSIONS: when an update ended the task, the round gets one further one", async () => {
+    const { core } = await makeDatabase();
+    const { whole, journal } = await coreOn(core);
+    const task = await journal.begin(WORK, PLAYED_TERMS);
+    await task.write([
+      { kind: "stopped", stopped: { by: "an update" } },
+      closed,
+    ]);
+    const again = await journal.begin(WORK, PLAYED_TERMS);
+    expect(again.name).toBe("T2");
+    await again.write([closed]);
+    expect((await whole.begin(WORK, PLAYED_TERMS)).is).toBe("over");
   });
 
   test.each(Object.entries(CASES))(

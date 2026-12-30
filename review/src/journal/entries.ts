@@ -281,7 +281,7 @@ function formsWith(objectOf: ObjectOf): Forms {
     stopped: objectOf<OfKind<"stopped">>({
       kind: oneOf(["stopped"]),
       stopped: anyOf(
-        objectOf({ by: oneOf(["a newer task"]) }),
+        objectOf({ by: oneOf(["a newer task", "an update"]) }),
         objectOf({ by: oneOf(["a person"]), person: PERSON }),
       ),
     }),

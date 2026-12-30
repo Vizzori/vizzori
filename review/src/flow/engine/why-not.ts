@@ -11,13 +11,13 @@ import { underWay } from "./reading.ts";
 
 /**
  * Whether a stop ends this step, or keeps it from starting. A person who stopped a task still gets its
- * message. What a newer task replaced, nobody waits for.
+ * message. What a newer task replaces, nobody waits for.
  */
 function endedBy(
   { by }: Stopped,
   { always = false }: Pick<Step, "always">,
 ): boolean {
-  return by === "a newer task" || !always;
+  return by !== "a person" || !always;
 }
 
 interface Standing {

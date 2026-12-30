@@ -60,7 +60,7 @@ const diesNow = async (): Promise<void> => {
 let writes = 0;
 await lead(
   {
-    flow: REVIEW,
+    flows: [REVIEW],
     door,
     write: async (entries) => {
       writes += 1;

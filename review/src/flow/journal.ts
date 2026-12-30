@@ -91,6 +91,8 @@ export type Because = "flow" | "restart" | "another try" | "stopped" | When;
 
 export type Stopped =
   | { readonly by: "a newer task" }
+  /** A new release does not have the flow any more that the task began with. */
+  | { readonly by: "an update" }
   /** `person` is an id that says nothing about them. Whose it is can be deleted elsewhere. */
   | { readonly by: "a person"; readonly person: string };
 

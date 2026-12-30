@@ -1,4 +1,5 @@
-import type { Entry, Origin, Terms } from "../flow/journal.ts";
+import { stopIn } from "../flow/engine/reading.ts";
+import type { Entry, Origin, Stopped, Terms } from "../flow/journal.ts";
 import type { Stamp, Written } from "../flow/written.ts";
 import { objectOf, WHOLE_NUMBER } from "../shape/shape.ts";
 import { addEntries, checked, clockOf, readEntries } from "./kept.ts";
@@ -30,7 +31,11 @@ export type Found =
   /** By whoever gets this, and by nobody else until they leave it. */
   | { readonly is: "to lead"; readonly task: Task }
   | { readonly is: "led already"; readonly name: string }
-  | { readonly is: "over"; readonly name: string }
+  | {
+      readonly is: "over";
+      readonly name: string;
+      readonly stopped: Stopped | undefined;
+    }
   | ({ readonly is: "set aside" } & SetAside);
 
 export interface Open {
@@ -39,13 +44,17 @@ export interface Open {
 }
 
 export interface Journal {
-  /** The task for this work: a new one, or the one that is there already. */
+  /**
+   * The task for this work: a new one, or the one that is there already. When that one is over, there
+   * is a further one only if a person asks for it, or if the last one ended because of an update.
+   */
   begin(origin: Origin, terms: Omit<Terms, "task">): Promise<Found>;
   /** The tasks that have not ended and that nobody here leads, the oldest first. */
   open(): Promise<Open>;
 }
 
 const TASK = objectOf({ number: WHOLE_NUMBER });
+const ATTEMPT = objectOf({ number: WHOLE_NUMBER, attempt: WHOLE_NUMBER });
 
 /** One for a shift: it remembers which tasks are led. */
 export function journalOf(shift: Shift): Journal {
@@ -65,8 +74,9 @@ export function journalOf(shift: Shift): Journal {
         line: `${name} is set aside, this release cannot read it: ${kept.problem}`,
       };
     const { entries } = kept;
-    if (entries.some(({ entry }) => entry.kind === "closed"))
-      return { is: "over", name };
+    const journal = entries.map(({ entry }) => entry);
+    if (journal.some(({ kind }) => kind === "closed"))
+      return { is: "over", name, stopped: stopIn(journal) };
     let count = entries.length;
     const task: Task = {
       name,
@@ -103,15 +113,25 @@ export function journalOf(shift: Shift): Journal {
         // Looked for first: the round asks for the same work again and again, and a number is used up
         // even by a row that is not added.
         const [there] = await database.ask(
-          `select number from core.tasks
-           where host = $1 and repository = $2 and subject = $3 and version = $4`,
+          `select number, attempt from core.tasks
+           where host = $1 and repository = $2 and subject = $3 and version = $4
+           order by attempt desc limit 1`,
           same,
         );
-        if (there) return find(database, checked(there, TASK).number, current);
+        let attempt = 1;
+        if (there) {
+          const last = checked(there, ATTEMPT);
+          const task = await find(database, last.number, current);
+          const again =
+            task.is === "over" &&
+            (origin.person !== undefined || task.stopped?.by === "an update");
+          if (!again) return task;
+          attempt = last.attempt + 1;
+        }
         const [made] = await database.ask(
           `insert into core.tasks (host, repository, subject, version, attempt)
-           values ($1, $2, $3, $4, 1) returning number`,
-          same,
+           values ($1, $2, $3, $4, $5) returning number`,
+          [...same, attempt],
         );
         const { number } = checked(made, TASK);
         const full = { ...terms, task: `T${number}` };

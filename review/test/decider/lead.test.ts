@@ -14,6 +14,7 @@ import {
 import { contentsOf } from "../../src/decider/review/contents.ts";
 import { REVIEW } from "../../src/decider/review/flow.ts";
 import { underWay } from "../../src/flow/engine/reading.ts";
+import type { Flow } from "../../src/flow/flow.ts";
 import {
   nameOf,
   type Entry,
@@ -56,9 +57,11 @@ function reviewOf(
     outlived = false,
     way = (door) => door,
     graceMs = 20,
+    flows = [REVIEW],
     leads = new AbortController().signal,
   }: {
     leads?: AbortSignal;
+    flows?: readonly Flow[];
     begun?: readonly Entry[];
     /** How long ago each of them was written. */
     at?: (entry: Entry) => number;
@@ -85,7 +88,7 @@ function reviewOf(
       void door.start({ ...entry, name: `played/${nameOf(entry.run)}` });
   const led = lead(
     {
-      flow: REVIEW,
+      flows,
       door: way({
         ...door,
         stop: (name) => {
@@ -231,7 +234,7 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
   await door.start({ ...entry, name: "played/look.naming/1" });
   const journal = await lead(
     {
-      flow: REVIEW,
+      flows: [REVIEW],
       door,
       write: async () => {},
       fits: (value) => OUTCOME.holds(value),
@@ -246,6 +249,44 @@ test("ARCH-CORE-RESTART: a run that still works is listened to and not started a
     "start played/look.naming/1",
   ]);
   expect(contentsOf(journal).gaps).toEqual([]);
+});
+
+const NEWER: Flow = {
+  ...REVIEW,
+  version: 2,
+  steps: [{ id: "split", by: "tool" }, ...REVIEW.steps],
+};
+
+test("ARCH-CORE-VERSIONS: a release that carries the older version as well goes on by its steps", async () => {
+  const begun = halfway();
+  const task = reviewOf(CASES["all-well"], { begun, flows: [NEWER, REVIEW] });
+  const journal = await task.led.ended;
+  expect(task.log.join()).not.toContain("split");
+  expect(contentsOf(journal)).toMatchObject({ end: "ok", shown: ["f1"] });
+});
+
+test("ARCH-CORE-VERSIONS: a release without the version a task began with ends it, and leads it by no other steps", async () => {
+  const task = reviewOf(CASES["all-well"], {
+    begun: halfway(),
+    outlived: true,
+    unlike: ({ run }) => (run.item === "naming" ? "works on" : undefined),
+    flows: [NEWER],
+  });
+  const journal = await task.led.ended;
+  expect(task.log.slice(1)).toEqual([
+    "stopped",
+    "stop look.naming/1",
+    "ended look.naming/1",
+    "closed",
+  ]);
+  expect(contentsOf(journal)).toMatchObject({
+    end: "stopped",
+    stopped: { by: "an update" },
+  });
+  // What it had cost by then is known.
+  expect(journal.at(-2)).toMatchObject({ outcome: { microDollars: 7 } });
+  expect(drawGraph(journal)).toContain("stopped by an update");
+  expect(journal.filter((entry) => !ENTRY.holds(entry))).toEqual([]);
 });
 
 test("CORE-STOP: a person stops a review, and its message is still written", async () => {

@@ -125,6 +125,8 @@ function following(flow: Flow, journal: readonly Entry[]): Entry | undefined {
   }
   if (sofar.passes && again) return again;
   if (now.waits && !stopped) return undefined;
+  // Without the steps it began with, only its runs are left, and each of them has to end.
+  if (underWay(journal).length > 0) return undefined;
   return {
     kind: "closed",
     end: stopped === undefined ? sofar.over : "stopped",

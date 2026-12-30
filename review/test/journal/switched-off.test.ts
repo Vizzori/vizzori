@@ -56,7 +56,7 @@ describe.skipIf(NO_POSTGRES)("a database that is off", () => {
       });
       return lead(
         {
-          flow: REVIEW,
+          flows: [REVIEW],
           door: {
             ...door,
             listen: async (name, alive) => {
