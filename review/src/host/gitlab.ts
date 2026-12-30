@@ -139,7 +139,8 @@ function messagesOf(
         ask(api, get("/personal_access_tokens/self"), TOKEN, signal),
         ask(api, get(projectPath), ARCHIVED, signal),
       ]);
-      if (about.ok && about.value.said.archived)
+      if (!about.ok) return about;
+      if (about.value.said.archived)
         return {
           ok: true,
           value: { missing: "the project is archived.", tooMuch: [] },

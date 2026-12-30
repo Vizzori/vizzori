@@ -98,6 +98,36 @@ test.each(HOSTS)(
 );
 
 test.each(HOSTS)(
+  "REVIEW-FAIL-LOUD: when the host does not answer what a token may do, it is asked again, on %s",
+  async (name: HostName) => {
+    const desk = await pullRequestDesk(name, []);
+    desk.host.state.scopes = [tooFew[name]];
+    const isAboutRights = (path: string): boolean =>
+      path.endsWith("/self") ||
+      /\/(shop\/till|group%2Fshop%2Ftill)$/.test(path);
+    const failed = new Set<string>();
+    desk.host.trouble = ({ path }) => {
+      if (!isAboutRights(path) || failed.has(path)) return undefined;
+      failed.add(path);
+      return { status: 502, body: "Bad gateway" };
+    };
+
+    const hiccup = await check(desk);
+
+    expect(failed.size).toBeGreaterThan(0);
+    expect(hiccup.code).toBe(1);
+    expect(hiccup.err).toMatch(/^the token /);
+
+    // One that never answers may as well not take the message.
+    desk.host.trouble = ({ path }) =>
+      isAboutRights(path) ? { status: 502, body: "Bad gateway" } : undefined;
+    const down = await check(desk);
+    expect(down.code).toBe(1);
+    expect(down.err).toContain("the code host did not answer");
+  },
+);
+
+test.each(HOSTS)(
   "ARCH-KEYS-SPLIT: --check says what a token may do besides, and when the host does not say, on %s",
   async (name: HostName) => {
     const desk = await pullRequestDesk(name, []);

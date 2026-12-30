@@ -4,6 +4,7 @@ import { keptCode } from "../../code/kept.ts";
 import { CEILINGS } from "../../collect/settings/merge.ts";
 import { readWriteAccess, type HostAccess } from "../../host/address.ts";
 import type { PullRequestPlace } from "../../host/code-host.ts";
+import { patiently, type HostProblem } from "../../host/request.ts";
 import { checkAgain } from "../../publish/check.ts";
 import type { CodePlace } from "../../publish/fetched.ts";
 import { findMessage } from "../../publish/message.ts";
@@ -83,7 +84,12 @@ export async function checkAccess(
   const patience = patienceOf(surroundings);
   const found = await findMessage(messages, patience);
   if (!found.ok) return { code: 1, err: `${whyNot(found)}\n` };
-  const rights = await messages.rights(patience.signal);
+  const rights = await patiently(
+    () => messages.rights(patience.signal),
+    patience,
+  );
+  if (!rights.ok && IS_AWAY.includes(rights.reason))
+    return { code: 1, err: `${whyNot(rights)}\n` };
   // Not every host tells it of every key. Then only the message itself can show it.
   const { missing, tooMuch } = rights.ok
     ? rights.value
@@ -98,6 +104,13 @@ export async function checkAccess(
         : `The token may do more than a message needs: ${showInvisible(tooMuch.join(", "))}. README.md says what is enough.\n`,
   };
 }
+
+/** Then the message could not be written either. Anything else is an answer: the host does not say it. */
+const IS_AWAY: readonly HostProblem["reason"][] = [
+  "no answer",
+  "asked too often",
+  "stopped",
+];
 
 const RIGHTS_NOT_KNOWN =
   "The comments can be read. Whether the token may write one, the code host does not say.";
