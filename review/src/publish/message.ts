@@ -25,6 +25,8 @@ export interface Found {
   readonly id: number;
   /** The line where our record is, if nobody touched it. */
   readonly record: string;
+  /** Later ones, by mistake: of two reviews at once, or one that the host carried out too late. */
+  readonly others: readonly number[];
 }
 
 /**
@@ -42,36 +44,47 @@ async function lookFor(
   messages: Messages,
   signal: AbortSignal,
 ): Promise<HostAnswer<Found | undefined>> {
-  const ours = await firstOfOurs(messages, MARK, signal);
-  if (!ours.ok || ours.value === undefined)
-    return ours.ok ? { ok: true, value: undefined } : ours;
+  const all = await allOfOurs(messages, MARK, signal);
+  if (!all.ok) return all;
+  const [ours, ...others] = all.value;
+  if (ours === undefined) return { ok: true, value: undefined };
   // The last one: whoever added something above ours added no better one.
-  const record = linesOf(ours.value.body).findLast((line) =>
-    line.startsWith(BEGIN),
-  );
-  return { ok: true, value: { id: ours.value.id, record: record ?? "" } };
+  const record = linesOf(ours.body).findLast((line) => line.startsWith(BEGIN));
+  return {
+    ok: true,
+    value: {
+      id: ours.id,
+      record: record ?? "",
+      others: others.map(({ id }) => id),
+    },
+  };
 }
 
-/** The oldest comment of this account that has this line. */
-export async function firstOfOurs(
+/** The comments of this account that have this line, the oldest first. */
+export async function allOfOurs(
   messages: Messages,
   mark: string,
   signal: AbortSignal,
-): Promise<HostAnswer<Comment | undefined>> {
+): Promise<HostAnswer<readonly Comment[]>> {
   const account = await messages.account(signal);
   if (!account.ok) return account;
+  const ours: Comment[] = [];
   for (let number = 1; number <= MAX_PAGES; number++) {
     const page = await messages.page(number, signal);
     if (!page.ok) return page;
     const { comments, more } = page.value;
-    const ours = comments.find(
-      ({ author, body }) =>
-        author === account.value && linesOf(body).includes(mark),
+    ours.push(
+      ...comments.filter(
+        ({ author, body }) =>
+          author === account.value && linesOf(body).includes(mark),
+      ),
     );
-    if (ours !== undefined || !more) return { ok: true, value: ours };
+    if (!more) return { ok: true, value: ours };
   }
   // It may be further on. To write another one would make two.
-  return { ok: false, reason: "refused", detail: "too many comments" };
+  return ours.length === 0
+    ? { ok: false, reason: "refused", detail: "too many comments" }
+    : { ok: true, value: ours };
 }
 
 export type Written =
@@ -122,16 +135,19 @@ export async function writeMessage(
   const after = await findMessage(messages, patience);
   // Ours is written, whatever became of the second look.
   const first = after.ok ? after.value : undefined;
-  if (first !== undefined && first.id !== id) {
-    const link = messages.linkTo(first.id);
-    const pointer = lineOf(pointTo(link));
-    const changed = await patiently(
-      () => messages.change(id, pointer, signal),
-      patience,
-    );
-    return changed.ok ? MEANWHILE : changed;
+  if (first !== undefined && first.others.length > 0) {
+    // Nobody would ever change them again, and they would say something old for good.
+    const pointer = lineOf(pointTo(messages.linkTo(first.id)));
+    for (const other of first.others) {
+      const changed = await patiently(
+        () => messages.change(other, pointer, signal),
+        patience,
+      );
+      if (!changed.ok) return changed;
+    }
   }
-  return first !== undefined && first.record !== message.record
+  return first !== undefined &&
+    (first.id !== id || first.record !== message.record)
     ? MEANWHILE
     : {
         ok: true,

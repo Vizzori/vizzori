@@ -133,7 +133,7 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
     expect(comments.at(-1)?.body).toContain("**vizzori: no findings.**");
   });
 
-  test("should there be two of its messages, it stays with the first", async () => {
+  test("REVIEW-MESSAGE: should there be two of its messages, the first is the one, and the other leads there", async () => {
     const desk = await pullRequestDesk(name, [findings()]);
     const { comments } = desk.host.state;
     for (const id of [1, 2])
@@ -145,6 +145,8 @@ describe.each(HOSTS)("a pull request on %s", (name) => {
       true,
       false,
     ]);
+    expect(comments[1]?.body).toMatch(/in \[the other message\]\(http\S+1\)/);
+    expect(desk.message()).toBe(comments[0]?.body);
   });
 
   test("only what the pull request adds is reviewed, also when the base moved on", async () => {

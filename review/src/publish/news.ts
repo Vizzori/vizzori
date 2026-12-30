@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Messages } from "../host/code-host.ts";
 import { patiently, type HostAnswer, type Patience } from "../host/request.ts";
 import type { Identified } from "./check.ts";
-import { firstOfOurs, lineOf } from "./message.ts";
+import { allOfOurs, lineOf } from "./message.ts";
 
 /**
  * A host tells nobody when a message changes. So something new and serious gets a comment of its own,
@@ -20,8 +20,8 @@ export async function tellOf(
   const mark = `<!-- vizzori: news ${name} -->`;
   const { signal } = patience;
   return patiently<unknown>(async () => {
-    const there = await firstOfOurs(messages, mark, signal);
-    if (!there.ok || there.value !== undefined) return there;
+    const there = await allOfOurs(messages, mark, signal);
+    if (!there.ok || there.value.length > 0) return there;
     return messages.write(lineOf(`${line}\n${mark}`), signal);
   }, patience);
 }
