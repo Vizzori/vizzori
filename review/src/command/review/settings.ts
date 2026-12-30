@@ -1,5 +1,5 @@
 import { SETTINGS_FILE } from "../../collect/settings/file.ts";
-import { readSettings } from "../../collect/settings/read.ts";
+import { lastGoodSettings } from "../../collect/settings/repository/last-good.ts";
 import {
   NO_WISHES,
   type Wishes,
@@ -8,7 +8,7 @@ import { showInvisible } from "../../finding/untrusted.ts";
 import { findCommit, findRepository } from "../../git/snapshot.ts";
 import type { Reviewer, Source } from "../../reviewer/reviewer.ts";
 import { gitOf, type Answer, type Surroundings } from "../answer.ts";
-import { orWhyNot, placeOf, releaseFor } from "./conduct.ts";
+import { olderSettings, orWhyNot, placeOf, releaseFor } from "./conduct.ts";
 
 /** `vizzori review config --explain`: how a change to this commit would be reviewed, and why so. */
 export function explainSettings(
@@ -27,12 +27,17 @@ export function explainSettings(
     if (commit === undefined)
       return cannot(`there is no branch or commit ${base} in this repository.`);
     const from = { ...repository, commit };
-    const settings = await readSettings(from, read.release, cancel);
+    const settings = await lastGoodSettings(from, read.release, cancel);
     if (!settings.ok) return cannot(settings.problem);
-    const { reviewers, wishes } = settings;
-    const head = reviewers.every(({ sources }) => sources.file === undefined)
-      ? `There is no ${SETTINGS_FILE} at ${commit}.\n\n`
-      : "";
+    const { reviewers, wishes, mistake } = settings;
+    const file = reviewers[0]?.sources.file;
+    const older = file === undefined ? "the release" : placeOf(file);
+    const head =
+      mistake !== undefined
+        ? `${olderSettings(mistake)}These are those of ${older}.\n\n`
+        : file === undefined
+          ? `There is no ${SETTINGS_FILE} at ${commit}.\n\n`
+          : "";
     const tables = reviewers.map((one) => table(rowsOf(one)));
     tables.push(table(rowsOfWishes(wishes)));
     return { code: 0, out: `${head}${tables.join("\n\n")}\n` };

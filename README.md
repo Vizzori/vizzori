@@ -333,7 +333,7 @@ works at a time so far, so there you have to say which when several are on. They
 them found stays in it until that one does not find it any more, or is taken out of the settings. Then the message
 says so once.
 
-To see what counts, and where each value came from:
+To see what counts, and where each value came from, also when the newest file cannot be used:
 
 ```bash
 node <this repository>/review/src/cli.ts review config --explain              # the commit checked out

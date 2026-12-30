@@ -184,10 +184,14 @@ test.each(refused)(
     expect(recordNamedIn(ended).record).toMatchObject({
       settings: { mode: "on" },
     });
-    // Whoever asks for the settings themselves gets no others in their place.
     const asked = await explain(desk.repository.folder);
-    expect(asked.code).toBe(1);
-    expect(asked.err).toMatch(why);
+    expect(asked.code).toBe(0);
+    expect(asked.out).toContain(
+      "The last settings that could be read are used",
+    );
+    expect(asked.out).toMatch(why);
+    expect(asked.out).toContain("These are those of the release.");
+    expect(asked.out).not.toContain("There is no ");
   },
 );
 
@@ -300,7 +304,33 @@ test("config --explain shows any commit, and says when it has no settings", asyn
   expect(there.out).toMatch(/^mode +off +\.vizzori\/review\.yaml at /m);
 });
 
-test("config --explain says what is wrong with the settings", async () => {
+test("RULES-REVIEWERS: config --explain shows the settings a review runs with when the newest cannot be used, and says what is wrong", async () => {
+  const repository = divides(bugs("maxFindings: 4"));
+  const good = repository.git("rev-parse", "main");
+  repository.write({
+    [SETTINGS]:
+      'closedPaths: ["new/**"]\nreviewers:\n  bugs:\n    maxFindings: many\n',
+  });
+  repository.commit();
+  const desk = await deskWith([findings()], repository);
+  const { record } = recordNamedIn(await desk.review());
+
+  const { code, out } = await explain(repository.folder);
+
+  expect(code).toBe(0);
+  expect(out).toContain("The last settings that could be read are used");
+  expect(out).toContain(`${SETTINGS}, line 4: `);
+  expect(out).toContain(`These are those of ${SETTINGS} at ${good}.`);
+  expect(out).toMatch(new RegExp(`^maxFindings +4 +.* at ${good}$`, "m"));
+  // What the newest one closes is closed all the same.
+  expect(out).toMatch(/^(closedPaths)? +new\/\*\* /m);
+  expect(record).toMatchObject({
+    settings: { maxFindings: 4 },
+    sources: { file: good },
+  });
+});
+
+test("config --explain says what is wrong with the settings, and shows none when no review would happen", async () => {
   const { folder } = divides(bugs("maxFinding: 3"));
 
   const { code, out, err } = await explain(folder);

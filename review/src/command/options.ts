@@ -71,7 +71,8 @@ already is not paid for again.
   --runs <number>         how often each one is reviewed, 1 to 10. Without it: 3
   --reviewer <name>       which reviewer is measured. Without it: the first one
 
-review config --explain: every setting, and where it came from.
+review config --explain: every setting a review would have, and where it came
+from. When the file cannot be read, it says why, and shows those that count.
 
   --base <branch or commit>  whose settings. Without it: the commit checked out
 
