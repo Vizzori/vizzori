@@ -352,6 +352,19 @@ describe("what the model gets", () => {
     );
   });
 
+  test("REVIEW-CATEGORIES: a reviewer is told which kinds it may report, and no other", async () => {
+    const input = await divides();
+    const kinds = ["security", "data-loss"] as const;
+
+    const { whole } = await requestFor({
+      ...input,
+      definition: { ...input.definition, kinds },
+    });
+
+    expect(whole).toContain('"enum":["security","data-loss","other"]');
+    expect(whole).not.toContain('"concurrency"');
+  });
+
   test("REVIEW-UNTRUSTED: a line of code cannot pass for a line of ours", async () => {
     const { task } = await requestFor(
       await reviewOf(

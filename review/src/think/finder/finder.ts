@@ -10,7 +10,7 @@ import type { Reading, Reach } from "../tools/answers.ts";
 import type { Tool, ToolAnswer } from "../tools/tool.ts";
 import { HOW_TO_READ, showChange } from "../material/change-text.ts";
 import { filesRead } from "../material/files-read.ts";
-import { FINDINGS_FORM, type ReviewerAnswer } from "./findings-form.ts";
+import { findingsForm, type ReviewerAnswer } from "./findings-form.ts";
 
 export interface FinderInput {
   readonly definition: ReviewerDefinition;
@@ -93,7 +93,7 @@ function systemText({ task }: ReviewerDefinition): string {
 export function toldToFinder(
   definition: ReviewerDefinition,
 ): readonly unknown[] {
-  return [systemText(definition), FINDINGS_FORM.schema];
+  return [systemText(definition), findingsForm(definition.kinds).schema];
 }
 
 /** Asks one reviewer about one change. */
@@ -125,7 +125,7 @@ export async function proposeFindings(
         meter,
         () => (stoppedEarly = true),
       ),
-      form: FINDINGS_FORM,
+      form: findingsForm(definition.kinds),
       mask,
     },
     meter,

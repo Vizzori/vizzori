@@ -1,7 +1,7 @@
 import {
-  KINDS,
   LEVELS,
   SIDES,
+  type Kind,
   type Level,
   type Place,
   type Proposal,
@@ -65,8 +65,8 @@ const PROPERTIES: Readonly<Record<keyof Written, object>> = {
   },
   kind: {
     type: "string",
-    enum: [...KINDS, "other"],
-    description: "other when none of the kinds fits.",
+    description:
+      "What the finding is about. other when none of the kinds fits: such a finding is thrown away.",
   },
   problem: {
     type: "string",
@@ -160,9 +160,18 @@ const NEED: Shape<WrittenNeed> = {
   what: TEXT,
 };
 
-export const FINDINGS_FORM: AnswerForm<ReviewerAnswer> = {
+/** `kinds` are what this reviewer may report. The provider holds the model to them. */
+export const findingsForm = (
+  kinds: readonly Kind[],
+): AnswerForm<ReviewerAnswer> => ({
   schema: object({
-    findings: { type: "array", items: object(PROPERTIES) },
+    findings: {
+      type: "array",
+      items: object({
+        ...PROPERTIES,
+        kind: { ...PROPERTIES.kind, enum: [...kinds, "other"] },
+      }),
+    },
     missing: { type: "array", items: object(NEED_PROPERTIES) },
   }),
   read(text) {
@@ -192,7 +201,7 @@ export const FINDINGS_FORM: AnswerForm<ReviewerAnswer> = {
       },
     };
   },
-};
+});
 
 function readFinding(
   item: unknown,
