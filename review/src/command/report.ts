@@ -262,17 +262,20 @@ function notes(record: Told): string {
     maskedKeys === 0
       ? ""
       : `${count(maskedKeys, "text")} that ${maskedKeys === 1 ? "looks" : "look"} like a key ${were(maskedKeys)} hidden from the model.`,
-    named(
-      "They stand in",
-      masked.map(
-        ({ path, side, line }) =>
-          `${path}:${line}${side === "old" ? " before the change" : ""}`,
-      ),
-    ),
+    named("They stand in", placesOf(masked)),
   ]
     .filter((line) => line !== "")
     .join("\n");
 }
+
+/** Never what stands there. */
+export const placesOf = (
+  masked: NonNullable<Told["masked"]>,
+): readonly string[] =>
+  masked.map(
+    ({ path, side, line }) =>
+      `${path}:${line}${side === "old" ? " before the change" : ""}`,
+  );
 
 const WHY: Readonly<Record<Dropped["why"], string>> = {
   "another kind": "of another kind",

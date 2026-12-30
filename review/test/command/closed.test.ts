@@ -9,6 +9,7 @@ import {
   recordNamedIn,
   verdict,
 } from "./command.ts";
+import { unbroken } from "./message.ts";
 
 const calls = (...parts: Say["parts"]): Say => ({ kind: "answer", parts });
 
@@ -128,6 +129,29 @@ test("REVIEW-MESSAGE: the message names the closed files, and counts what was as
   expect(message).toContain("1 text that looks like a key was hidden");
   expect(message).not.toContain("hunter2");
   expect(message).not.toContain("ghp_");
+});
+
+test("ARCH-SINGLE-EGRESS: the message says where the hidden keys stand, also in a file whose name looks like one, and never what they are", async () => {
+  const name = `ghp_${"b8Cr3Ay0".repeat(5)}`;
+  const token = (at: number): string =>
+    `ghp_${"a7Bq2Zx9".repeat(4)}${1000 + at}`;
+  const lines = (count: number): string =>
+    Array.from({ length: count }, (_, at) => `k("${token(at)}");\n`).join("");
+  const desk = await pullRequestDesk(
+    "GitHub",
+    [findings()],
+    branchOf({}, { [`a/${name}.ts`]: lines(1), "src/@all.ts": lines(11) }),
+  );
+
+  await desk.review();
+
+  const message = unbroken(desk.message());
+  expect(message).toContain("They stand in: ");
+  expect(message).toContain(`a/${name}.ts:1`);
+  // Nobody is called by it.
+  expect(message).toContain("src/@·all.ts:1,");
+  expect(message).toContain(", and 2 more");
+  expect(message).not.toContain("ghp_a7Bq");
 });
 
 test("REVIEW-MESSAGE: a change of closed files only is not called an empty one", async () => {

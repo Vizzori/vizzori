@@ -163,6 +163,8 @@ const ENGLISH = {
   closed: "Closed, so no model saw it",
   closedAsked: (number: number): string =>
     `${count(number, "closed file")} that a model asked for ${wereOrWas(number)} not opened.`,
+  /** Before a list of files and lines. */
+  maskedAt: "They stand in",
   masked: (number: number): string =>
     `${count(number, "text")} that ${number === 1 ? "looks" : "look"} like a key ${wereOrWas(number)} hidden from the model.`,
 

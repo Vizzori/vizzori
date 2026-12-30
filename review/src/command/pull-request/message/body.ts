@@ -14,6 +14,7 @@ import {
   modelsIn,
   named,
   numbered,
+  placesOf,
   tally,
 } from "../../report.ts";
 import { findingParts, fold } from "./findings.ts";
@@ -279,7 +280,7 @@ function detailsOf(
   ].join(" · ");
   if (about.kind !== "record") return [{ ours }, { ours: words.noAnswers }];
   const { record } = about;
-  const { outcome, files, findings, maskedKeys = 0 } = record;
+  const { outcome, files, findings, maskedKeys = 0, masked = [] } = record;
   const { closed = [], closedAsked = [] } = files;
   const dropped = record.dropped.filter(
     ({ proposal }) => !NEVER_SILENT.some((kind) => kind === proposal.kind),
@@ -332,6 +333,9 @@ function detailsOf(
         : [words.closedAsked(closedAsked.length)]),
       ...(maskedKeys === 0 ? [] : [words.masked(maskedKeys)]),
     ]),
+    ...(masked.length === 0
+      ? []
+      : [{ names: { untrusted: named(words.maskedAt, placesOf(masked)) } }]),
     ...(lines.length === 0
       ? []
       : [{ quoted: [lines.map((untrusted) => ({ untrusted }))] }]),

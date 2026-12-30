@@ -6,7 +6,12 @@ import { fitInto } from "./fit.ts";
 export type Part =
   | { readonly ours: string }
   /** Paragraphs, and the texts of each. */
-  | { readonly quoted: readonly (readonly UntrustedText[])[] };
+  | { readonly quoted: readonly (readonly UntrustedText[])[] }
+  /**
+   * A quotation of one line that only names files. The name of a file may look like a key, and whoever has
+   * to find that file needs the whole of it. So nothing is hidden, and all else is as in any quotation.
+   */
+  | { readonly names: UntrustedText };
 
 export interface Room {
   /** Characters of all quotations together. */
@@ -40,9 +45,10 @@ export class SafeText {
       parts.map((part) =>
         "ours" in part
           ? []
-          : part.quoted.map((texts) =>
-              cleanParagraph(texts).map((text) => wrapped(text, width)),
-            ),
+          : ("names" in part
+              ? [[harmless(oneText(part.names))]]
+              : part.quoted.map(cleanParagraph)
+            ).map((texts) => texts.map((text) => wrapped(text, width))),
       ),
     );
     return new SafeText(
@@ -113,8 +119,14 @@ const LONG_ROW = new RegExp(`\`{${MAX_ROW + 1},}`, "g");
  * quotation protects from a command or a mention, and other programs that watch a pull request read
  * the text as it is. So there is none left in it.
  */
-function clean(text: string): string {
-  const shown = withoutKeys(showInvisible(text.replace(/\r\n?/g, "\n")))
+const clean = (text: string): string =>
+  harmless(withoutKeys(oneText({ untrusted: text })));
+
+const oneText = ({ untrusted }: UntrustedText): string =>
+  showInvisible(untrusted.replace(/\r\n?/g, "\n"));
+
+function harmless(text: string): string {
+  const shown = text
     // The marks around the quotation are one more than the longest row in it. A row of hundreds
     // would take that room twice more, and the host would refuse the message.
     .replace(LONG_ROW, `${"`".repeat(MAX_ROW)}…`)
