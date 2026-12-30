@@ -163,11 +163,6 @@ test("the command line lowers the limit of the settings, and never raises it", a
 
 const refused: readonly (readonly [string, Files, RegExp])[] = [
   ["a mistake in them", bugs("mode: maybe"), /line 3: .*bugs\.mode must be/],
-  [
-    "a file with another ending",
-    { ".vizzori/review.yml": "version: 1\n" },
-    /\.vizzori\/review\.yml: .*must be called review\.yaml/,
-  ],
 ];
 test.each(refused)(
   "RULES-REVIEWERS: with %s in place of settings, those of the release count, and the person hears why",
@@ -239,6 +234,63 @@ test.each<readonly [string, Files | "link", RegExp]>([
     expect(err).toContain("The review did not happen: which files are closed");
     expect(err).toMatch(why);
     expect(desk.run.requests()).toEqual([]);
+  },
+);
+
+/** Whoever wrote one of these believes that it works, and it may close files. */
+test.each([
+  ".vizzori/reveiw.yaml",
+  ".vizzori/review.yml",
+  ".vizzori/Review.yaml",
+  ".vizzori/review.yaml.txt",
+  ".vizzori/more/review.yaml",
+  ".Vizzori/review.yaml",
+  ".vizori/review.yaml",
+  "vizzori/review.yaml",
+  "vizzori/review.yml",
+  ".vizzori.yaml",
+  ".vizzori.yml",
+  ".vizzori",
+])(
+  "RULES-REVIEWERS: settings in %s, where nobody reads them, stop the review, and the result says where they belong",
+  async (path) => {
+    const repository = divides({ [path]: 'closedPaths: ["src/**"]\n' });
+    const desk = await deskWith([], repository);
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(1);
+    expect(err).toContain("The review did not happen: which files are closed");
+    expect(err).toContain(path.replace(/\/review.yaml$|$/, ""));
+    expect(err).toContain(`must be called ${SETTINGS}`);
+    expect(desk.run.requests()).toEqual([]);
+    expect((await explain(repository.folder)).code).toBe(1);
+  },
+);
+
+test("RULES-REVIEWERS: beside good settings, a file in our folder that nobody knows stops the review, too", async () => {
+  const other = { ".vizzori/closed.yaml": 'closedPaths: ["src/**"]\n' };
+  const desk = await deskWith([], divides({ ...bugs("mode: on"), ...other }));
+
+  const { code, err } = await desk.review();
+
+  expect(code).toBe(1);
+  expect(err).toContain(".vizzori/closed.yaml: ");
+  expect(desk.run.requests()).toEqual([]);
+});
+
+test.each(["review.yaml", "vizzori/readme.md", "docs/vizzori/review.yaml"])(
+  "a file %s is not ours, and changes nothing",
+  async (path) => {
+    const desk = await deskWith(
+      [findings()],
+      divides({ [path]: "closedPaths: [src/**]\n" }),
+    );
+
+    const { code, err } = await desk.review();
+
+    expect(code).toBe(0);
+    expect(err).toContain("Settings: the release.");
   },
 );
 

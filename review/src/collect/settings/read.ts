@@ -1,4 +1,4 @@
-import { toRepoPath, ROOT } from "../../git/path.ts";
+import { shownPath, toRepoPath, ROOT } from "../../git/path.ts";
 import { listFolder, readObject, type Snapshot } from "../../git/snapshot.ts";
 import type { Release } from "../../reviewer/release.ts";
 import type { Reviewer } from "../../reviewer/reviewer.ts";
@@ -8,6 +8,7 @@ import {
   closedPathsIn,
   type ClosedPathsRead,
 } from "./repository/closed-paths.ts";
+import { misplacedSettings } from "./repository/misplaced.ts";
 import { NO_WISHES, type Wishes } from "./repository/wishes.ts";
 
 export type SettingsRead =
@@ -52,23 +53,16 @@ export async function readSettings(
   const folder = { path: path === ROOT ? undefined : path, recursive: false };
   const { entries } = await listFolder(at, folder, signal);
   const file = entries.find((entry) => entry.path === SETTINGS_FILE);
-  if (file === undefined) {
-    // Whoever wrote it believes that it works.
-    const other = entries.find(({ path: name }) =>
-      /\/review\.ya?ml$/i.test(name),
+  if (file !== undefined && file.kind !== "file")
+    return refused(SETTINGS_FILE, "it is no file");
+  const other = await misplacedSettings(at, entries, signal);
+  if (other !== undefined)
+    return refused(
+      shownPath(other),
+      `nobody reads this file. Settings must be called ${SETTINGS_FILE}, and nothing else may lie beside them`,
     );
-    if (other === undefined)
-      return { ok: true, reviewers: release.reviewers, wishes: NO_WISHES };
-    const closed =
-      other.kind === "file" && other.bytes <= MAX_BYTES
-        ? closedPathsIn(
-            (await readObject(at, other, signal)).toString("utf8"),
-            namesIn(release),
-          )
-        : NOBODY_KNOWS;
-    return refused(other.path, "the file must be called review.yaml", closed);
-  }
-  if (file.kind !== "file") return refused(SETTINGS_FILE, "it is no file");
+  if (file === undefined)
+    return { ok: true, reviewers: release.reviewers, wishes: NO_WISHES };
   if (file.bytes > MAX_BYTES)
     return refused(
       SETTINGS_FILE,
